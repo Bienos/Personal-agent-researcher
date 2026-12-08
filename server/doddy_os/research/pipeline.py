@@ -48,7 +48,25 @@ MIN_GAIN = 0.15
 MAX_DEPTH = 2
 CACHE_TTL_H = {"hackernews": 12, "hn_comments": 12, "arxiv": 72, "openalex": 168, "github": 48, "github_issues": 24,
                "app_store": 24, "exa": 24}
-CONF = {"primary_confirmed": 0.85, "primary": 0.75, "corroborated": 0.7, "unverified": 0.45, "contradicted": 0.3}
+VERIFICATION = ("primary_confirmed", "corroborated", "primary", "unverified", "contradicted")
+# Finding confidence = a base for how the claim was checked, plus a step per independent registrable domain that agrees
+# (capped). A vendor describing itself is one interested source, so an uncorroborated vendor statement ("primary") ranks
+# below a third-party claim that other independent domains confirm. These are ranking weights, not probabilities.
+CONF_BASE = {"primary_confirmed": 0.65, "corroborated": 0.6, "primary": 0.55, "unverified": 0.45, "contradicted": 0.3}
+CONF_STEP, CONF_MAX_STEPS, CONF_CAP = 0.08, 3, 0.9
+
+
+def finding_confidence(verification: str | None, corroborations: int | None) -> float:
+    base = CONF_BASE.get(verification or "", 0.4)
+    if verification == "contradicted":
+        return base  # an open contradiction is not outweighed by agreement elsewhere until someone reviews it
+    return round(min(CONF_CAP, base + CONF_STEP * min(int(corroborations or 0), CONF_MAX_STEPS)), 3)
+
+
+def rank_for_findings(claims: list[dict]) -> list[dict]:
+    """Best-supported first; untyped ("other") claims last among equals; then more independent agreement."""
+    return sorted(claims, key=lambda c: (-finding_confidence(c["verification"], c["corroborations"]), c["claim_type"] == "other",
+                                         -(c["corroborations"] or 0)))
 
 
 def _shingles(t: str) -> set[str]:
@@ -235,6 +253,15 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
         if not save(cp):
             raise InterruptedError("cancelled")
 
+    last_touch = [time.monotonic()]
+
+    def touch(every_s: float = 60.0):
+        """Keep the job's lease alive inside a long stage without writing a half-finished checkpoint."""
+        if time.monotonic() - last_touch[0] >= every_s:
+            last_touch[0] = time.monotonic()
+            if not save(None):
+                raise InterruptedError("cancelled")
+
     conn.execute("UPDATE research_questions SET status='investigating', job_id=?, updated_at=? WHERE id=?", (job_id, now_iso(), question_id))
     subject = _subject_info(conn, payload.get("subject"))
 
@@ -384,6 +411,7 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
     findings, all_claims = [], []
     with tx(conn):
         for it in kept:
+            touch()  # model extraction can take minutes over many documents; the lease is 5 minutes
             text = f"{it['title']} {it['text']}"
             ents = _mentions(conn, text)
             themes = classify_themes(text)
@@ -428,6 +456,7 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
     with tx(conn):
         corr = V.corroborate(conn, claim_ids)
         contra = V.find_contradictions(conn, claim_ids, question_id)
+    touch(0)
     with tx(conn):
         prim = V.verify_primary(conn, claim_ids, max_pages=int(payload.get("verify_pages", 4)))
     stage("verify", {"corroboration": corr, "contradictions": contra, "primary": prim})
@@ -478,13 +507,14 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
         except (llm.LLMUnavailable, llm.BudgetExceeded, ValueError) as e:
             errors.append(f"synthesis: {e}")
     # 15 findings: verified claims, ranked
-    ranked = sorted(claims, key=lambda c: (-CONF.get(c["verification"], 0.4), -(c["corroborations"] or 0), c["claim_type"] == "other"))
+    ranked = rank_for_findings(claims)
     stored = 0
     with tx(conn):
         for c in ranked[:12]:
             against = [r[0] for r in conn.execute("""SELECT CASE WHEN claim_a=? THEN claim_b ELSE claim_a END FROM contradictions
                                                       WHERE (claim_a=? OR claim_b=?) AND status='open'""", (c["id"], c["id"], c["id"]))]
-            stored += _store_finding(conn, question_id, job_id, c["text"], c["category"], CONF.get(c["verification"], 0.4),
+            stored += _store_finding(conn, question_id, job_id, c["text"], c["category"],
+                                     finding_confidence(c["verification"], c["corroborations"]),
                                      [c["source_url"]], against, f"claim #{c['id']} ({c['claim_type']}); verification: {c['verification']}"
                                      + (f"; corroborated by {c['corroborations']} other domain(s)" if c["corroborations"] else ""),
                                      claim_id=c["id"])
@@ -498,8 +528,8 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
         by_type: dict[str, int] = {}
         for c in claims:
             by_type[c["claim_type"]] = by_type.get(c["claim_type"], 0) + 1
-        ver = {k: sum(1 for c in claims if c["verification"] == k) for k in CONF}
-        answer = (synthesis or {}).get("answer") or _deterministic_answer(q, findings, claims, by_type, ver, contra, children)
+        ver = {k: sum(1 for c in claims if c["verification"] == k) for k in VERIFICATION}
+        answer = (synthesis or {}).get("answer") or _deterministic_answer(q, findings, ranked, by_type, ver, contra, children)
         lat = sorted(stats["latency_ms"]) or [0]
         result = {
             "question": q["question"], "area": q["area"], "queries": cp["queries"], "rounds": rounds,

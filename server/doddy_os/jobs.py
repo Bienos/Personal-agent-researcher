@@ -91,39 +91,77 @@ def claim(conn: sqlite3.Connection, worker_id: str | None = None, kinds: list[st
     return job
 
 
-def heartbeat(conn: sqlite3.Connection, job_id: int, checkpoint: dict | None = None) -> bool:
-    """Extend lease and persist a checkpoint. Returns False if cancellation was requested."""
+class LeaseLost(Exception):
+    """This worker no longer owns the job: its lease expired and the job was requeued or claimed again.
+    The worker must stop and write nothing more to the job row."""
+
+
+Owner = tuple[str, int]  # (worker_id, attempt) of one claim; attempts grows on every claim, so it is unique per claim
+_OWNED = " AND status='running' AND worker_id=? AND attempts=?"
+
+
+def _guard(q: str, args: list, owner: Owner | None) -> tuple[str, list]:
+    return (q + _OWNED, [*args, owner[0], owner[1]]) if owner else (q, args)
+
+
+def _lost(conn: sqlite3.Connection, job_id: int, owner: Owner, what: str) -> None:
+    log(conn, job_id, "warn", f"{owner[0]} (attempt {owner[1]}) no longer holds the lease; its {what} was discarded")
+
+
+def heartbeat(conn: sqlite3.Connection, job_id: int, checkpoint: dict | None = None, owner: Owner | None = None) -> bool:
+    """Extend the lease, and persist a checkpoint when one is given. Returns False if cancellation was requested.
+    With `owner`, raises LeaseLost when another claim has taken the job over."""
     lease = _ts(datetime.now(timezone.utc) + timedelta(seconds=LEASE_S))
+    sets, args = ["lease_until=?"], [lease]
     if checkpoint is not None:
-        conn.execute("UPDATE jobs SET lease_until=?, checkpoint=? WHERE id=?", (lease, dumps(checkpoint), job_id))
-    else:
-        conn.execute("UPDATE jobs SET lease_until=? WHERE id=?", (lease, job_id))
+        sets.append("checkpoint=?")
+        args.append(dumps(checkpoint))
+    q, args = _guard(f"UPDATE jobs SET {', '.join(sets)} WHERE id=?", [*args, job_id], owner)
+    if conn.execute(q, args).rowcount == 0 and owner:
+        _lost(conn, job_id, owner, "checkpoint" if checkpoint is not None else "heartbeat")
+        raise LeaseLost(f"job {job_id}")
     r = conn.execute("SELECT cancel_requested FROM jobs WHERE id=?", (job_id,)).fetchone()
     return not (r and r[0])
 
 
-def complete(conn: sqlite3.Connection, job_id: int, result: Any, cost_usd: float = 0.0) -> None:
-    conn.execute("UPDATE jobs SET status='succeeded', result=?, finished_at=?, lease_until=NULL, cost_usd=cost_usd+? WHERE id=?",
-                 (dumps(result), now_iso(), cost_usd, job_id))
+def complete(conn: sqlite3.Connection, job_id: int, result: Any, cost_usd: float = 0.0, owner: Owner | None = None) -> bool:
+    """Record success. With `owner`, a worker that lost its lease cannot overwrite the job; returns False then."""
+    q, args = _guard("UPDATE jobs SET status='succeeded', result=?, finished_at=?, lease_until=NULL, cost_usd=cost_usd+? WHERE id=?",
+                     [dumps(result), now_iso(), cost_usd, job_id], owner)
+    if conn.execute(q, args).rowcount == 0 and owner:
+        _lost(conn, job_id, owner, "result")
+        return False
     log(conn, job_id, "info", "succeeded")
+    return True
 
 
-def fail(conn: sqlite3.Connection, job_id: int, error: str, retryable: bool = True) -> str:
-    r = conn.execute("SELECT attempts, max_attempts, cancel_requested FROM jobs WHERE id=?", (job_id,)).fetchone()
+def fail(conn: sqlite3.Connection, job_id: int, error: str, retryable: bool = True, owner: Owner | None = None) -> str:
+    r = conn.execute("SELECT attempts, max_attempts, cancel_requested, status, worker_id FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if owner and not (r and r["status"] == "running" and r["worker_id"] == owner[0] and r["attempts"] == owner[1]):
+        _lost(conn, job_id, owner, f"failure ({error[:200]})")
+        return "lease_lost"
+
+    def upd(q: str, args: list) -> bool:
+        q, args = _guard(q, args, owner)
+        return conn.execute(q, args).rowcount > 0 or not owner
+
     if r and r["cancel_requested"]:
         # never requeue a job someone asked to cancel: claim() skips it, so it would sit "queued" forever
-        conn.execute("UPDATE jobs SET status='cancelled', error=?, finished_at=?, lease_until=NULL, worker_id=NULL WHERE id=?",
-                     (error[:4000], now_iso(), job_id))
+        if not upd("UPDATE jobs SET status='cancelled', error=?, finished_at=?, lease_until=NULL, worker_id=NULL WHERE id=?",
+                   [error[:4000], now_iso(), job_id]):
+            return "lease_lost"
         log(conn, job_id, "info", f"failed after cancellation was requested; cancelled: {error[:300]}")
         return "cancelled"
     if retryable and r and r["attempts"] < r["max_attempts"]:
         delay = min(3600, 30 * 2 ** (r["attempts"] - 1))
-        conn.execute("UPDATE jobs SET status='queued', error=?, run_after=?, lease_until=NULL, worker_id=NULL WHERE id=?",
-                     (error[:4000], _ts(datetime.now(timezone.utc) + timedelta(seconds=delay)), job_id))
+        if not upd("UPDATE jobs SET status='queued', error=?, run_after=?, lease_until=NULL, worker_id=NULL WHERE id=?",
+                   [error[:4000], _ts(datetime.now(timezone.utc) + timedelta(seconds=delay)), job_id]):
+            return "lease_lost"
         log(conn, job_id, "warn", f"failed (retry in {delay}s): {error[:300]}")
         return "retrying"
-    conn.execute("UPDATE jobs SET status='failed', error=?, finished_at=?, lease_until=NULL WHERE id=?",
-                 (error[:4000], now_iso(), job_id))
+    if not upd("UPDATE jobs SET status='failed', error=?, finished_at=?, lease_until=NULL WHERE id=?",
+               [error[:4000], now_iso(), job_id]):
+        return "lease_lost"
     log(conn, job_id, "error", f"failed permanently: {error[:300]}")
     return "failed"
 
@@ -143,9 +181,13 @@ def cancel(conn: sqlite3.Connection, job_id: int) -> str:
     return r["status"]
 
 
-def mark_cancelled(conn: sqlite3.Connection, job_id: int) -> None:
-    conn.execute("UPDATE jobs SET status='cancelled', finished_at=?, lease_until=NULL WHERE id=?", (now_iso(), job_id))
+def mark_cancelled(conn: sqlite3.Connection, job_id: int, owner: Owner | None = None) -> bool:
+    q, args = _guard("UPDATE jobs SET status='cancelled', finished_at=?, lease_until=NULL WHERE id=?", [now_iso(), job_id], owner)
+    if conn.execute(q, args).rowcount == 0 and owner:
+        _lost(conn, job_id, owner, "cancellation")
+        return False
     log(conn, job_id, "info", "cancelled at checkpoint")
+    return True
 
 
 def retry(conn: sqlite3.Connection, job_id: int) -> str:

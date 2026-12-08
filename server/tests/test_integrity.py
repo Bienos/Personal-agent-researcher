@@ -272,3 +272,82 @@ def test_briefing_regeneration_keeps_history(seeded):
     briefing.build(seeded, "2026-03-01", use_model=False)
     second = briefing.build(seeded, "2026-03-01", use_model=False)
     assert len(second["previous_versions"]) == 1 and second["window_end_utc"] > second["window_start_utc"]
+
+
+# --- finding confidence: independent agreement outranks a vendor's own word ---------------------------------------
+
+def test_corroborated_third_party_claim_ranks_above_uncorroborated_vendor_claim():
+    from doddy_os.research.pipeline import finding_confidence as fc, rank_for_findings
+    assert fc("corroborated", 2) > fc("primary", 0)
+    assert fc("corroborated", 1) > fc("primary", 0)       # two independent sources beat one interested source
+    assert fc("primary", 2) > fc("primary", 0)            # a vendor statement others confirm gains confidence too
+    assert fc("primary_confirmed", 2) > fc("corroborated", 1)
+    assert fc("contradicted", 3) == fc("contradicted", 0) < fc("unverified", 0)  # open contradictions are not outvoted
+    assert fc("primary_confirmed", 50) <= 0.9             # capped: these are ranking weights, not probabilities
+    claims = [
+        {"id": 1, "verification": "primary", "corroborations": 0, "claim_type": "capability"},       # vendor, alone
+        {"id": 2, "verification": "corroborated", "corroborations": 2, "claim_type": "capability"},  # third party, 2 domains agree
+        {"id": 3, "verification": "unverified", "corroborations": 0, "claim_type": "capability"},
+        {"id": 4, "verification": "contradicted", "corroborations": 2, "claim_type": "pricing"},
+    ]
+    assert [c["id"] for c in rank_for_findings(claims)] == [2, 1, 3, 4]
+
+
+# --- job ownership: a worker whose lease expired cannot overwrite a job another claim took over ---------------------
+
+def test_stale_worker_cannot_overwrite_a_reclaimed_job(conn):
+    jid = jobs.enqueue(conn, "x")["id"]
+    a = jobs.claim(conn, "w")
+    stale = (a["worker_id"], a["attempts"])
+    conn.execute("UPDATE jobs SET lease_until='2000-01-01T00:00:00Z' WHERE id=?", (jid,))
+    b = jobs.claim(conn, "w")  # same worker name on purpose: the attempt number still tells the two claims apart
+    fresh = (b["worker_id"], b["attempts"])
+    assert b["id"] == jid and stale != fresh
+    assert jobs.heartbeat(conn, jid, {"step": 1}, owner=fresh) is True
+    with pytest.raises(jobs.LeaseLost):
+        jobs.heartbeat(conn, jid, {"step": 99}, owner=stale)
+    assert jobs.complete(conn, jid, {"stale": True}, owner=stale) is False
+    assert jobs.fail(conn, jid, "stale failure", owner=stale) == "lease_lost"
+    assert jobs.mark_cancelled(conn, jid, owner=stale) is False
+    row = jobs.get(conn, jid)
+    assert row["status"] == "running" and row["attempts"] == fresh[1] and row["checkpoint"] == {"step": 1} and not row["result"]
+    assert jobs.complete(conn, jid, {"ok": True}, owner=fresh) is True
+    assert jobs.get(conn, jid)["status"] == "succeeded"
+    assert any("no longer holds the lease" in r["message"] for r in conn.execute("SELECT message FROM job_events WHERE job_id=?", (jid,)))
+
+
+def test_worker_stops_without_writing_when_its_lease_is_taken_over(conn, monkeypatch):
+    from doddy_os import worker
+
+    def taken_over(conn_, job, save):
+        conn_.execute("UPDATE jobs SET lease_until='2000-01-01T00:00:00Z' WHERE id=?", (job["id"],))
+        assert jobs.claim(conn_, "other")["id"] == job["id"]  # another worker recovers the expired lease
+        save({"half": "done"})                                 # → LeaseLost
+        raise AssertionError("unreachable")
+
+    def swallows(conn_, job, save):
+        conn_.execute("UPDATE jobs SET lease_until='2000-01-01T00:00:00Z' WHERE id=?", (job["id"],))
+        jobs.claim(conn_, "other")
+        try:
+            save(None)
+        except Exception:  # a handler that swallows errors still cannot publish a result
+            pass
+        return {"stale": True}, 0.5
+
+    for kind, fn in (("t_taken", taken_over), ("t_swallow", swallows)):
+        monkeypatch.setitem(worker.HANDLERS, kind, fn)
+        jid = jobs.enqueue(conn, kind)["id"]
+        assert worker.run_one(conn, "me") == {"id": jid, "status": "lease_lost"}
+        row = jobs.get(conn, jid)
+        assert row["status"] == "running" and row["worker_id"] == "other" and not row["result"]
+        assert row["checkpoint"] in ({}, None)
+
+
+def test_rule_v5_drops_vendor_legal_disclaimers():
+    page = ("This information relates to a prerelease product that may be substantially modified before it's released. "
+            "Microsoft makes no warranties, express or implied, with respect to the information provided here. "
+            "Acme Agent now runs prompts on a schedule so recurring tasks happen automatically.")
+    kept = X.sentences(page)
+    assert X.EXTRACTOR == "rule:v5"
+    assert not any("prerelease" in t or "warranties" in t for t in kept)
+    assert any("runs prompts on a schedule" in t for t in kept)  # the product statement on the same page survives

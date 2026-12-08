@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 135 passed |
+| Backend tests (`pytest -q tests`) | 139 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
@@ -14,7 +14,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Done (verified)
 - **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (5 so far) with FK-checked table rebuilds.
 - **PAEval ingestion and history crawl.** Read-only; fingerprints skip unchanged content.
-- **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v4`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
+- **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v5`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
 - **Monitors.** 183 durable monitors across 7 kinds, with adaptive intervals, backoff and auto-disable. Exercised live this session against real sources (see Monitor status).
 - **Evidence integrity** (ADR 0007):
   - Permanent claim ids.
@@ -23,6 +23,8 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
   - Independent-domain corroboration.
   - Tier-aware price contradictions; dated status changes count as supersession.
   - PAEval absence write-ups are no longer typed as capabilities.
+- **Job ownership.** A claim is identified by (worker id, attempt). Heartbeat, checkpoint, complete, fail and cancel only write while that claim still holds the job, so a worker whose lease expired cannot overwrite a job another worker took over (`LeaseLost`). The research pipeline extends its lease inside the long collect/extract stage. Tested by `test_stale_worker_cannot_overwrite_a_reclaimed_job` and `test_worker_stops_without_writing_when_its_lease_is_taken_over`, and by real metrics, forecast and research jobs run through the guarded path.
+- **Finding confidence.** Derived from how a claim was checked plus a step per agreeing independent domain (`pipeline.finding_confidence`). An uncorroborated vendor statement (0.55) now ranks below a third-party claim that independent domains confirm (0.68 with one, 0.76 with two). Tested; live research run #70 stored findings on the new scale.
 - **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.
 - **Security** (ADR 0007): token-gated API, loopback default bind, CSP, SSRF guard, defused untrusted wrapper, approval-gated model follow-ups, http(s)-only links, keyed pseudonyms, bounded inputs, audited writes.
@@ -61,13 +63,13 @@ Forecasts after the run: `cadence:v2` made 6 predictions (p 0.36–0.95, each wi
   | 7 | price tiers / dated status | fixed and tested |
   | 8 | cadence overconfidence | fixed (`cadence:v2`) |
   | 9 | `information_gain` misnamed | fixed (new relevant sources per raw result; `discovery_novelty` kept); cache hits are still counted, not re-used (internal retrieval covers reuse) |
-  | 10 | resume skipped verification | fixed (verifies all claims of the run's documents); no heartbeat during long extraction yet |
-  | 11 | stuck cancelled jobs, endless lease loops | fixed and tested; `heartbeat`/`complete` still don't check `worker_id` |
+  | 10 | resume skipped verification | fixed (verifies all claims of the run's documents); the lease is extended inside long extraction |
+  | 11 | stuck cancelled jobs, endless lease loops, stale-worker overwrites | fixed and tested (writes are conditional on the claim's worker id and attempt) |
   | 12 | cluster growth matching | fixed (member overlap) |
-  | 13 | live claim precision | improved (`rule:v4`); vendor feeds of multi-product vendors attribute to the maker unless the product is named |
+  | 13 | live claim precision | improved (`rule:v5`: vendor legal and pre-release disclaimers are dropped; found in a live run, the one such claim was archived by a rebuild); vendor feeds of multi-product vendors attribute to the maker unless the product is named |
   | low | calibration bin overlap, KeyError permanence, HN daily count, briefing window/overwrite, Poland "no data = no competition", forecast origin, `prediction_accuracy` naming | fixed |
   | low | director reopening answered questions blindly | fixed (only when the gap is re-detected; priority × 0.7) |
-  | low | vendor "primary" (0.75) outranks independent corroboration (0.7) in finding confidence | open |
+  | low | vendor "primary" outranked independent corroboration in finding confidence | fixed and tested |
 
 ## Blocked (needs a person, credentials or a policy change)
 - **No model key.** All synthesis, briefings and chat run in labelled deterministic mode. An Anthropic key can only be set as an environment variable in the environment settings, by the user (see the session report).

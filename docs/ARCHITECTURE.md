@@ -21,7 +21,7 @@
 │   research/director.py (VOI) → research/pipeline.py (micro-agents) → connectors/providers │
 │   research/monitors.py  vendor feeds · App Store · HN mentions · GitHub · packages ·       │
 │                         science (relevance-gated) · consumer voice                         │
-│   research/extract.py (rule:v4 claims) · verify.py (corroboration, primary, contradictions)│
+│   research/extract.py (rule:v5 claims) · verify.py (corroboration, primary, contradictions)│
 │   llm.py  tiered models, cache, budget, cost log, untrusted() wrapping                     │
 ├────────────────────────────────────────────────────────────────────────────────────────────┤
 │ store.py temporal writes → db.py (SQLite WAL, versioned migrations, FK-checked rebuilds)    │
@@ -71,6 +71,7 @@
    Every stage checkpoints, so a crashed run resumes. Verification covers all claims from the run's documents, not only newly inserted ones.
    - `information_gain` is the number of new, relevant, non-duplicate sources per raw provider result.
    - `discovery_novelty` is the raw new-URL ratio before filtering.
+   - **Finding confidence** (`finding_confidence`) is a base for how the claim was checked (`primary_confirmed` 0.65, `corroborated` 0.6, `primary` 0.55, `unverified` 0.45, `contradicted` 0.3) plus 0.08 per agreeing independent domain (at most 3 steps, capped at 0.9). A vendor describing itself is one interested source, so independent agreement outranks it. An open contradiction is not outvoted. These are ranking weights, not probabilities.
 3. **Monitors** (`monitors.py`). One durable monitor per (kind, target), with adaptive intervals (yield EMA), backoff, and auto-disable after 3 permanent failures.
    - Vendor-feed posts are attributed to the product only when they name it, otherwise to its maker.
    - Science results must be about agents/assistants and semantically close to the topic.
@@ -81,7 +82,7 @@
    - PAEval versus PAEval
 
    Counts are recomputed idempotently. Primary verification requires the vendor sentence's own type and polarity to match, plus every number in the claim.
-5. **Claim extraction** (`extract.py`, `rule:v4`). Precision-first rules, for example:
+5. **Claim extraction** (`extract.py`, `rule:v5`). Precision-first rules, for example:
    - pricing needs a price context
    - user voice cannot launch, fund or partner, or report research
    - questions are not complaints
@@ -89,6 +90,7 @@
    - papers yield results and limitations only
    - integration objects ("works with X") are not subjects
    - off-topic gripes are dropped
+   - legal and pre-release disclaimers on vendor pages are dropped
 
    The subject is chosen by: research subject, then earliest mention, then a product before its maker, then the longest alias. An ambiguous domain owner is never guessed.
 
@@ -105,6 +107,8 @@ There is one open prediction per (entity, method, target). Resolution only uses 
 
 ## Scheduling
 `interval = base × (1.5 − yield_ema) / max(0.3, importance)`, clamped. Monitors are leased (900 s) when enqueued, so a tick never double-enqueues.
+
+Jobs are leased for 5 minutes. A claim is identified by (worker id, attempt). Every later write (heartbeat, checkpoint, complete, fail, cancel) is conditional on that claim still holding the job. A worker whose lease expired and whose job was recovered by another worker gets `LeaseLost` and stops without writing. Long stages extend the lease without writing a half-finished checkpoint.
 
 ## Security model (ADR 0007)
 - **Access.** With `DOS_API_TOKEN` set, every `/api/*` call except `/api/health` needs `Authorization: Bearer <token>` (constant-time compare). `DOS_PUBLIC_READ=1` re-opens reads. Without a token, writes and model-spending chat accept loopback clients only, and `serve` binds 127.0.0.1 (`DOS_HOST` overrides).

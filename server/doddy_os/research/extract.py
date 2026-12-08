@@ -17,7 +17,7 @@ from .. import embed, llm
 from ..db import dumps, now_iso, stable_hash
 from ..store import norm_alias
 
-EXTRACTOR = "rule:v4"
+EXTRACTOR = "rule:v5"
 
 P = lambda s: re.compile(s, re.I)  # noqa: E731
 PATTERNS: list[tuple[str, re.Pattern, int]] = [
@@ -60,7 +60,10 @@ NUM_RX = re.compile(r"(?P<cur>[$€£])\s?(?P<amt>\d[\d,]*(?:\.\d+)?)\s?(?P<cmag
 BOILER = re.compile(r"cookie|subscribe to (our|the) newsletter|sign up for|all rights reserved|privacy policy|terms of (service|use)|javascript|"
                     r"itunes account|apple id|auto-?renew|renews automatically|automatically renew|forfeited|account settings after purchase|"
                     r"charged to your|subscription (period|length)|&#x27;|<p>|bug fixes and (performance |stability )?improvements|"
-                    r"thanks for (trying|using)|minor (bug fixes|improvements|updates)|we update the app regularly|^release notes:|may roll out (slowly|gradually) over time", re.I)
+                    r"thanks for (trying|using)|minor (bug fixes|improvements|updates)|we update the app regularly|^release notes:|may roll out (slowly|gradually) over time"
+                    # legal / pre-release disclaimers on vendor docs pages: not a statement about the product (rule:v5)
+                    r"|makes no warranties|express or implied|may be substantially modified|subject to change without notice"
+                    r"|(information|content) (relates|applies) to (a )?(pre-?release|preview|beta) (product|feature)|for informational purposes only", re.I)
 # hosts that publish other people's content: never a primary source for the host's owner
 PLATFORM_HOSTS = {"apps.apple.com", "itunes.apple.com", "play.google.com", "github.com", "gist.github.com", "news.ycombinator.com",
                   "arxiv.org", "export.arxiv.org", "openalex.org", "doi.org", "medium.com", "substack.com", "youtube.com", "x.com",

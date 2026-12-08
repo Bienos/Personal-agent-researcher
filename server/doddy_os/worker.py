@@ -170,32 +170,36 @@ def run_one(conn: sqlite3.Connection, worker_id: str = "worker") -> dict | None:
     job = jobs.claim(conn, worker_id)
     if not job:
         return None
+    owner = (job["worker_id"], job["attempts"])  # every write below is conditional on still holding this claim
     handler = HANDLERS.get(job["kind"])
     if not handler:
-        jobs.fail(conn, job["id"], f"unknown job kind {job['kind']}", retryable=False)
-        return {"id": job["id"], "status": "failed"}
+        return {"id": job["id"], "status": jobs.fail(conn, job["id"], f"unknown job kind {job['kind']}", retryable=False, owner=owner)}
 
-    def save(cp: dict) -> bool:
-        return jobs.heartbeat(conn, job["id"], cp)
+    def save(cp: dict | None) -> bool:
+        """Checkpoint (or, with None, only extend the lease). False = cancellation requested; LeaseLost = taken over."""
+        return jobs.heartbeat(conn, job["id"], cp, owner=owner)
 
     t0 = time.monotonic()
     try:
         result, yld = handler(conn, job, save)
         cost = conn.execute("SELECT COALESCE(SUM(cost_usd),0) FROM llm_calls WHERE job_id=?", (job["id"],)).fetchone()[0]
-        jobs.complete(conn, job["id"], {**(result if isinstance(result, dict) else {"result": result}),
-                                        "_duration_s": round(time.monotonic() - t0, 2)}, cost_usd=cost)
+        if not jobs.complete(conn, job["id"], {**(result if isinstance(result, dict) else {"result": result}),
+                                               "_duration_s": round(time.monotonic() - t0, 2)}, cost_usd=cost, owner=owner):
+            return {"id": job["id"], "status": "lease_lost"}
         if job["payload"].get("_schedule"):
             adapt(conn, job["payload"]["_schedule"], yld)
         return {"id": job["id"], "status": "succeeded"}
+    except jobs.LeaseLost:
+        log.warning("job %s: lease lost by %s; stopped without writing", job["id"], worker_id)
+        return {"id": job["id"], "status": "lease_lost"}
     except InterruptedError:
-        jobs.mark_cancelled(conn, job["id"])
-        return {"id": job["id"], "status": "cancelled"}
+        return {"id": job["id"], "status": "cancelled" if jobs.mark_cancelled(conn, job["id"], owner=owner) else "lease_lost"}
     except PermanentJobError as e:
         log.warning("job %s failed permanently: %s", job["id"], e)
-        return {"id": job["id"], "status": jobs.fail(conn, job["id"], f"PermanentJobError: {e}", retryable=False)}
+        return {"id": job["id"], "status": jobs.fail(conn, job["id"], f"PermanentJobError: {e}", retryable=False, owner=owner)}
     except Exception as e:  # noqa: BLE001 — every failure is recorded and retried with backoff
         log.error("job %s failed: %s", job["id"], traceback.format_exc())
-        st = jobs.fail(conn, job["id"], f"{type(e).__name__}: {e}")
+        st = jobs.fail(conn, job["id"], f"{type(e).__name__}: {e}", owner=owner)
         return {"id": job["id"], "status": st}
 
 
