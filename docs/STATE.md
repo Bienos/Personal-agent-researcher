@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 166 passed |
+| Backend tests (`pytest -q tests`) | 168 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -66,6 +66,14 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
   - The gate (at least 30 reviews and precision of 0.8 or more) reports `insufficient_reviews`, `pass` or `fail`. A failing current extractor becomes an `extraction` improvement proposal, and precision is part of the research metrics.
   - Tested (`tests/test_review.py`, 4 tests) and checked in e2e.
   - The first live sample (job #75, 2026-W50) holds 30 of the 159 `rule:v5` claims, waiting for a person to review.
+- **Science monitor gate, tuned from data** (`research/monitors.py`, 2026-12-08).
+  - Measured on 160 live arXiv and OpenAlex results for the 8 science monitor topics, with analyst labels (my judgment from the title and topic, kept in `tests/fixtures/science_gate_sample.json`; not ground truth).
+  - Topic similarity separated relevant from irrelevant papers poorly between 0.2 and 0.45. The old gate (similarity of 0.35 or more) kept 109 of 131 relevant papers, dropping, for example, Mem0's long-term memory paper at 0.345, and kept 6 of 17 irrelevant ones.
+  - Most irrelevant results were physical-world agent research (robots, driving, drones, embodied agents), and their titles name it.
+  - New gate: agent terms, then a title rule for those domains, then similarity of 0.2 or more. On the sample it keeps 129 of 131 relevant and 4 of 17 irrelevant papers; the title rule dropped no relevant paper.
+  - Each run now records why items were dropped (no agent terms, off-domain title, low similarity) and the 8 items closest to the threshold, so the next tuning can use recorded runs.
+  - Tested against the fixture and in a unit test. Live monitor jobs #80–82 dropped 8 of 60 results (7 for off-domain titles, 1 without agent terms, 0 for similarity).
+  - Known miss: a paper on random walks (0.312) is still kept.
 - **Scenarios and experiments.**
   - Unit Economics scenarios are saved views: save, reload, load and (new) delete.
   - An opportunity's proposed validation experiment can be tracked from Strategy Studio question 10 ("Track as experiment"). It opens a decision journal entry prefilled with the experiment's wording, the opportunity and a link to it, and confidence left unset. Success criteria, review date and outcome are filled in by a person.

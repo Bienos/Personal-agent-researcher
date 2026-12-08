@@ -129,18 +129,42 @@ def _store_items(conn, items, *, monitor_id: str, entity_id: str | None, kind_ov
 
 SCIENCE_TERMS = re.compile(r"\b(agents?|agentic|assistants?|llms?|language models?|chatbots?|tool[- ]use|function calling|"
                            r"conversational|dialog(ue)?|personali[sz]\w+|prompt injection|computer[- ]use|gui agent|web agent)\b", re.I)
-SCIENCE_MIN_SIM = 0.35
+# Tuned on 2026-12-08 from 148 analyst-labelled arXiv/OpenAlex results for the 8 science monitor topics
+# (tests/fixtures/science_gate_sample.json). The old gate (similarity >= 0.35, no title rule) kept 109 of 131 relevant papers
+# and 6 of 17 irrelevant ones. Topic similarity separates poorly between 0.2 and 0.45: Mem0's memory paper scored 0.345, papers
+# on poker and driving 0.36-0.41. Most irrelevant results are physical-world agent research, and their titles say so.
+# With the title rule and 0.2 the sample keeps 129 of 131 relevant papers and 4 of 17 irrelevant ones.
+SCIENCE_MIN_SIM = 0.2
+SCIENCE_OFF_DOMAIN = re.compile(r"\b(robot\w*|embodi\w*|uavs?|drones?|airspace|autonomous driving|self-driving|vehicles?|agricultur\w*|"
+                                r"locomotion|vlas?|world[- ]model\w*)\b", re.I)
 
 
-def science_gate(topic: str, items: list) -> tuple[list, int]:
-    """Keep papers that are about agents/assistants AND semantically close to the monitor topic.
-    Search APIs return keyword neighbours ("render", "world model") that are not about personal agents."""
+def science_keep(title: str, sim: float | None) -> bool:
+    """The title and similarity part of the gate (the agent-terms check runs first). sim is None without embeddings."""
+    return not SCIENCE_OFF_DOMAIN.search(title or "") and (sim is None or sim >= SCIENCE_MIN_SIM)
+
+
+def science_gate(topic: str, items: list, detail: dict | None = None) -> tuple[list, int]:
+    """Keep papers that are about agents/assistants, are not physical-world agent research (robots, driving, drones,
+    embodied agents: the title names it), and are semantically close to the monitor topic.
+    Search APIs return keyword neighbours ("render", "world model") that are not about personal agents.
+    `detail`, when given, receives why items were dropped and the items closest to the threshold, so the threshold
+    can be re-tuned from recorded runs."""
     from .. import embed
-    keep = [it for it in items if SCIENCE_TERMS.search(f"{it.title} {it.text[:1500]}")]
-    if keep and embed.available():
-        vecs = embed.encode([topic] + [f"{it.title}. {it.text[:800]}" for it in keep])
+    terms = [it for it in items if SCIENCE_TERMS.search(f"{it.title} {it.text[:1500]}")]
+    sims: list[float | None] = [None] * len(terms)
+    if terms and embed.available():
+        vecs = embed.encode([topic] + [f"{it.title}. {it.text[:800]}" for it in terms])
         if vecs is not None:
-            keep = [it for it, v in zip(keep, vecs[1:]) if float(v @ vecs[0]) >= SCIENCE_MIN_SIM]
+            sims = [float(v @ vecs[0]) for v in vecs[1:]]
+    keep = [it for it, sv in zip(terms, sims) if science_keep(it.title, sv)]
+    if detail is not None:
+        off = sum(1 for it in terms if SCIENCE_OFF_DOMAIN.search(it.title or ""))
+        near = sorted(((abs(sv - SCIENCE_MIN_SIM), it.title, round(sv, 3), science_keep(it.title, sv))
+                       for it, sv in zip(terms, sims) if sv is not None and not SCIENCE_OFF_DOMAIN.search(it.title or "")))[:8]
+        detail.update({"min_sim": SCIENCE_MIN_SIM, "dropped_no_agent_terms": len(items) - len(terms), "dropped_off_domain": off,
+                       "dropped_low_similarity": len(terms) - off - len(keep),
+                       "near_threshold": [{"title": t[:160], "sim": sv, "kept": k} for _, t, sv, k in near]})
     return keep, len(items) - len(keep)
 
 
@@ -269,7 +293,8 @@ def run_monitor(conn: sqlite3.Connection, monitor_id: str) -> dict:
             elif kind == "science":
                 items = PROVIDERS["arxiv"].search(conn, cfg["topic"], limit=10) + PROVIDERS["openalex"].search(conn, cfg["topic"], limit=10)
                 items_total = len(items)
-                items, res["off_topic_dropped"] = science_gate(cfg["topic"], items)
+                res["gate"] = {}
+                items, res["off_topic_dropped"] = science_gate(cfg["topic"], items, res["gate"])
                 new_items, claim_ids = _store_items(conn, items, monitor_id=monitor_id, entity_id=None, official=official)
             elif kind == "voice":
                 items = PROVIDERS["hn_comments"].search(conn, cfg["query"], limit=25)

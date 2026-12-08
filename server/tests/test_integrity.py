@@ -442,3 +442,39 @@ def test_exa_is_enabled_only_after_a_key_reaches_it(conn, monkeypatch):
     assert not exa.available()
     monkeypatch.setattr(P, "settings", replace(P.settings, exa_api_key="k-env"))
     assert exa.available() and exa.mode() == "env_key"
+
+
+def test_science_gate_on_the_labelled_2026_12_08_sample():
+    """Recorded similarities and analyst labels (tests/fixtures/science_gate_sample.json): the tuned gate keeps far more
+    relevant papers than the old 0.35 threshold without keeping more irrelevant ones. Labels are judgments, not ground truth."""
+    import json
+    from pathlib import Path
+    from doddy_os.research.monitors import science_keep
+    fx = json.loads((Path(__file__).parent / "fixtures" / "science_gate_sample.json").read_text())
+    items = [i for i in fx["items"] if i["label"] in ("R", "N") and i["terms"]]
+    rel, irr = [i for i in items if i["label"] == "R"], [i for i in items if i["label"] == "N"]
+
+    def kept(group, rule):
+        return sum(1 for i in group if rule(i))
+    new = lambda i: science_keep(i["title"], i["sim"])  # noqa: E731
+    old = lambda i: i["sim"] >= 0.35                     # noqa: E731
+    assert kept(rel, new) / len(rel) >= 0.95 > kept(rel, old) / len(rel)
+    assert kept(irr, new) <= kept(irr, old)
+    assert all(new(i) for i in rel if "Mem0" in i["title"])  # 0.345: dropped by the old threshold
+
+
+def test_science_gate_reports_why_items_were_dropped(monkeypatch):
+    from types import SimpleNamespace as N
+    import numpy as np
+    from doddy_os import embed
+    from doddy_os.research.monitors import science_gate
+    monkeypatch.setattr(embed, "available", lambda: True)
+    # topic vector first, then one vector per item that passed the agent-terms check: similarities 0.9 and 0.1
+    monkeypatch.setattr(embed, "encode", lambda texts: np.array([[1.0, 0.0], [0.9, 0.436], [0.1, 0.995], [0.8, 0.6]][:len(texts)]))
+    items = [N(title="Memory for personal LLM agents", text=""), N(title="Agents for chess openings", text=""),
+             N(title="Embodied agents for household robots", text=""), N(title="A study of soil", text="")]
+    detail: dict = {}
+    keep, dropped = science_gate("personal agent memory", items, detail)
+    assert [i.title for i in keep] == ["Memory for personal LLM agents"] and dropped == 3
+    assert (detail["dropped_no_agent_terms"], detail["dropped_off_domain"], detail["dropped_low_similarity"]) == (1, 1, 1)
+    assert [n["title"] for n in detail["near_threshold"]] == ["Agents for chess openings", "Memory for personal LLM agents"]

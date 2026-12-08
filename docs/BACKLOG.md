@@ -3,13 +3,13 @@
 Ordered by value. Pick the first unblocked item. Move it to `docs/STATE.md` only once a test or the browser shows it working.
 
 ## Next (unblocked)
-1. **Science monitor tuning.** `SCIENCE_MIN_SIM` = 0.35 is a first guess. Measure the kept and dropped counts that monitor runs report (`off_topic_dropped`) and adjust from data.
-2. **Landscape coverage.** Add each company's docs or features page where marketing pages are thin (Gumloop, Gemini Enterprise), and consider tracking `platform` entities in research mentions once alias ambiguity is handled ("Dust", "Relay", "Viktor" are common words or names).
-3. **Landscape audit leftovers.**
+1. **Landscape coverage.** Add each company's docs or features page where marketing pages are thin (Gumloop, Gemini Enterprise), and consider tracking `platform` entities in research mentions once alias ambiguity is handled ("Dust", "Relay", "Viktor" are common words or names).
+2. **Landscape audit leftovers.**
    - A per-company inclusion quote (why each company is in the list).
    - The roundup pages in "Found via" are not read; reading them would let the selection cite its sources directly.
 
 ## Needs a person
+- **Check the science gate labels (optional).** `server/tests/fixtures/science_gate_sample.json` holds 160 papers labelled by the assistant (R, N or unsure). The gate was tuned on them. A person's corrections would make the tuning test stronger.
 - **Review this week's claim sample.** Research Ops → Claim review holds 30 sampled `rule:v5` claims (2026-W50). The extractor gate needs at least 30 human verdicts before `rule:v5` precision means anything. Verdicts must come from a person, so the system does not fill them in.
 - **Baseline DODDY in the evaluation lab (needs a person to run it).** No DODDY run is recorded, so every DODDY lab metric is empty and the proposals' success metrics have no baseline.
   - Run the tasks on a device and record them, either with the "Record a run" form or with an executor through `evallab.run_suite(..., authorised=True)`.

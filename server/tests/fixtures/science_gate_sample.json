@@ -1,0 +1,1448 @@
+{
+ "measured_at": "2026-12-08",
+ "embedding_model": "minishlab/potion-base-32M",
+ "how": "Live arXiv (10) + OpenAlex (10) results for each of the 8 science monitor topics. sim = cosine similarity of topic vs 'title. abstract[:800]'; terms = the agent-terms check (SCIENCE_TERMS) on title + abstract.",
+ "labels": "Analyst labels (the assistant's judgment from the title and monitor topic), not ground truth: R relevant to personal AI agents or LLM assistants, N not relevant, ? unsure (left out of scoring). A person may revise them.",
+ "items": [
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "What Matters Right Now? Unpacking Attention Misalignment in Multi-Turn Human-AI Interaction",
+   "url": "https://arxiv.org/abs/2612.11568v1",
+   "terms": true,
+   "sim": 0.272,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "Designing and Evaluating Stagnation-aware Proactive LLM Agent in Group Brainstorming",
+   "url": "https://arxiv.org/abs/2612.09197v1",
+   "terms": true,
+   "sim": 0.414,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "LifeTrail: Benchmarking Multimodal Memory, Personalization, and Proactive Assistance over Long-Horizon Real-World Life Traces",
+   "url": "https://arxiv.org/abs/2612.09085v1",
+   "terms": true,
+   "sim": 0.332,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "PIPA: Profile-Inferred Personalization Adaptation for Proactive Agent",
+   "url": "https://arxiv.org/abs/2612.08826v1",
+   "terms": true,
+   "sim": 0.44,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "WatchWeave: Concurrent Proactive Perception and Transactional Action over Streaming Video",
+   "url": "https://arxiv.org/abs/2612.03640v1",
+   "terms": true,
+   "sim": 0.22,
+   "label": "?"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "LiveCue: Your VLM Is Secretly a Proactive Streaming Assistant",
+   "url": "https://arxiv.org/abs/2611.40933v1",
+   "terms": true,
+   "sim": 0.265,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "Sleep-Time Training: From Deployment Experience to Persistent Agent Improvement",
+   "url": "https://arxiv.org/abs/2611.39784v1",
+   "terms": true,
+   "sim": 0.371,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "A Proactive Longitudinal Clinical Agent for ICU Monitoring",
+   "url": "https://arxiv.org/abs/2611.37906v1",
+   "terms": true,
+   "sim": 0.294,
+   "label": "?"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "Comparing Dialogue Management Strategies with a Modular Platform for Conversational Agent Voting Advice Applications",
+   "url": "https://arxiv.org/abs/2611.37484v1",
+   "terms": true,
+   "sim": 0.324,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "arxiv",
+   "title": "JOVE ICE: Intent Guided Cloud Edge Device Collaboration for AI Glasses",
+   "url": "https://arxiv.org/abs/2611.33735v1",
+   "terms": true,
+   "sim": 0.307,
+   "label": "?"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "Proactive Agent Research Environment: Simulating Active Users to Evaluate Proactive Assistants",
+   "url": "http://arxiv.org/abs/2604.00842",
+   "terms": true,
+   "sim": 0.491,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "A Proactive, Interoperable, and Multi-Agent Virtual Assistant System",
+   "url": "https://doi.org/10.1145/3801619.3801624",
+   "terms": true,
+   "sim": 0.545,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "PAGER: Proactive Monitoring Agent for Enterprise AI Assistant",
+   "url": "https://doi.org/10.1145/3786335.3813212",
+   "terms": true,
+   "sim": 0.481,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "$π$-Bench: Evaluating Proactive Personal Assistant Agents in Long-Horizon Workflows",
+   "url": "https://arxiv.org/abs/2605.14678",
+   "terms": true,
+   "sim": 0.493,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "PAGER: Proactive Monitoring Agent for Enterprise AI Assistant",
+   "url": "https://doi.org/10.1609/aaai.v40i48.42344",
+   "terms": true,
+   "sim": 0.43,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "AASMA: AN ADAPTIVE AGENT-BASED SMART MULTIMODAL ASSISTANT FOR PROACTIVE HEALTHCARE",
+   "url": "https://doi.org/10.21917/ijdsml.2026.0198",
+   "terms": true,
+   "sim": 0.442,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "Tickling Proactivity: Exploring the Use of Humor in Proactive Voice Assistants",
+   "url": "https://doi.org/10.1145/3626705.3627777",
+   "terms": true,
+   "sim": 0.585,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "Proactive Conversational Agents",
+   "url": "https://doi.org/10.1145/3539597.3572724",
+   "terms": true,
+   "sim": 0.475,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "ContextAgent: Context-Aware Proactive LLM Agents with Open-world Sensory Perceptions",
+   "url": "https://doi.org/10.52202/085713-5582",
+   "terms": true,
+   "sim": 0.523,
+   "label": "R"
+  },
+  {
+   "topic": "proactive assistant agent",
+   "provider": "openalex",
+   "title": "AssistantX: An LLM-Powered Proactive Assistant in Collaborative Human-Populated Environments",
+   "url": "https://doi.org/10.1109/iros60139.2025.11246901",
+   "terms": true,
+   "sim": 0.553,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "What Matters Right Now? Unpacking Attention Misalignment in Multi-Turn Human-AI Interaction",
+   "url": "https://arxiv.org/abs/2612.11568v1",
+   "terms": true,
+   "sim": 0.256,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "Useful to Me, Harmful to Society: Young Adults' LLM Use, Purpose Repertoires, and Assessments of Societal Impact",
+   "url": "https://arxiv.org/abs/2612.11487v1",
+   "terms": true,
+   "sim": 0.482,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "Setting, Topic, Target, and Goal: Modeling Contextual Applicability for Preference Memory Retrieval in LLM Agents",
+   "url": "https://arxiv.org/abs/2612.10557v1",
+   "terms": true,
+   "sim": 0.468,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "Equip, Don't Replace: Query-Time Memory Organisation with Retrieval as a Tool",
+   "url": "https://arxiv.org/abs/2612.09750v1",
+   "terms": true,
+   "sim": 0.33,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "An Intention and Interaction-Driven Fast-Slow Decision-Making System for Autonomous Driving Under Human Uncertainty",
+   "url": "https://arxiv.org/abs/2612.09686v1",
+   "terms": true,
+   "sim": 0.41,
+   "label": "N"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "The Personalities People See in AI: Characterizing and Evaluating LLMs Through Online Discourse",
+   "url": "https://arxiv.org/abs/2612.09511v1",
+   "terms": true,
+   "sim": 0.556,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "Hijacking Output Channels of Tool-Using LLM Agents for Privacy Exfiltration",
+   "url": "https://arxiv.org/abs/2612.08973v1",
+   "terms": true,
+   "sim": 0.314,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "Ranking Beyond Retrieval: Bounded Personalization, LLM Reranking and Exact-Name Resolution for Enterprise MCP Tool Discovery",
+   "url": "https://arxiv.org/abs/2612.06553v1",
+   "terms": true,
+   "sim": 0.357,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "SoK: Mapping LLM Agent Guardrails Against Real-World Incidents",
+   "url": "https://arxiv.org/abs/2612.06023v1",
+   "terms": true,
+   "sim": 0.268,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "arxiv",
+   "title": "GAPMem: Boundary-First Graph-Constrained Preference Memory Formation for Personalized LLM Agents",
+   "url": "https://arxiv.org/abs/2612.05422v2",
+   "terms": true,
+   "sim": 0.463,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "Latent Inter-User Difference Modeling for LLM Personalization",
+   "url": "https://doi.org/10.18653/v1/2025.emnlp-main.536",
+   "terms": true,
+   "sim": 0.571,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "Measuring What Makes You Unique: Difference-Aware User Modeling for Enhancing LLM Personalization",
+   "url": "https://doi.org/10.18653/v1/2025.findings-acl.1095",
+   "terms": true,
+   "sim": 0.71,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "PersonaMark: Personalized LLM watermarking for model protection and user attribution",
+   "url": "http://arxiv.org/abs/2409.09739",
+   "terms": true,
+   "sim": 0.599,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "Beyond Isolated Behaviors: Hierarchical User Modeling for LLM Personalization",
+   "url": "https://doi.org/10.18653/2026.findings-emnlp.259",
+   "terms": true,
+   "sim": 0.508,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "Latent Inter-User Difference Modeling for LLM Personalization",
+   "url": "https://doi.org/10.48448/pdxn-cz19",
+   "terms": true,
+   "sim": 0.571,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "Personalized User Interaction in Web Applications using Adaptive LLM Model",
+   "url": "https://doi.org/10.1109/icpct64145.2025.10940477",
+   "terms": true,
+   "sim": 0.611,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "Unveiling Inference Scaling for Difference-Aware User Modeling in LLM Personalization",
+   "url": "http://arxiv.org/abs/2511.15389",
+   "terms": true,
+   "sim": 0.644,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "Sensing What Surveys Miss: Understanding and Personalizing Proactive LLM Support by User Modeling",
+   "url": "https://doi.org/10.1145/3772318.3791191",
+   "terms": true,
+   "sim": 0.401,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "PersonalizedRouter: Personalized LLM Routing via Graph-based User Preference Modeling",
+   "url": "https://openreview.net/pdf?id=W80eE3ArAl",
+   "terms": true,
+   "sim": 0.725,
+   "label": "R"
+  },
+  {
+   "topic": "user modeling personalization LLM",
+   "provider": "openalex",
+   "title": "Inferring Hidden User Models from the Behavior of Personalized LLM Agents",
+   "url": "https://arxiv.org/abs/2609.03815",
+   "terms": true,
+   "sim": 0.554,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "Obfuscation as the Next Stage of Prompt Injections",
+   "url": "https://arxiv.org/abs/2612.11588v1",
+   "terms": true,
+   "sim": 0.498,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "Eggshell: Benchmarking Automated Attacks on AI Agents with Threat Snapshots",
+   "url": "https://arxiv.org/abs/2612.09713v1",
+   "terms": true,
+   "sim": 0.507,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "Livelock in the Agent Harness: Delegation-Induced Liveness Failure in LLM Systems",
+   "url": "https://arxiv.org/abs/2612.09306v1",
+   "terms": true,
+   "sim": 0.474,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "SoK: Security Benchmarking for Autonomous AI Agents",
+   "url": "https://arxiv.org/abs/2612.06948v1",
+   "terms": true,
+   "sim": 0.379,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "DP-Bits: Bounding the Influence of Untrusted Data on AI Agent Planners with Priced Guidance",
+   "url": "https://arxiv.org/abs/2612.05556v1",
+   "terms": true,
+   "sim": 0.397,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "Prompt Injection as a Systemic Vulnerability in LLM-Based Tools: Threat Models, Empirical Analysis, and Mitigation Strategies",
+   "url": "https://arxiv.org/abs/2612.04847v1",
+   "terms": true,
+   "sim": 0.386,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "Re-Grading Prompt-Injection Benchmarks by Replay: Check Defects, Grader Choice, and the Decisions Built on Them",
+   "url": "https://arxiv.org/abs/2612.04580v1",
+   "terms": true,
+   "sim": 0.235,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "Aligning Tool Descriptions and Implementations to Detect Prompt Injections in LLM Agents",
+   "url": "https://arxiv.org/abs/2611.39112v1",
+   "terms": true,
+   "sim": 0.464,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "DefenseComposer: Knowledge-Guided Defense Stacking Against Indirect Prompt Injection",
+   "url": "https://arxiv.org/abs/2611.37071v1",
+   "terms": true,
+   "sim": 0.534,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "arxiv",
+   "title": "Kernel-Layer Runtime Defense for LLM Agents Against Indirect Prompt Injection",
+   "url": "https://arxiv.org/abs/2611.36530v1",
+   "terms": true,
+   "sim": 0.566,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents",
+   "url": "http://arxiv.org/abs/2406.13352",
+   "terms": true,
+   "sim": 0.588,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents",
+   "url": "https://doi.org/10.52202/079017-2636",
+   "terms": true,
+   "sim": 0.693,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "MELON: Provable Defense Against Indirect Prompt Injection Attacks in AI Agents",
+   "url": "https://proceedings.mlr.press/v267/zhu25z.html",
+   "terms": true,
+   "sim": 0.611,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "Adaptive Attacks Break Defenses Against Indirect Prompt Injection Attacks on LLM Agents",
+   "url": "https://doi.org/10.18653/v1/2025.findings-naacl.395",
+   "terms": true,
+   "sim": 0.433,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "AutoDojo: A Generative Benchmark for Evaluating Prompt Injection Defenses in LLM Agents",
+   "url": "https://arxiv.org/abs/2606.15057",
+   "terms": true,
+   "sim": 0.487,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "A Multi-Agent LLM Defense Pipeline Against Prompt Injection Attacks",
+   "url": "https://doi.org/10.1109/wiecon-ece69386.2025.11526251",
+   "terms": true,
+   "sim": 0.604,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "ICON: Indirect Prompt Injection Defense for Agents based on Inference-Time Correction",
+   "url": "http://arxiv.org/abs/2602.20708",
+   "terms": true,
+   "sim": 0.536,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "WARD: Adversarially Robust Defense of Web Agents Against Prompt Injections",
+   "url": "https://arxiv.org/abs/2605.15030",
+   "terms": true,
+   "sim": 0.52,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "Architectural Defenses for Agentic Systems: Prompt Injection and Beyond",
+   "url": "https://hdl.handle.net/10919/143362",
+   "terms": true,
+   "sim": 0.554,
+   "label": "R"
+  },
+  {
+   "topic": "agent prompt injection defense",
+   "provider": "openalex",
+   "title": "IPIGuard: A Novel Tool Dependency Graph-Based Defense Against Indirect Prompt Injection in LLM Agents",
+   "url": "https://doi.org/10.18653/v1/2025.emnlp-main.53",
+   "terms": true,
+   "sim": 0.525,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "From Words to Rows: Prompt-Conditioned Real-Time Semantic Mapping for Agricultural Robots",
+   "url": "https://arxiv.org/abs/2612.11650v1",
+   "terms": true,
+   "sim": 0.2,
+   "label": "N"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "When Knowledge Goes Stale: Evaluating and Repairing Externalized Knowledge in GUI Agents under Environment Drift",
+   "url": "https://arxiv.org/abs/2612.11614v1",
+   "terms": true,
+   "sim": 0.313,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "Beyond Error Detection: Uncertainty Reveals Repairability at Tool-Selection Boundaries",
+   "url": "https://arxiv.org/abs/2612.11599v1",
+   "terms": true,
+   "sim": 0.183,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "VLX-Decide: A System One Model for Multimodal Agents across Digital and Physical Environments",
+   "url": "https://arxiv.org/abs/2612.11416v1",
+   "terms": true,
+   "sim": 0.369,
+   "label": "?"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "StreamAPD: Self-Improving Offline Video LLMs for Online Interaction via Agentic Policy Distillation",
+   "url": "https://arxiv.org/abs/2612.11333v1",
+   "terms": true,
+   "sim": 0.253,
+   "label": "?"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "ELLSA-Bench: Towards Omnimodal Benchmarking of Closed-Loop Human-Scene-Robot Interaction",
+   "url": "https://arxiv.org/abs/2612.11226v1",
+   "terms": true,
+   "sim": 0.334,
+   "label": "N"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "Terminal-Bench-Science: A Task-Level Analysis",
+   "url": "https://arxiv.org/abs/2612.11203v1",
+   "terms": true,
+   "sim": 0.385,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "Skill-Routed Agentic Delegation for Tool-Integrated Visual Reasoning",
+   "url": "https://arxiv.org/abs/2612.11154v1",
+   "terms": true,
+   "sim": 0.408,
+   "label": "?"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "Practice Makes Perfect: Evolving Requirements Interviewer Agents via Skill Accumulation",
+   "url": "https://arxiv.org/abs/2612.11035v1",
+   "terms": true,
+   "sim": 0.29,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "arxiv",
+   "title": "Mixed-Integer Programming with LLM-Driven Solve-Time Algorithm Design",
+   "url": "https://arxiv.org/abs/2612.10892v1",
+   "terms": true,
+   "sim": 0.346,
+   "label": "N"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "UI-CUBE: Enterprise-Grade Computer Use Agent Benchmarking Beyond Task Accuracy to Operational Reliability",
+   "url": "http://arxiv.org/abs/2511.17131",
+   "terms": true,
+   "sim": 0.549,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "Registry of how GUI and computer-use agent benchmarks specify the task (AI-coded, quote-evidenced; run1-v0.2.1)",
+   "url": "https://doi.org/10.5281/zenodo.24217250",
+   "terms": true,
+   "sim": 0.532,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "OS-Harm: A Benchmark for Measuring Safety of Computer Use Agents",
+   "url": "https://doi.org/10.52202/085713-1502",
+   "terms": true,
+   "sim": 0.526,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "OSWorld-Human: Benchmarking the Efficiency of Computer-Use Agents",
+   "url": "https://arxiv.org/abs/2506.16042",
+   "terms": true,
+   "sim": 0.663,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "RiOSWorld: Benchmarking the Risk of Multimodal Computer-Use Agents",
+   "url": "https://doi.org/10.52202/085713-0286",
+   "terms": true,
+   "sim": 0.439,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "AgentHazard: A Benchmark for Evaluating Harmful Behavior in Computer-Use Agents",
+   "url": "https://doi.org/10.1145/3767308.3838633",
+   "terms": true,
+   "sim": 0.493,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "PPT-Eval: A Benchmark for Computer-Use Agents on PowerPoint Tasks",
+   "url": "https://proceedings.mlr.press/v306/gandhi26a.html",
+   "terms": true,
+   "sim": 0.446,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "MyPCBench: A Benchmark for Personally Intelligent Computer-Use Agents",
+   "url": "https://arxiv.org/abs/2606.16748",
+   "terms": true,
+   "sim": 0.638,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "OSGuard: A Benchmark for Safety in Computer-Use Agents",
+   "url": "https://arxiv.org/abs/2606.15034",
+   "terms": true,
+   "sim": 0.477,
+   "label": "R"
+  },
+  {
+   "topic": "computer use agent benchmark",
+   "provider": "openalex",
+   "title": "MCPWorld: A Unified Benchmarking Testbed for API, GUI, and Hybrid Computer Use Agents",
+   "url": "http://arxiv.org/abs/2506.07672",
+   "terms": true,
+   "sim": 0.445,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "When Do Agents Go Wrong: A Failure-Centric Evaluation of Agentic Systems",
+   "url": "https://arxiv.org/abs/2612.10794v1",
+   "terms": true,
+   "sim": 0.469,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "TradeCraft: What Decision Processes Set Profitable Trading Agents Apart?",
+   "url": "https://arxiv.org/abs/2612.09395v1",
+   "terms": true,
+   "sim": 0.383,
+   "label": "?"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "Agentic AI for Long-Horizon Robotic Tasks: A Qualitative Comparison of Design Approaches",
+   "url": "https://arxiv.org/abs/2612.01746v1",
+   "terms": true,
+   "sim": 0.392,
+   "label": "N"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "A Subgoal-driven RL Framework for Improving Long-Horizon Web Agents",
+   "url": "https://arxiv.org/abs/2611.39550v1",
+   "terms": true,
+   "sim": 0.508,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "Framing Goal-Directed Reasoning with Critique-Centric Refinement for LLM-Symbolic Planning",
+   "url": "https://arxiv.org/abs/2611.36164v1",
+   "terms": true,
+   "sim": 0.582,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "PSE: Analyzing Long-Horizon LLM Agents by Decomposing Tool Use into Planning, Selection, and Execution",
+   "url": "https://arxiv.org/abs/2611.36134v1",
+   "terms": true,
+   "sim": 0.39,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "VLAs Execute, Code Recovers: 3D Skill Envelopes Bridge the Compositional Gap in Agentic Manipulation",
+   "url": "https://arxiv.org/abs/2611.32245v2",
+   "terms": true,
+   "sim": 0.329,
+   "label": "N"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "Schedule, Rank, Profile: Continuous Evaluation of LLM Agents in Games",
+   "url": "https://arxiv.org/abs/2611.28368v1",
+   "terms": true,
+   "sim": 0.472,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "3D GameDev Arena: Benchmarking Coding Agents That Plan, Build, and Playtest extreme Long-Horizon Browser Games",
+   "url": "https://arxiv.org/abs/2611.24073v1",
+   "terms": true,
+   "sim": 0.244,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "arxiv",
+   "title": "OutfitterBench: Evaluating LLM Agents on Long-Horizon Resource Allocation and Commitment Coordination",
+   "url": "https://arxiv.org/abs/2611.17933v1",
+   "terms": true,
+   "sim": 0.527,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "Beyond pass@1: A Reliability Science Framework for Long-Horizon LLM Agents",
+   "url": "http://arxiv.org/abs/2603.29231",
+   "terms": true,
+   "sim": 0.451,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "Why Reasoning Fails to Plan: A Planning-Centric Analysis of Long-Horizon Decision Making in LLM Agents",
+   "url": "http://arxiv.org/abs/2601.22311",
+   "terms": true,
+   "sim": 0.597,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "Can We Rely on LLM Agents to Draft Long-Horizon Plans? Let's Take TravelPlanner as an Example",
+   "url": "http://arxiv.org/abs/2408.06318",
+   "terms": true,
+   "sim": 0.62,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "A Subgoal-driven Framework for Improving Long-Horizon LLM Agents",
+   "url": "http://arxiv.org/abs/2603.19685",
+   "terms": true,
+   "sim": 0.511,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "HIPIF: Hierarchical Planning and Information Folding for Long-Horizon LLM Agent Learning",
+   "url": "https://arxiv.org/abs/2606.10507",
+   "terms": true,
+   "sim": 0.507,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "The Horizon Gap: Planning, Memory, Execution, Training, and Evaluation for Long-Horizon LLM Agents",
+   "url": "https://arxiv.org/abs/2608.06663",
+   "terms": true,
+   "sim": 0.537,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "AgentRewind: Recoverable Execution for Long-Horizon LLM Agents",
+   "url": "https://arxiv.org/abs/2608.14380",
+   "terms": true,
+   "sim": 0.456,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "LLM-KGPlan: Long-Horizon Task Planning via Knowledge-Guided Reasoning",
+   "url": "https://doi.org/10.1007/978-981-95-7078-2_49",
+   "terms": true,
+   "sim": 0.646,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "Evaluation and Benchmarking of LLM Agents: A Survey",
+   "url": "https://doi.org/10.1145/3711896.3736570",
+   "terms": true,
+   "sim": 0.484,
+   "label": "R"
+  },
+  {
+   "topic": "LLM agent long-horizon planning reliability",
+   "provider": "openalex",
+   "title": "PolyWorkBench: Benchmarking LLM Agents for Cross-Lingual Long-Horizon Workflows",
+   "url": "https://arxiv.org/abs/2607.06008",
+   "terms": true,
+   "sim": 0.484,
+   "label": "R"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "MiniMax-M4: Scaling Model Intelligence Under Compute Constraints",
+   "url": "https://arxiv.org/abs/2612.11484v1",
+   "terms": true,
+   "sim": 0.283,
+   "label": "?"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "Learn to Drive, Then Drive to Learn: Re-Querying World-Model Experts for One Closed-Loop Policy",
+   "url": "https://arxiv.org/abs/2612.11204v1",
+   "terms": true,
+   "sim": 0.382,
+   "label": "N"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "ReEmbody: Cross-Embodiment Robot Learning via Zero-Shot Data Transfer",
+   "url": "https://arxiv.org/abs/2612.11007v1",
+   "terms": true,
+   "sim": 0.301,
+   "label": "N"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "DejaVuBench: Do Agents Learn from Experience over Ultra-Long Horizons?",
+   "url": "https://arxiv.org/abs/2612.10884v1",
+   "terms": true,
+   "sim": 0.347,
+   "label": "R"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "Full Visibility Makes Agent Swarms Converge Prematurely",
+   "url": "https://arxiv.org/abs/2612.10221v1",
+   "terms": true,
+   "sim": 0.266,
+   "label": "?"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "Coarse complexity hides long-lived memory in confined non-commutative random walks",
+   "url": "https://arxiv.org/abs/2612.09719v1",
+   "terms": true,
+   "sim": 0.312,
+   "label": "N"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "Evolutionary Neuro-Fluid Morphogenesis: A Differentiable Agent-Based Framework for Open-Ended Behavioral Adaptation in Mass-Conserving Cellular Automata",
+   "url": "https://arxiv.org/abs/2612.09488v1",
+   "terms": true,
+   "sim": 0.374,
+   "label": "N"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "Outbidding and Outbluffing Elite Humans: Mastering Liar's Poker via Self-Play and Reinforcement Learning",
+   "url": "https://arxiv.org/abs/2612.09196v1",
+   "terms": true,
+   "sim": 0.359,
+   "label": "N"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "The Idea Gap: Why Open LLM Agents Fail New Environments",
+   "url": "https://arxiv.org/abs/2612.08999v1",
+   "terms": true,
+   "sim": 0.388,
+   "label": "R"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "arxiv",
+   "title": "Dynamic Airspace: A Benchmark for 4D Semantic Occupancy Generation for UAV",
+   "url": "https://arxiv.org/abs/2612.08574v1",
+   "terms": true,
+   "sim": 0.232,
+   "label": "N"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "Agential AI for Integrated Continual Learning, Deliberative Behavior, and Comprehensible Models",
+   "url": "https://doi.org/10.65109/fuap3173",
+   "terms": false,
+   "sim": 0.599,
+   "label": "?"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "Human-on-the-loop continual learning: data, knowledge and agents for model adaptation",
+   "url": "https://doi.org/10.5821/dissertation-2117-445821",
+   "terms": true,
+   "sim": 0.544,
+   "label": "R"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "DRIVE: Modeling Skills at the Reasoning and Interaction Levels for Web Agents under Continual Learning",
+   "url": "https://doi.org/10.2139/ssrn.6776390",
+   "terms": true,
+   "sim": 0.673,
+   "label": "R"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "Self-adapting Robotic Agents through Online Continual Reinforcement Learning with World Model Feedback",
+   "url": "http://arxiv.org/abs/2603.04029",
+   "terms": true,
+   "sim": 0.502,
+   "label": "N"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "From Large Language Models to Baby ASI: A Developmental Framework for Persistent, Embodied, Continually Learning Artificial Agents",
+   "url": "https://doi.org/10.5281/zenodo.24703003",
+   "terms": true,
+   "sim": 0.667,
+   "label": "?"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "A Graph-Orchestrated Agentic Framework for Real-Time Multimodal Email Threat Detection with Continual Learning using Large Language Models",
+   "url": "https://doi.org/10.1109/icici68773.2026.11580636",
+   "terms": true,
+   "sim": 0.461,
+   "label": "?"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "Proof-Gated Skill Compilation: Continual Learning for LLM Agents Without Trusting the Model — Code, Trial Ledger, and Teacher Prompt (CL4FMAgents @ NeurIPS 2026)",
+   "url": "https://doi.org/10.5281/zenodo.23169842",
+   "terms": true,
+   "sim": 0.604,
+   "label": "R"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "XSkill: Continual Learning from Experience and Skills in Multimodal Agents",
+   "url": "https://proceedings.mlr.press/v306/jiang26aq.html",
+   "terms": true,
+   "sim": 0.456,
+   "label": "R"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "CLIN: A Continually Learning Language Agent for Rapid Task Adaptation and Generalization",
+   "url": "http://arxiv.org/abs/2310.10134",
+   "terms": true,
+   "sim": 0.593,
+   "label": "R"
+  },
+  {
+   "topic": "continual learning language model agents",
+   "provider": "openalex",
+   "title": "Winter Is Over for Continual Learning: From Continual Representation Learning to Continual Learning Agents",
+   "url": "https://doi.org/10.20944/preprints202607.1116.v1",
+   "terms": true,
+   "sim": 0.705,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "WorldRender: A Multi-Modal and Multi-Fidelity Dataset for Proxy-Conditioned World Modeling",
+   "url": "https://arxiv.org/abs/2612.11702v1",
+   "terms": true,
+   "sim": 0.185,
+   "label": "N"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "What Matters Right Now? Unpacking Attention Misalignment in Multi-Turn Human-AI Interaction",
+   "url": "https://arxiv.org/abs/2612.11568v1",
+   "terms": true,
+   "sim": 0.099,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "Setting, Topic, Target, and Goal: Modeling Contextual Applicability for Preference Memory Retrieval in LLM Agents",
+   "url": "https://arxiv.org/abs/2612.10557v1",
+   "terms": true,
+   "sim": 0.251,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "Equip, Don't Replace: Query-Time Memory Organisation with Retrieval as a Tool",
+   "url": "https://arxiv.org/abs/2612.09750v1",
+   "terms": true,
+   "sim": 0.237,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "Emotion-Disentangled Memory Management Framework for LLM Agents",
+   "url": "https://arxiv.org/abs/2612.01725v1",
+   "terms": true,
+   "sim": 0.264,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "PRISM: A Personalized Dual-Memory Self-Evolving Framework",
+   "url": "https://arxiv.org/abs/2611.41123v1",
+   "terms": true,
+   "sim": 0.502,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "JARVIS-Bench: Benchmarking Personal Intelligence Agents on Long-Horizon Real-User Daily Traces",
+   "url": "https://arxiv.org/abs/2611.40844v1",
+   "terms": true,
+   "sim": 0.39,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "MemRSI: Learning Self-Improving Memory Agents via Recursive Policy-Harness Evolution",
+   "url": "https://arxiv.org/abs/2611.36706v2",
+   "terms": true,
+   "sim": 0.366,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "EmbodiedExploreGym: Completing Embodied Tasks through Exploration, Interaction, and Memory",
+   "url": "https://arxiv.org/abs/2611.36464v1",
+   "terms": true,
+   "sim": 0.164,
+   "label": "N"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "arxiv",
+   "title": "BRAG: Bayesian Retrieval Augmented Generation",
+   "url": "https://arxiv.org/abs/2611.31656v1",
+   "terms": false,
+   "sim": 0.163,
+   "label": "N"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Long-Term Memory Systems for Personal AI Agents",
+   "url": "https://doi.org/10.5281/zenodo.24637721",
+   "terms": true,
+   "sim": 0.351,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Digital Resources to Long-Term Agent Memory: Evaluating Memory Formation and Retrieval Across Heterogeneous Personal Knowledge",
+   "url": "https://doi.org/10.5281/zenodo.24241304",
+   "terms": true,
+   "sim": 0.422,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Demo: Modality-Aware Long-Term Memory Acquisition for On-Device Mobile Personal Agents",
+   "url": "https://doi.org/10.1145/3812835.3814986",
+   "terms": true,
+   "sim": 0.446,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Memory OS of AI Agent",
+   "url": "https://doi.org/10.18653/v1/2025.emnlp-main.1318",
+   "terms": true,
+   "sim": 0.578,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Agentic Memory: Learning Unified Long-Term and Short-Term Memory Management for Large Language Model Agents",
+   "url": "https://doi.org/10.18653/v1/2026.acl-long.981",
+   "terms": true,
+   "sim": 0.596,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Mem0: Building Production-Ready AI Agents with Scalable Long-Term Memory",
+   "url": "http://arxiv.org/abs/2504.19413",
+   "terms": true,
+   "sim": 0.345,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "EvoMemState: Evolving Memory State for Personal Agents",
+   "url": "https://doi.org/10.20944/preprints202611.0407.v1",
+   "terms": true,
+   "sim": 0.354,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Personal Agents and Conversational Memory",
+   "url": "https://ceur-ws.org/Vol-4210/paper1.pdf",
+   "terms": true,
+   "sim": 0.37,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Beyond Similarity: Trustworthy Memory Search for Personal AI Agents",
+   "url": "https://arxiv.org/abs/2606.06054",
+   "terms": true,
+   "sim": 0.573,
+   "label": "R"
+  },
+  {
+   "topic": "personal agent long-term memory",
+   "provider": "openalex",
+   "title": "Evaluating Very Long-Term Conversational Memory of LLM Agents",
+   "url": "https://doi.org/10.18653/v1/2024.acl-long.747",
+   "terms": true,
+   "sim": 0.419,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "What Matters Right Now? Unpacking Attention Misalignment in Multi-Turn Human-AI Interaction",
+   "url": "https://arxiv.org/abs/2612.11568v1",
+   "terms": true,
+   "sim": 0.262,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "TutelaBench: Evaluating the Safety of LLM Planners for Care Robots Among Simulated Humans",
+   "url": "https://arxiv.org/abs/2612.10698v1",
+   "terms": true,
+   "sim": 0.308,
+   "label": "N"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "Setting, Topic, Target, and Goal: Modeling Contextual Applicability for Preference Memory Retrieval in LLM Agents",
+   "url": "https://arxiv.org/abs/2612.10557v1",
+   "terms": true,
+   "sim": 0.259,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "LifeTrail: Benchmarking Multimodal Memory, Personalization, and Proactive Assistance over Long-Horizon Real-World Life Traces",
+   "url": "https://arxiv.org/abs/2612.09085v1",
+   "terms": true,
+   "sim": 0.504,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "MobileWorld-Safety: Benchmarking Safe and Compliant Mobile-Use Agents",
+   "url": "https://arxiv.org/abs/2612.07271v1",
+   "terms": true,
+   "sim": 0.44,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "PTT-Lab: A Platform for Multi-Granularity Personalized Turing Tests",
+   "url": "https://arxiv.org/abs/2612.06886v1",
+   "terms": true,
+   "sim": 0.467,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "Unlabeled Prompt Optimization Through Multi-Agent Clustering of Execution Trajectories",
+   "url": "https://arxiv.org/abs/2612.06387v1",
+   "terms": true,
+   "sim": 0.383,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "Shell or Screen? Benchmarking Personal Assistant Agents on a Computer in Use",
+   "url": "https://arxiv.org/abs/2612.04217v1",
+   "terms": true,
+   "sim": 0.529,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "Visa Agentic Commerce Benchmark",
+   "url": "https://arxiv.org/abs/2612.03215v1",
+   "terms": true,
+   "sim": 0.356,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "arxiv",
+   "title": "Sleep-Time Training: From Deployment Experience to Persistent Agent Improvement",
+   "url": "https://arxiv.org/abs/2611.39784v1",
+   "terms": true,
+   "sim": 0.296,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "Auto-SLURP: A Benchmark Dataset for Evaluating Multi-Agent Frameworks in Smart Personal Assistant",
+   "url": "https://doi.org/10.18653/v1/2025.findings-emnlp.596",
+   "terms": true,
+   "sim": 0.541,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "Auto-SLURP: A Benchmark Dataset for Evaluating Multi-Agent Frameworks in Smart Personal Assistant",
+   "url": "https://doi.org/10.48448/vqka-9813",
+   "terms": true,
+   "sim": 0.541,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "Shell or Screen? Benchmarking Personal Assistant Agents on a Computer in Use",
+   "url": "https://arxiv.org/abs/2612.04217",
+   "terms": true,
+   "sim": 0.529,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "$π$-Bench: Evaluating Proactive Personal Assistant Agents in Long-Horizon Workflows",
+   "url": "https://arxiv.org/abs/2605.14678",
+   "terms": true,
+   "sim": 0.518,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "MemArena: An Ego-Centric Benchmark for On-Device Agentic Personal Memory Assistants at Scale",
+   "url": "https://arxiv.org/abs/2608.02613",
+   "terms": true,
+   "sim": 0.512,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "Evaluation and Benchmarking of LLM Agents: A Survey",
+   "url": "https://doi.org/10.1145/3711896.3736570",
+   "terms": true,
+   "sim": 0.577,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "LiveClawBench: Benchmarking LLM Agents on Complex, Real-World Assistant Tasks",
+   "url": "https://arxiv.org/abs/2604.13072",
+   "terms": true,
+   "sim": 0.519,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "HippoCamp: Benchmarking Contextual Agents on Personal Computers",
+   "url": "https://doi.org/10.1007/978-3-032-37016-7_6",
+   "terms": true,
+   "sim": 0.5,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "GAIA: a benchmark for General AI Assistants",
+   "url": "https://proceedings.iclr.cc/paper_files/paper/2024/hash/25ae35b5b1738d80f1f03a8713e405ec-Abstract-Conference.html",
+   "terms": true,
+   "sim": 0.418,
+   "label": "R"
+  },
+  {
+   "topic": "personal assistant agent evaluation benchmark",
+   "provider": "openalex",
+   "title": "PAUSE: A User-Centric Benchmark for Personal AI Assistants in Unified Service Environments",
+   "url": "https://arxiv.org/abs/2607.27354",
+   "terms": true,
+   "sim": 0.547,
+   "label": "R"
+  }
+ ]
+}
