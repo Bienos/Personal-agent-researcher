@@ -78,14 +78,24 @@ def build(conn: sqlite3.Connection, day: str | None = None, tz: str | None = Non
             content["summary_mode"] = "model (grounded in listed items)"
         except (llm.LLMUnavailable, llm.BudgetExceeded) as e:
             content["summary_error"] = str(e)
-    # regenerating a day keeps what was said before (history is stored, never overwritten)
-    prev = conn.execute("SELECT content, generated_at, generator FROM briefings WHERE date=?", (d.isoformat(),)).fetchone()
-    if prev:
-        old = json.loads(prev["content"])
-        content["previous_versions"] = ([{k: v for k, v in old.items() if k != "previous_versions"}
-                                         | {"generated_at": prev["generated_at"], "generator": prev["generator"]}]
-                                        + old.get("previous_versions", []))[:5]
-    conn.execute("""INSERT INTO briefings(date,timezone,content,generated_at,generator) VALUES(?,?,?,?,?)
-                    ON CONFLICT(date) DO UPDATE SET content=excluded.content, generated_at=excluded.generated_at, generator=excluded.generator""",
-                 (d.isoformat(), tzname, dumps(content), now_iso(), content["summary_mode"]))
+    # regenerating a day keeps what was said before: each version is its own row, the previous one is marked superseded
+    ts, day = now_iso(), d.isoformat()
+    own_tx = not conn.in_transaction
+    if own_tx:
+        conn.execute("BEGIN IMMEDIATE")
+    try:
+        n = (conn.execute("SELECT MAX(version) FROM briefing_versions WHERE date=?", (day,)).fetchone()[0] or 0) + 1
+        content["version"] = n
+        conn.execute("UPDATE briefing_versions SET superseded_at=? WHERE date=? AND superseded_at IS NULL", (ts, day))
+        conn.execute("""INSERT INTO briefing_versions(date,version,timezone,content,generated_at,generator) VALUES(?,?,?,?,?,?)""",
+                     (day, n, tzname, dumps(content), ts, content["summary_mode"]))
+        conn.execute("""INSERT INTO briefings(date,timezone,content,generated_at,generator) VALUES(?,?,?,?,?)
+                        ON CONFLICT(date) DO UPDATE SET content=excluded.content, generated_at=excluded.generated_at, generator=excluded.generator""",
+                     (day, tzname, dumps(content), ts, content["summary_mode"]))
+        if own_tx:
+            conn.execute("COMMIT")
+    except BaseException:
+        if own_tx:
+            conn.execute("ROLLBACK")
+        raise
     return content

@@ -1,13 +1,18 @@
 import { AlertTriangle, ArrowRight, LayoutDashboard, RefreshCw, Sparkles, TrendingUp } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApi, useApiMutation } from "../lib/api";
 import { fmtAgo, fmtDate } from "../lib/format";
-import { Badge, Bar, Button, Card, CategoryPill, Empty, Note, PageHeader, Q, SourceLink, Stat } from "../components/ui";
+import { Badge, Bar, Button, Card, CategoryPill, Empty, Note, PageHeader, Q, Select, SourceLink, Stat } from "../components/ui";
 import { FounderQuestions } from "./ops/Founder";
 
 export default function CommandCentre() {
   const q = useApi<any>("/api/overview", { refetchInterval: 30_000 });
   const gen = useApiMutation("POST", () => "/api/briefing/generate", ["/api/overview", "/api/briefing"]);
+  const [ver, setVer] = useState<number | null>(null);
+  const day: string | undefined = q.data?.briefing?.date;
+  const bv = useApi<any>(day ? `/api/briefing?date=${day}${ver ? `&version=${ver}` : ""}` : null);
+  const versions: { version: number; generated_at: string; generator: string; superseded_at?: string | null }[] = bv.data?.versions ?? [];
   return (
     <div>
       <PageHeader icon={<LayoutDashboard size={18} />} title="Command Centre"
@@ -17,7 +22,8 @@ export default function CommandCentre() {
       <div className="mb-4"><FounderQuestions /></div>
       <Q q={q} rows={8}>
         {(d) => {
-          const b = d.briefing;
+          const b = (ver && bv.data?.briefing?.version === ver ? bv.data.briefing : null) ?? d.briefing;
+          const viewing = versions.find((v) => v.version === b?.version);
           const c = d.counts;
           return (
             <div className="space-y-4">
@@ -34,9 +40,12 @@ export default function CommandCentre() {
 
               <div className="grid lg:grid-cols-3 gap-4">
                 <Card className="lg:col-span-2" title={<span className="flex items-center gap-2"><Sparkles size={14} />Daily briefing {b ? `· ${fmtDate(b.date)}` : ""}</span>}
-                  subtitle={b ? `Timezone ${b.timezone} · ${b.summary_mode}` : undefined}>
+                  subtitle={b ? `Timezone ${b.timezone} · ${b.summary_mode}` : undefined}
+                  actions={versions.length > 1 ? <Select label="Version" value={String(ver ?? "")} onChange={(v) => setVer(v ? Number(v) : null)}
+                    options={versions.map((v, i) => ({ value: i === 0 ? "" : String(v.version), label: `v${v.version} · ${fmtDate(v.generated_at)}${i === 0 ? " (current)" : ""}` }))} /> : undefined}>
                   {!b ? <Empty title="No briefing yet">Generate one, or wait for the daily scheduled job.</Empty> : (
                     <div className="space-y-4">
+                      {viewing?.superseded_at ? <Note>Viewing version {viewing.version} of this day's briefing, generated {fmtDate(viewing.generated_at)} and superseded {fmtDate(viewing.superseded_at)}. Earlier versions are kept, never overwritten.</Note> : null}
                       {b.executive_summary ? <div className="whitespace-pre-wrap leading-relaxed">{b.executive_summary}</div> :
                         <Note>Deterministic briefing (no model configured). Items below are computed directly from the change log, dated events and research jobs.</Note>}
                       <div className="grid grid-cols-3 md:grid-cols-6 gap-2 text-center">

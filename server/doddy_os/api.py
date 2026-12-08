@@ -130,12 +130,20 @@ def overview(conn=Depends(db)):
 
 
 @app.get("/api/briefing")
-def get_briefing(date: str | None = None, conn=Depends(db)):
+def get_briefing(date: str | None = None, version: int | None = Query(None, ge=1), conn=Depends(db)):
     r = conn.execute("SELECT * FROM briefings WHERE date=?" if date else "SELECT * FROM briefings ORDER BY date DESC LIMIT 1",
                      (date,) if date else ()).fetchone()
     if not r:
-        return {"briefing": None, "dates": []}
-    return {"briefing": json.loads(r["content"]), "generated_at": r["generated_at"],
+        return {"briefing": None, "dates": [], "versions": []}
+    versions = rows(conn.execute("""SELECT version, generated_at, generator, superseded_at FROM briefing_versions
+                                    WHERE date=? ORDER BY version DESC""", (r["date"],)))
+    content, generated_at = json.loads(r["content"]), r["generated_at"]
+    if version is not None:
+        v = conn.execute("SELECT content, generated_at FROM briefing_versions WHERE date=? AND version=?", (r["date"], version)).fetchone()
+        if not v:
+            raise HTTPException(404, "no such briefing version")
+        content, generated_at = json.loads(v["content"]), v["generated_at"]
+    return {"briefing": content, "generated_at": generated_at, "versions": versions,
             "dates": [x[0] for x in conn.execute("SELECT date FROM briefings ORDER BY date DESC LIMIT 60")]}
 
 

@@ -64,6 +64,16 @@ const vc = await (await fetch(BASE + "/api/landscapes/agent_builders/changes?lim
 const feedItems = await page.locator('[data-testid="landscape-changes"] li').count();
 check(feedItems === vc.items.length && vc.items.every((x) => x.kind === "vendor_change"), `"What changed" lists vendor changes only by default (${feedItems})`);
 
+// briefing history: earlier versions of today's briefing stay readable (derived from the API)
+const bh = await (await fetch(BASE + "/api/briefing")).json();
+if ((bh.versions ?? []).length > 1) {
+  await page.goto(BASE + "/", { waitUntil: "networkidle" });
+  const older = bh.versions[1].version;
+  await page.getByLabel("Version").selectOption(String(older));
+  await page.waitForTimeout(500);
+  check(await page.getByText(`Viewing version ${older} of this day's briefing`).count() === 1, `an earlier briefing version can be opened (v${older} of ${bh.versions.length})`);
+}
+
 // provider credentials card: Exa shows its key state
 await page.goto(BASE + "/research-ops", { waitUntil: "networkidle" });
 await page.getByRole("button", { name: /Provider yield/ }).click().catch(() => page.getByText("Provider yield").first().click());

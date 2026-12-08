@@ -5,14 +5,14 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 156 passed |
+| Backend tests (`pytest -q tests`) | 157 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
 | Evidence-integrity audit | 4 HIGH fixed and tested; MEDIUM/LOW: see table below |
 
 ## Done (verified)
-- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (5 so far) with FK-checked table rebuilds.
+- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (6 so far) with FK-checked table rebuilds.
 - **PAEval ingestion and history crawl.** Read-only; fingerprints skip unchanged content.
 - **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v5`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
 - **Monitors.** 183 durable monitors across 7 kinds, with adaptive intervals, backoff and auto-disable. Exercised live this session against real sources (see Monitor status).
@@ -57,7 +57,11 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.
 - **Security** (ADR 0007): token-gated API, loopback default bind, CSP, SSRF guard, defused untrusted wrapper, approval-gated model follow-ups, http(s)-only links, keyed pseudonyms, bounded inputs, audited writes.
 - **Dashboard.** 21 workspaces plus product detail. Founder-questions home; research ops (jobs, questions with approve/reject, monitors, claims, contradictions, providers, schedules, metrics, proposals, findings); predictions; consumer clusters; token dialog; authenticated exports.
-- **Briefings.** Bounded window; regeneration keeps previous versions; stale findings excluded.
+- **Briefings.** Bounded window and stale findings excluded.
+  - Every generated briefing is its own row in `briefing_versions` (migration 6, append-only). Regenerating a day supersedes the current version rather than rewriting it.
+  - Versions kept before migration 6 were backfilled.
+  - `GET /api/briefing?date=&version=` serves any version, and the Command Centre has a version picker.
+  - Tested (`test_briefing_versions_are_served_and_backfilled`) and checked in e2e. The live store was migrated on 2026-12-08, after a backup.
 - **DODDY engineering intelligence and evaluation lab v2** (`api_engineering.py`, `intel/engineering.py`, `evaltasks.py`, `evallab.py`, `arch_compare.py`, `proposals.py`; pages `/eval-lab` and `/engineering`).
   - Verified by `tests/test_engineering.py` (16 tests), curl checks of every `/api/engineering/*` endpoint, and a 31-check Playwright run against a scratch copy of the DB. The Playwright run opened all 56 proposals, hit the guarded-accept 409, recorded a run from the form, and checked that a dry run records nothing.
   - Real scan of DODDY at commit `9ffdbb25`: stored as snapshot #2 in `data/intel.db`. Maturity 81.3 (tests 83.1, CI 100, docs 60.9, dependency hygiene 99.4, modularity 92.2, observability 52.3).

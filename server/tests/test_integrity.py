@@ -271,7 +271,46 @@ def test_briefing_regeneration_keeps_history(seeded):
     from doddy_os.intel import briefing
     briefing.build(seeded, "2026-03-01", use_model=False)
     second = briefing.build(seeded, "2026-03-01", use_model=False)
-    assert len(second["previous_versions"]) == 1 and second["window_end_utc"] > second["window_start_utc"]
+    assert second["version"] == 2 and second["window_end_utc"] > second["window_start_utc"]
+    v = seeded.execute("SELECT version, superseded_at FROM briefing_versions WHERE date='2026-03-01' ORDER BY version").fetchall()
+    assert [r["version"] for r in v] == [1, 2] and v[0]["superseded_at"] and v[1]["superseded_at"] is None
+    assert "previous_versions" not in second  # history lives in its own table, not inside the current briefing
+
+
+def test_briefing_versions_are_served_and_backfilled(seeded_path, tmp_path):
+    import json
+    import sqlite3
+    from fastapi.testclient import TestClient
+    from doddy_os import api, db as dbm
+    from doddy_os.intel import briefing
+    c = dbm.connect(seeded_path)
+    briefing.build(c, "2026-03-02", use_model=False)
+    briefing.build(c, "2026-03-02", use_model=False)
+    t = TestClient(api.app)
+    r = t.get("/api/briefing?date=2026-03-02").json()
+    assert [v["version"] for v in r["versions"]] == [2, 1] and r["briefing"]["version"] == 2
+    assert t.get("/api/briefing?date=2026-03-02&version=1").json()["briefing"]["version"] == 1
+    assert t.get("/api/briefing?date=2026-03-02&version=9").status_code == 404
+    # a store from before migration 6 keeps its old versions: they become rows, oldest first
+    old = tmp_path / "old.db"
+    o = sqlite3.connect(old)
+    o.row_factory = sqlite3.Row
+    o.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    for i, sql in enumerate(dbm.MIGRATIONS[:5], start=1):
+        o.executescript(sql)
+    o.execute("INSERT INTO meta VALUES('schema_version','5')")
+    content = {"date": "2026-01-01", "timezone": "UTC", "summary_mode": "deterministic", "n": 3,
+               "previous_versions": [{"n": 2, "generated_at": "2026-01-01T02:00:00+00:00", "generator": "deterministic"},
+                                     {"n": 1, "generated_at": "2026-01-01T01:00:00+00:00", "generator": "deterministic"}]}
+    o.execute("INSERT INTO briefings(date,timezone,content,generated_at,generator) VALUES('2026-01-01','UTC',?,?,?)",
+              (json.dumps(content), "2026-01-01T03:00:00+00:00", "deterministic"))
+    o.commit()
+    o.close()
+    m = dbm.connect(old)
+    rows_ = m.execute("SELECT version, content, generated_at, superseded_at FROM briefing_versions ORDER BY version").fetchall()
+    assert [json.loads(x["content"])["n"] for x in rows_] == [1, 2, 3]
+    assert [x["superseded_at"] for x in rows_] == ["2026-01-01T02:00:00+00:00", "2026-01-01T03:00:00+00:00", None]
+    assert "previous_versions" not in json.loads(m.execute("SELECT content FROM briefings").fetchone()[0])
 
 
 # --- finding confidence: independent agreement outranks a vendor's own word ---------------------------------------

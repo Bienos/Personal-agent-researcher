@@ -738,11 +738,40 @@ MIGRATIONS: list[str] = [
     ALTER TABLE research_questions ADD COLUMN needs_approval INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE clusters ADD COLUMN members TEXT NOT NULL DEFAULT '[]';   -- claim ids (theme continuity is matched on members)
     """,
+    # 6 — briefing history: every generated briefing is a row of its own (append-only). `briefings` keeps the current
+    #     version per day for fast reads; regenerating a day supersedes the current version instead of rewriting it.
+    #     Versions kept before this migration (inside content.previous_versions, at most 5) are backfilled.
+    """
+    CREATE TABLE briefing_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        timezone TEXT NOT NULL,
+        content TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        generator TEXT NOT NULL,
+        superseded_at TEXT,
+        UNIQUE(date, version)
+    );
+    CREATE INDEX ix_briefing_versions_current ON briefing_versions(date, superseded_at);
+    """,
 ]
 
 
 def _post_migrate(conn: sqlite3.Connection, version: int) -> None:
     """Data repairs that need Python. Runs inside the migration's transaction."""
+    if version == 6:
+        for b in conn.execute("SELECT date, timezone, content, generated_at, generator FROM briefings ORDER BY date").fetchall():
+            cur = json.loads(b["content"])
+            older = list(reversed(cur.pop("previous_versions", []) or []))  # stored newest first
+            chain = [(o, o.get("generated_at") or b["generated_at"], o.get("generator") or "unknown") for o in older]
+            chain.append((cur, b["generated_at"], b["generator"]))
+            for n, (c, at, gen) in enumerate(chain, start=1):
+                c = {k: v for k, v in c.items() if k not in ("previous_versions", "generated_at", "generator")} | {"version": n}
+                nxt = chain[n][1] if n < len(chain) else None
+                conn.execute("""INSERT INTO briefing_versions(date,version,timezone,content,generated_at,generator,superseded_at)
+                                VALUES(?,?,?,?,?,?,?)""", (b["date"], n, c.get("timezone") or b["timezone"], dumps(c), at, gen, nxt))
+            conn.execute("UPDATE briefings SET content=? WHERE date=?", (dumps({**cur, "version": len(chain)}), b["date"]))
     if version == 5:
         import re
         hi = 0
