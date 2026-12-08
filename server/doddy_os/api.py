@@ -211,7 +211,8 @@ def evolution(products: str | None = None, since: str | None = None, conn=Depend
 
 @app.get("/api/changes")
 def changes(since: str | None = None, entity: str | None = None, include_baseline: bool = False, limit: int = Query(200, ge=1, le=2000), conn=Depends(db)):
-    q = "SELECT c.*, e.name FROM changes c LEFT JOIN entities e ON e.id=c.entity_id WHERE 1=1"
+    from .intel.landscape import NOT_A_MARKET_CHANGE_SQL
+    q = f"SELECT c.*, e.name FROM changes c LEFT JOIN entities e ON e.id=c.entity_id WHERE {NOT_A_MARKET_CHANGE_SQL}"
     a: list[Any] = []
     if not include_baseline:
         q += " AND (c.run_id IS NULL OR c.run_id NOT IN (SELECT id FROM ingest_runs WHERE json_extract(stats,'$.baseline')=1))"

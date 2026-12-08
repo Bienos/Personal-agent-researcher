@@ -6,25 +6,57 @@ import { fmtAgo, fmtDate } from "../lib/format";
 import { Drawer, MutationError, TableWrap } from "./b/common";
 
 type Quote = { text: string; url: string; testimonial?: boolean };
-type Cell = { stated: boolean; value: any; quotes: Quote[]; testimonial_only?: boolean; category: string; as_of?: string; since?: string; source_urls: string[] };
-type Company = { id: string; slug: string; name: string; maker?: string; kind?: string; pages: string[]; coverage?: { url: string; status: string; detail?: string }[] | null; cells: Record<string, Cell>; changes: number; stated: number };
+type Cell = {
+  stated: boolean; value: any; quotes: Quote[]; testimonial_only?: boolean; pending_only?: boolean; pending?: Quote[];
+  as_written?: string; category: string; status?: string; as_of?: string; since?: string; source_urls: string[];
+};
+type Page = { url: string; status: string; detail?: string };
+type Company = {
+  id: string; slug: string; name: string; maker?: string; maker_source?: string; kind?: string; pages: string[]; coverage?: Page[] | null;
+  cells: Record<string, Cell>; changes: number; stated: number; customer_quoted: number; in_progress: number; read_at?: string | null;
+};
 type Dim = { id: string; label: string; description: string };
-type Matrix = { title: string; selection: string; discovered_via: string[]; dimensions: Dim[]; companies: Company[]; last_observed?: string; note: string };
+type Matrix = {
+  title: string; selection: string; kind_note?: string; discovered_via: string[]; dimensions: Dim[]; companies: Company[];
+  last_read?: string | null; last_change?: string | null; note: string; method: string;
+};
+type Change = {
+  entity_id: string; name: string; key: string; change_type: string; old_value?: string | null; new_value?: string | null;
+  detected_at: string; source_urls: string[]; kind: "vendor_change" | "first_recorded" | "reassessed";
+};
 
 const SHORT: Record<string, string> = {
   describe_to_build: "Describe → set up", visual_builder: "Visual builder", lives_in_chat: "In Slack / Teams", integrations: "Integrations",
   triggers: "Schedules / triggers", memory: "Memory", browser_computer: "Browser / computer", mcp: "MCP", human_approval: "Approvals",
-  self_host_open: "Self-host / OSS", model_choice: "Several models", compliance: "Certifications", free_start: "Free start",
-  entry_price: "Lowest plan", lifecycle: "Lifecycle",
+  self_host_open: "Self-host / OSS", model_choice: "Several models", compliance: "Compliance", free_start: "Free start",
+  entry_price: "Lowest price", lifecycle: "Lifecycle",
 };
+const KIND_LABEL: Record<Change["kind"], string> = { vendor_change: "vendor change", first_recorded: "first recorded", reassessed: "re-assessed" };
+const KIND_HELP: Record<Change["kind"], string> = {
+  vendor_change: "A later read of the same pages, with the same method, found something different.",
+  first_recorded: "The first time this cell was read. Not a change by the vendor.",
+  reassessed: "The reading method or the list of pages changed. Not a change by the vendor.",
+};
+
+function priceText(v: any): string {
+  if (!v) return "";
+  if (v.text) return v.text;
+  return `${v.currency}${v.amount % 1 ? v.amount.toFixed(2) : v.amount}/${v.per === "month" ? "mo" : v.per}`;
+}
 
 function valueText(dim: string, c?: Cell): string {
   if (!c) return "·";
-  if (!c.stated) return "—";
-  if (dim === "integrations" && typeof c.value === "number") return `${c.value.toLocaleString()}+`;
-  if (dim === "entry_price" && c.value) return `${c.value.currency}${c.value.amount % 1 ? c.value.amount.toFixed(2) : c.value.amount}/${c.value.per === "month" ? "mo" : c.value.per}`;
+  if (!c.stated) return c.pending_only ? "◐" : "—";
+  if (dim === "integrations" && c.value != null) return c.as_written ?? String(c.value);
+  if (dim === "entry_price" && c.value) return priceText(c.value);
   if (dim === "lifecycle") return "notice";
   return c.testimonial_only ? "✓*" : "✓";
+}
+
+function cellState(c?: Cell): string {
+  if (!c) return "not read yet";
+  if (c.stated) return c.testimonial_only ? "only in a customer quote" : "stated";
+  return c.pending_only ? "said to be in progress" : "not stated on pages read";
 }
 
 function parseChange(v?: string | null): string {
@@ -32,16 +64,18 @@ function parseChange(v?: string | null): string {
   const m = v.match(/^\[(\w+)\] (.*)$/s);
   try {
     const o = JSON.parse(m ? m[2] : v);
-    const head = o.stated ? "stated" : "not stated";
-    const val = o.value == null ? "" : typeof o.value === "object" ? ` ${o.value.currency ?? ""}${o.value.amount ?? ""}${o.value.per ? "/" + o.value.per : ""}` : ` ${o.value}`;
-    const q = o.quotes?.[0]?.text ? ` — “${String(o.quotes[0].text).slice(0, 90)}”` : "";
+    const head = o.stated ? (o.testimonial_only ? "customer quote" : "stated") : o.pending_only ? "in progress" : "not stated";
+    const val = o.value == null ? "" : typeof o.value === "object" ? ` ${priceText(o.value)}` : ` ${o.as_written ?? o.value}`;
+    const q = o.quotes?.[0]?.text ? ` — “${String(o.quotes[0].text).slice(0, 90)}${String(o.quotes[0].text).length > 90 ? "…" : ""}”` : "";
     return head + val + q;
   } catch { return v.slice(0, 120); }
 }
 
 export default function AgentBuilders() {
   const q = useApi<Matrix>("/api/landscapes/agent_builders");
-  const ch = useApi<{ items: any[] }>("/api/landscapes/agent_builders/changes?limit=40");
+  const [showAll, setShowAll] = useState(false);
+  const kinds = showAll ? "vendor_change,first_recorded,reassessed" : "vendor_change";
+  const ch = useApi<{ items: Change[] }>(`/api/landscapes/agent_builders/changes?limit=40&kinds=${kinds}`);
   const refresh = useApiMutation("POST", () => "/api/landscapes/agent_builders/refresh", ["/api/jobs"]);
   const [text, setText] = useState("");
   const [need, setNeed] = useState("");
@@ -59,31 +93,41 @@ export default function AgentBuilders() {
         {(d) => {
           const t = text.toLowerCase();
           const rows = d.companies.filter((c) => (!t || `${c.name} ${c.maker ?? ""} ${c.kind ?? ""}`.toLowerCase().includes(t))
-            && (!need || c.cells[need]?.stated));
+            && (!need || (c.cells[need]?.stated && !c.cells[need]?.testimonial_only)));
           const notices = d.companies.filter((c) => c.cells.lifecycle?.stated);
-          const read = d.companies.filter((c) => Object.keys(c.cells).length);
+          const read = d.companies.filter((c) => c.read_at || Object.keys(c.cells).length);
           return (
             <div className="space-y-4">
               <Note>
                 {d.note} <b>Selection:</b> {d.selection}{" "}
                 Found via {d.discovered_via.map((u, i) => <span key={u}>{i ? ", " : ""}<SourceLink url={u} /></span>)}.
+                {d.kind_note ? <> {d.kind_note}</> : null}
               </Note>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <Stat label="Companies" value={d.companies.length} hint={`${read.length} read so far`} />
-                <Stat label="Statements quoted" value={d.companies.reduce((a, c) => a + c.stated, 0)} hint={`across ${d.dimensions.length} dimensions`} />
-                <Stat label="Lifecycle notices" value={notices.length} tone={notices.length ? "warn" : undefined} hint="shutdown, wind-down or rename" />
-                <Stat label="Last observed" value={d.last_observed ? fmtAgo(d.last_observed) : "never"} hint={d.last_observed ? fmtDate(d.last_observed) : "queue a refresh"} />
+                <Stat label="Vendor statements" value={d.companies.reduce((a, c) => a + c.stated, 0)}
+                  hint={`quoted across ${d.dimensions.length} dimensions; ${d.companies.reduce((a, c) => a + c.customer_quoted, 0)} more only in customer quotes`} />
+                <Stat label="Lifecycle notices" value={notices.length} tone={notices.length ? "warn" : undefined} hint="shutdown, wind-down, acquisition or rename" />
+                <Stat label="Last read" value={d.last_read ? fmtAgo(d.last_read) : "never"}
+                  hint={d.last_change ? `last cell change ${fmtDate(d.last_change)}` : "queue a refresh"} />
               </div>
               {notices.length > 0 && (
-                <Card title="Lifecycle notices" subtitle="Quoted from the company's own page">
+                <Card title="Lifecycle notices" subtitle="Quoted from the product's own page">
                   <ul className="space-y-2 text-[13px]">
-                    {notices.map((c) => (
-                      <li key={c.id}><b>{c.name}</b>: “{c.cells.lifecycle.quotes[0]?.text}” <SourceLink url={c.cells.lifecycle.quotes[0]?.url} /></li>
-                    ))}
+                    {notices.map((c) => {
+                      const l = c.cells.lifecycle;
+                      return (
+                        <li key={c.id} className="flex flex-wrap gap-x-2 gap-y-1 items-center">
+                          <b>{c.name}</b>: “{l.quotes[0]?.text}” <SourceLink url={l.quotes[0]?.url} label={pageLabel(l.quotes[0]?.url ?? "")} />
+                          <CategoryPill category={l.category} />{l.as_of && <span className="text-faint text-[12px]">as of {l.as_of}</span>}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </Card>
               )}
-              <Card pad={false} title="Comparison" subtitle="✓ stated on the vendor's pages · ✓* only in a customer quote on those pages · — not stated on the pages checked · · not read yet. Select a cell for the quotes."
+              <Card pad={false} title="Comparison"
+                subtitle="✓ stated on the vendor's pages · ✓* only in a customer quote on those pages · ◐ the vendor says it is in progress or coming · — not stated on the pages read · · not read yet. Prices and counts are shown as the vendor wrote them. Select a cell for the quotes."
                 actions={<div className="flex gap-2 items-end">
                   <Input aria-label="Filter companies" placeholder="Filter companies…" value={text} onChange={(e) => setText(e.target.value)} />
                   <Select label="Must state" value={need} onChange={setNeed} options={[{ value: "", label: "anything" }, ...d.dimensions.map((x) => ({ value: x.id, label: SHORT[x.id] ?? x.label }))]} />
@@ -96,17 +140,17 @@ export default function AgentBuilders() {
                       <tr key={c.id}>
                         <td className="sticky left-0 bg-panel z-10 min-w-[180px]">
                           <div className="font-medium">{c.name}</div>
-                          <div className="text-[11.5px] text-faint">{c.kind}{c.changes ? ` · ${c.changes} change${c.changes > 1 ? "s" : ""} logged` : ""}</div>
+                          <div className="text-[11.5px] text-faint" title="Analyst label, not evidence">{c.kind}{c.changes ? ` · ${c.changes} vendor change${c.changes > 1 ? "s" : ""}` : ""}</div>
                         </td>
                         {d.dimensions.map((x) => {
                           const cell = c.cells[x.id];
-                          const v = valueText(x.id, cell);
                           return (
                             <td key={x.id} className="text-center p-0">
                               <button type="button" onClick={() => setSel({ co: c, dim: x })}
-                                aria-label={`${c.name}, ${x.label}: ${!cell ? "not read yet" : cell.stated ? "stated" : "not stated on pages checked"}`}
-                                className={`w-full px-2 py-1.5 num hover:bg-panel2 ${!cell || !cell.stated ? "text-faint" : x.id === "lifecycle" ? "text-amber-500 font-medium" : "text-emerald-600 dark:text-emerald-400"}`}>
-                                {v}
+                                aria-label={`${c.name}, ${x.label}: ${cellState(cell)}`}
+                                className={`w-full px-2 py-1.5 num whitespace-nowrap hover:bg-panel2 ${!cell || (!cell.stated && !cell.pending_only) ? "text-faint"
+                                  : cell.pending_only ? "text-dim" : x.id === "lifecycle" ? "text-amber-500 font-medium" : "text-emerald-600 dark:text-emerald-400"}`}>
+                                {valueText(x.id, cell)}
                               </button>
                             </td>
                           );
@@ -116,13 +160,17 @@ export default function AgentBuilders() {
                   </table>
                 </TableWrap>
               </Card>
-              <Card title="What changed" subtitle="Each refresh compares the vendor pages with the last observation; old values are kept.">
+              <Card title="What changed" subtitle={showAll ? "All entries, including first reads and re-assessments after a method change." : "Vendor changes only: a later read of the same pages, with the same method, found something different. Old values are kept."}
+                actions={<label className="inline-flex items-center gap-1.5 text-[12.5px] text-dim">
+                  <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> include first reads and re-assessments</label>}>
                 <Q q={ch} rows={4}>
-                  {(cd) => !cd.items.length ? <div className="text-[13px] text-dim">No changes yet. Changes appear after the second refresh that finds different wording, prices or status.</div> : (
-                    <ul className="space-y-1.5 text-[12.5px]">
+                  {(cd) => !cd.items.length ? <div className="text-[13px] text-dim">No vendor changes yet. A change appears when a later read of the same pages finds different wording, prices or status.</div> : (
+                    <ul className="space-y-1.5 text-[12.5px]" data-testid="landscape-changes">
                       {cd.items.map((x, i) => (
-                        <li key={i}><span className="text-faint">{fmtDate(x.detected_at)}</span> · <b>{x.name}</b> · {SHORT[x.key.split(":")[1]] ?? x.key} · <Badge>{x.change_type}</Badge>{" "}
-                          {x.change_type === "changed" ? <span>{parseChange(x.old_value)} → {parseChange(x.new_value)}</span> : <span>{parseChange(x.new_value)}</span>}</li>
+                        <li key={i}><span className="text-faint">{fmtDate(x.detected_at)}</span> · <b>{x.name}</b> · {SHORT[x.key.split(":")[1]] ?? x.key} ·{" "}
+                          <Badge title={KIND_HELP[x.kind]}>{KIND_LABEL[x.kind]}</Badge>{" "}
+                          {x.change_type === "changed" ? <span>{parseChange(x.old_value)} → {parseChange(x.new_value)}</span> : <span>{parseChange(x.new_value)}</span>}
+                          {x.source_urls?.[0] ? <> <SourceLink url={x.source_urls[0]} label={pageLabel(x.source_urls[0])} /></> : null}</li>
                       ))}
                     </ul>)}
                 </Q>
@@ -140,8 +188,23 @@ function pageLabel(u: string): string {
   try { const x = new URL(u); return x.host.replace(/^www\./, "") + (x.pathname === "/" ? "" : x.pathname.replace(/\/$/, "")); } catch { return u; }
 }
 
+function QuoteList({ quotes, testid }: { quotes: Quote[]; testid?: string }) {
+  return (
+    <div className="space-y-3" data-testid={testid}>
+      {quotes.map((qt, i) => (
+        <blockquote key={i} className="border-l-2 border-line pl-3">
+          <div>“{qt.text}”{qt.testimonial ? <span className="text-faint"> (customer quote shown on the vendor's page)</span> : null}</div>
+          <div className="mt-1"><SourceLink url={qt.url} label={pageLabel(qt.url)} /></div>
+        </blockquote>
+      ))}
+    </div>
+  );
+}
+
 function CellDrawer({ sel, onClose }: { sel: { co: Company; dim: Dim } | null; onClose: () => void }) {
   const cell = useMemo(() => sel?.co.cells[sel.dim.id], [sel]);
+  const pages: Page[] = sel ? (sel.co.coverage ?? sel.co.pages.map((u) => ({ url: u, status: "not read yet" }))) : [];
+  const nRead = pages.filter((p) => p.status === "ok").length;
   return (
     <Drawer open={!!sel} onClose={onClose} title={sel ? `${sel.co.name} · ${sel.dim.label}` : ""}>
       {sel && (
@@ -151,32 +214,33 @@ function CellDrawer({ sel, onClose }: { sel: { co: Company; dim: Dim } | null; o
             <>
               <div className="flex flex-wrap gap-2 items-center">
                 <CategoryPill category={cell.category} />
-                <Badge>{cell.stated ? (cell.testimonial_only ? "only in a customer quote" : "stated by the vendor") : "not stated on the pages checked"}</Badge>
+                <Badge>{cell.stated ? (cell.testimonial_only ? "only in a customer quote" : "stated by the vendor") : cell.pending_only ? "the vendor says it is in progress" : `not stated on the ${nRead} page${nRead === 1 ? "" : "s"} read`}</Badge>
                 {cell.as_of && <span className="text-faint">as of {cell.as_of}</span>}
                 {cell.since && <span className="text-faint">· unchanged since {fmtDate(cell.since)}</span>}
               </div>
-              {cell.stated ? (
-                <div className="space-y-3" data-testid="cell-quotes">
-                  {cell.quotes.map((qt, i) => (
-                    <blockquote key={i} className="border-l-2 border-line pl-3">
-                      <div>“{qt.text}”{qt.testimonial ? <span className="text-faint"> (customer quote shown on the vendor's page)</span> : null}</div>
-                      <div className="mt-1"><SourceLink url={qt.url} label={pageLabel(qt.url)} /></div>
-                    </blockquote>
-                  ))}
+              {cell.stated ? <QuoteList quotes={cell.quotes} testid="cell-quotes" /> : !cell.pending_only ? (
+                <div>None of the {nRead} page{nRead === 1 ? "" : "s"} read states it. That does not mean {sel.co.name} lacks it: check its documentation before concluding.
+                  {pages.length > nRead ? " Some listed pages could not be read this time (see below)." : ""}</div>
+              ) : null}
+              {cell.pending?.length ? (
+                <div>
+                  <div className="font-medium mb-1">{cell.stated ? "Also said to be in progress or coming" : "Said to be in progress or coming (not counted as stated)"}</div>
+                  <QuoteList quotes={cell.pending} testid="cell-pending" />
                 </div>
-              ) : (
-                <div>None of these pages states it. That does not mean {sel.co.name} lacks it: check its documentation before concluding.</div>
-              )}
+              ) : null}
             </>
           )}
           <div>
-            <div className="font-medium mb-1">Pages checked</div>
+            <div className="font-medium mb-1">Pages checked{sel.co.read_at ? <span className="text-faint font-normal"> · last read {fmtDate(sel.co.read_at)}</span> : null}</div>
             <ul className="space-y-1">
-              {(sel.co.coverage ?? sel.co.pages.map((u) => ({ url: u, status: "not read yet" } as { url: string; status: string; detail?: string }))).map((p) => (
-                <li key={p.url} className="flex gap-2 items-center"><SourceLink url={p.url} label={pageLabel(p.url)} /><Badge>{p.status.replace("_", " ")}</Badge>{p.detail ? <span className="text-faint">{p.detail}</span> : null}</li>
+              {pages.map((p) => (
+                <li key={p.url} className="flex gap-2 items-center flex-wrap"><SourceLink url={p.url} label={pageLabel(p.url)} /><Badge>{p.status.replace(/_/g, " ")}</Badge>{p.detail ? <span className="text-faint break-all">{p.detail}</span> : null}</li>
               ))}
             </ul>
           </div>
+          {sel.co.maker ? (
+            <div className="text-dim">Maker: {sel.co.maker}{sel.co.maker_source ? <> (<SourceLink url={sel.co.maker_source} label={pageLabel(sel.co.maker_source)} />)</> : " (analyst label)"}. The label “{sel.co.kind}” is the analyst's, not evidence.</div>
+          ) : null}
         </div>
       )}
     </Drawer>

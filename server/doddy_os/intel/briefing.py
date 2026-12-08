@@ -14,6 +14,7 @@ from .. import llm
 from ..config import settings
 from ..db import dumps, now_iso, rows
 from . import opportunities
+from .landscape import NOT_A_MARKET_CHANGE_SQL
 
 
 def build(conn: sqlite3.Connection, day: str | None = None, tz: str | None = None, use_model: bool = True) -> dict:
@@ -31,6 +32,7 @@ def build(conn: sqlite3.Connection, day: str | None = None, tz: str | None = Non
     changes = rows(conn.execute(f"""SELECT c.*, e.name FROM changes c LEFT JOIN entities e ON e.id=c.entity_id
                                     WHERE c.detected_at >= ? AND c.detected_at < ? AND (c.run_id IS NULL OR c.run_id NOT IN ({bl}))
                                     AND c.change_type IN ('changed','removed','added') AND c.attribute NOT LIKE 'event:%'
+                                    AND {NOT_A_MARKET_CHANGE_SQL}
                                     ORDER BY c.significance DESC, c.detected_at DESC LIMIT 40""", (start_utc, end_utc)), ("source_urls",))
     events = rows(conn.execute("""SELECT o.entity_id, e.name, o.attribute, o.as_of, o.value, o.source_urls FROM observations o
                                   JOIN entities e ON e.id=o.entity_id WHERE o.attribute LIKE 'event:%' AND o.valid_to IS NULL

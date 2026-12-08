@@ -14,6 +14,18 @@ The founder asked for a comparison of companies where you can create AI agents, 
   - "Integrations" is the largest count the vendor states, with its quote.
 - **History, not snapshots.** Each cell is an observation keyed `<landscape>:<dimension>`. A change in wording, price or status closes the old row and logs a change. Lifecycle notices (shutdown, wind-down, rename) are logged as high-significance changes. If no page can be read, the previous observations stay.
 - **New companies are `platform` entities.** They are not `product` entities, so PAEval product counts, director gaps and monitors are unaffected. An existing PAEval product (Lindy, OpenClaw) is reused, not duplicated.
+- **Guards (method `landscape:v2`, after the 2026-12-08 evidence audit).**
+  - Questions are ignored. A negation or contrast just before a match cancels it.
+  - A hedged match ("coming soon", "in progress", "waitlist") is kept as `in_progress`, never as stated.
+  - A lifecycle notice needs this product (or its maker acting on this product) as its subject.
+  - Prices: only plan lines count; savings, add-ons and top-ups never do. Comparison stays within one unit and currency, and the price is shown as written.
+- **Changes are classified.** Each observation records the method and a hash of the page list.
+  - A change caused by a new method or new pages is logged with origin `landscape:reassessed`.
+  - The first read of a cell is significance 0.1.
+  - Only a later read of the same pages with the same method is a vendor change.
+  - Reassessments, first reads, coverage updates and "not stated" results stay out of the global change feed and the briefing.
+- **Partial failures keep the past.** A cell whose quoted page could not be read keeps its previous observation. Coverage, with each page's status, is always recorded.
+- **Fetch limits.** robots.txt that answers 5xx or cannot be reached means the page is not read this run. A redirect to another registrable domain is refused.
 - **No model, no scores, no ranking.** The page shows quotes. Nothing is combined into a score.
 - **A weekly schedule** (`landscape-agent-builders`) re-reads the pages. `POST /api/landscapes/{name}/refresh` queues a read on demand.
 

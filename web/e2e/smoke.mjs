@@ -48,6 +48,21 @@ check(quoteLinks > 0, `a stated cell shows its quoted vendor sentence with a sou
 await page.keyboard.press("Escape");
 await page.getByLabel("Filter companies").fill("viktor");
 check(await page.locator('[data-testid="builder-matrix"] tbody tr').count() === 1, "company filter narrows the matrix");
+await page.getByLabel("Filter companies").fill("");
+// statements the vendor calls "in progress" are shown as such, never as stated (derived from the API, not hard-coded)
+const lm = await (await fetch(BASE + "/api/landscapes/agent_builders")).json();
+const withPending = lm.companies.flatMap((c) => Object.entries(c.cells).filter(([, x]) => x.pending?.length).map(([d]) => [c, d]));
+if (withPending.length) {
+  const [co, dim] = withPending[0];
+  const label = lm.dimensions.find((x) => x.id === dim).label;
+  await page.locator(`[data-testid="builder-matrix"] button[aria-label^="${co.name}, ${label}:"]`).first().click();
+  await page.waitForTimeout(300);
+  check(await page.locator('[data-testid="cell-pending"] blockquote').count() > 0, `an in-progress statement is shown apart from stated ones (${co.name}, ${label})`);
+  await page.keyboard.press("Escape");
+}
+const vc = await (await fetch(BASE + "/api/landscapes/agent_builders/changes?limit=40")).json();
+const feedItems = await page.locator('[data-testid="landscape-changes"] li').count();
+check(feedItems === vc.items.length && vc.items.every((x) => x.kind === "vendor_change"), `"What changed" lists vendor changes only by default (${feedItems})`);
 
 // provider credentials card: Exa shows its key state
 await page.goto(BASE + "/research-ops", { waitUntil: "networkidle" });

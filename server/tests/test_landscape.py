@@ -8,8 +8,12 @@ from doddy_os.fetch import FetchError
 from doddy_os.intel import landscape as L
 
 
-def cells(*sentences, url="https://vendor.example/"):
-    return L.assess([(url, "\n".join(sentences))])
+def cells(*sentences, url="https://vendor.example/", company=None):
+    return L.assess([(url, "\n".join(sentences))], company)
+
+
+def stated(c):
+    return {d for d, cell in c.items() if cell["stated"]}
 
 
 # --- precision: the false positives seen on live vendor pages stay out ------------------------------------------
@@ -36,11 +40,11 @@ def test_positive_statements_are_quoted_with_their_url():
               "Works across 9,800+ tools", "Up to 3 apps on Free", "Pro $37 / month",
               "Each quantity unit is $5 per month and includes 2,000 monthly credits for heavy usage of the platform.",
               "MindStudio is now Remy", "Free and open source, with no subscription.", "SOC 2 Type II",
-              url="https://viktor.example/pricing")
+              url="https://viktor.example/pricing", company={"slug": "remy", "name": "Remy (formerly MindStudio)", "maker": "MindStudio"})
     assert c["lives_in_chat"]["quotes"] == [{"text": "Your AI employee in Slack", "url": "https://viktor.example/pricing"}]
     assert c["describe_to_build"]["stated"]
-    assert c["integrations"]["value"] == 9800                       # the catalogue size, not a plan quota
-    assert c["entry_price"]["value"] == {"amount": 37.0, "currency": "$", "per": "month"}  # the add-on unit is not a plan
+    assert c["integrations"]["value"] == 9800 and c["integrations"]["as_written"] == "9,800+"  # the catalogue, not a plan quota
+    assert c["entry_price"]["value"] == {"amount": 37.0, "currency": "$", "per": "month", "text": "$37 / month"}  # not the add-on unit
     assert c["lifecycle"]["stated"] and c["self_host_open"]["stated"] and c["compliance"]["stated"]
     assert not c["memory"]["stated"] and c["memory"]["quotes"] == []
 
@@ -146,7 +150,9 @@ def test_landscape_api_reads_and_guards_refresh(seeded_path, monkeypatch):
     assert {d["id"] for d in m["dimensions"]} >= {"describe_to_build", "lives_in_chat", "entry_price", "lifecycle"}
     assert any(co["slug"] == "viktor" for co in m["companies"]) and "not mean the product lacks it" in m["note"]
     assert c.get("/api/landscapes/nope").status_code == 404
-    assert c.get("/api/landscapes/agent_builders/changes").status_code == 200
+    assert c.get("/api/landscapes/agent_builders/changes").json()["kinds"] == ["vendor_change"]
+    assert c.get("/api/landscapes/agent_builders/changes?kinds=first_recorded,reassessed").status_code == 200
+    assert c.get("/api/landscapes/agent_builders/changes?kinds=bogus").status_code == 400
     monkeypatch.setattr(api, "settings", type("S", (), {**{k: getattr(api.settings, k) for k in api.settings.__dataclass_fields__},
                                                          "api_token": "s3cret"})())
     monkeypatch.delenv("DOS_PUBLIC_READ", raising=False)
@@ -158,7 +164,124 @@ def test_landscape_api_reads_and_guards_refresh(seeded_path, monkeypatch):
 
 def test_price_phrasings_seen_live():
     c = cells("The Team plan is $100 a month for 40,000 credits, shared by the whole workspace, not per seat.")
-    assert c["entry_price"]["value"] == {"amount": 100.0, "currency": "$", "per": "month"}
+    assert c["entry_price"]["value"] == {"amount": 100.0, "currency": "$", "per": "month", "text": "$100 a month"}
     c = cells("Copilot Studio is sold as tenant-wide license which includes packs of 25,000 credits each, priced at $200.00/pack/month.")
-    assert c["entry_price"]["value"]["amount"] == 200.0
+    assert c["entry_price"]["value"] == {"amount": 200.0, "currency": "$", "per": "pack/month", "text": "$200.00/pack/month"}  # a pack, not a plan
     assert not cells("Up to $100 in credits.", "viktor.com is valued at $2B, ten months after launch.")["entry_price"]["stated"]
+
+
+# --- audit probes: each sentence below filled a cell before the guards were added --------------------------------
+
+def test_questions_negations_contrasts_and_hedges_are_not_statements():
+    c = cells("Do you offer a free trial?", "Can I self-host Viktor?", "No drag-and-drop builders, no workflows to maintain.",
+              "No self-hosting required.", "Unlike Zapier's drag-and-drop builder, Tasklet just works.", "We are not HIPAA compliant today.",
+              "Use the browser extension to capture pages.", "Recurring billing is handled by Stripe.", "Each sandbox has 4 GB of memory.",
+              "Your agents in your teams stay in sync.", "Company knowledge lives in Slack, Notion and Drive.",
+              "Connect your on-premises data gateway.", "Sync issues from your self-hosted GitLab.", "Built on open-source agent frameworks.",
+              "ShellBench expands to 19 models.", "We compared OpenAI and Anthropic models in our benchmark.",
+              "Digital Wallet will be automatically provided for free for any customers.", "$0 setup fees on Enterprise.")
+    assert stated(c) == set(), stated(c)
+    c = cells("MCP support is coming soon.", "Viktor's SOC 2 Type II audit is in progress.", "SOC 2 Type II audit in progressGDPR aligned")
+    assert not c["mcp"]["stated"] and c["mcp"]["pending_only"] and c["mcp"]["pending"][0]["text"] == "MCP support is coming soon."
+    assert not c["compliance"]["stated"] and c["compliance"]["pending_only"] and len(c["compliance"]["pending"]) == 2
+    c = cells("SOC 2 Type 1", "Our SOC 2 Type II audit is in progress.")
+    assert c["compliance"]["stated"] and not c["compliance"]["pending_only"] and c["compliance"]["pending"]  # held, plus one in progress
+    # no-code is not a negation
+    assert cells("Build agents without code using a drag-and-drop canvas.")["visual_builder"]["stated"]
+
+
+def test_lifecycle_needs_this_product_as_its_subject():
+    gum = {"slug": "gumloop", "name": "Gumloop", "maker": "Gumloop"}
+    for s in ["Gumloop is now SOC 2 Type II compliant.", "Gumloop is now Available on AWS Marketplace.", "Agent mode is now GA.",
+              "This offer will no longer be available after December 31.", "Node 18 reached end of life.", "Plans sunset at renewal.",
+              "Winding down after a long day? Let the agent do it.", "Pocket is shutting down: export your saves with Gumloop."]:
+        assert not cells(s, company=gum)["lifecycle"]["stated"], s
+    assert cells("Gumloop has shut down.", company=gum)["lifecycle"]["stated"]
+    oai = {"slug": "openai-agent-builder", "name": "OpenAI Agent Builder (AgentKit)", "maker": "OpenAI"}
+    assert cells("Update on June 3, 2026: OpenAI is winding down the Agent Builder and Evals products.", company=oai)["lifecycle"]["stated"]
+    assert not cells("OpenAI is winding down the legacy Assistants API.", company=oai)["lifecycle"]["stated"]  # maker, other product
+    assert not cells("MindStudio is now Remy")["lifecycle"]["stated"]  # without knowing whose page it is, a rename is not attributed
+
+
+def test_prices_and_counts_are_plan_prices_and_integration_catalogues():
+    for s in ["Save $10/month with annual billing.", "Additional seats $5 per user", "Top up credits for your team at $5/month."]:
+        assert not cells(s)["entry_price"]["stated"], s
+    c = cells("Plans from €19/month or $20/month.")
+    assert c["entry_price"]["value"]["text"] == "$20/month"  # compared only within a currency; never € against $
+    c = cells("Pro $49/month, billed annually $39/month")
+    assert c["entry_price"]["value"]["amount"] == 39.0 and "billed annually" in c["entry_price"]["quotes"][0]["text"]
+    c = cells("Team $30 per user per month", "Pro $45/month")
+    assert c["entry_price"]["value"]["text"] == "$45/month"  # a monthly plan is not compared with a per-user price
+    for s in ["Over 200,000 apps built on MindStudio.", "Users created 12,000 apps last year.", "Up to 10 apps on Pro.", "Top 10 tools for sales teams."]:
+        assert not cells(s)["integrations"]["stated"], s
+    assert cells("Connect 1,500+ apps in a click.")["integrations"]["as_written"] == "1,500+"
+
+
+def test_a_testimonials_closing_sentence_is_not_a_vendor_claim():
+    c = cells('"I love this. Memory is amazing, context persists 24/7."', "Memory is amazing, context persists 24/7.\"")
+    assert c["memory"]["stated"] and c["memory"]["testimonial_only"]
+    assert all(q["testimonial"] for q in c["memory"]["quotes"])
+    assert not cells('Click "Create agent" to start.')["memory"]["stated"]
+
+
+def test_partial_failure_keeps_cells_from_the_unread_page(conn, fake_web):
+    web, _ = fake_web
+    L.refresh(conn)
+    del web["https://acme.example/pricing"]  # the pricing page fails this time
+    s = L.refresh(conn)
+    assert s["kept_page_failed"] >= 1 and s["changed"] == 0
+    m = L.matrix(conn)
+    acme = next(c for c in m["companies"] if c["slug"] == "acme")
+    assert acme["cells"]["entry_price"]["stated"] and acme["cells"]["entry_price"]["value"]["amount"] == 30.0
+    assert {p["status"] for p in acme["coverage"]} == {"ok", "error", "robots_disallowed"}  # the failure is visible
+    assert acme["changes"] == 0  # a coverage update is not a vendor change
+    assert acme["read_at"] and m["last_read"]
+
+
+def test_total_failure_is_recorded_in_coverage_but_keeps_cells(conn, fake_web, monkeypatch):
+    L.refresh(conn)
+
+    def down(conn_, url, **kw):
+        raise FetchError("HTTP 503 for " + url)  # robots.txt unreachable as well: nothing may be crawled
+
+    monkeypatch.setattr(L, "fetch", down)
+    s = L.refresh(conn)
+    assert s["robots_unavailable"] >= 1 and "acme" in s["skipped_no_pages"]
+    acme = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")
+    assert {p["status"] for p in acme["coverage"]} == {"robots_unavailable"} and acme["cells"]["entry_price"]["stated"]
+
+
+def test_first_reads_and_method_changes_are_not_vendor_changes(conn, fake_web, monkeypatch):
+    from doddy_os.db import rows
+    L.refresh(conn)
+    first = rows(conn.execute("SELECT change_type, significance, origin FROM changes WHERE key LIKE 'agent_builders:%'"))
+    assert first and all(r["change_type"] == "added" and r["significance"] <= 0.1 for r in first)
+    assert L.changes(conn) == [] and L.changes(conn, kinds=("first_recorded",))
+    from doddy_os.intel.landscape import NOT_A_MARKET_CHANGE_SQL
+    assert conn.execute(f"SELECT COUNT(*) FROM changes c WHERE c.key LIKE 'agent_builders:%' AND {NOT_A_MARKET_CHANGE_SQL}").fetchone()[0] == 0
+    monkeypatch.setattr(L, "METHOD", "landscape:test-next")  # a new extractor version re-reads the same pages
+    web, _ = fake_web
+    web["https://acme.example/pricing"] = "<html><body><p>Pro $35/month</p></body></html>"
+    s = L.refresh(conn)
+    assert s["reassessed"] >= 1
+    ch = L.changes(conn, kinds=("reassessed",))
+    assert any(c["key"] == "agent_builders:entry_price" for c in ch) and L.changes(conn) == []
+
+
+def test_offsite_redirects_and_missing_products_are_handled(conn, fake_web, monkeypatch):
+    web, _ = fake_web
+    real = L.fetch
+
+    def redirecting(conn_, url, **kw):
+        r = real(conn_, url, **kw)
+        if url == "https://acme.example/pricing":
+            r.final_url = "https://parked-domains.example/sale"
+        return r
+
+    monkeypatch.setattr(L, "fetch", redirecting)
+    L.refresh(conn)
+    acme = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")
+    assert not acme["cells"]["entry_price"]["stated"]  # nothing is quoted from another site under the vendor's URL
+    assert {"url": "https://acme.example/pricing", "status": "offsite_redirect", "detail": "https://parked-domains.example/sale"} in acme["coverage"]
+    # a seed entity_id that is not in the store falls back to a platform entity (never a new PAEval product)
+    assert L.entity_id({"slug": "x", "entity_id": "product:not-there"}, conn) == "platform:x"

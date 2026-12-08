@@ -326,9 +326,12 @@ def landscape_matrix(name: str, conn=Depends(_db)):
 
 
 @router.get("/api/landscapes/{name}/changes")
-def landscape_changes(name: str, limit: int = Query(100, ge=1, le=500), conn=Depends(_db)):
+def landscape_changes(name: str, limit: int = Query(100, ge=1, le=500), kinds: str = "vendor_change", conn=Depends(_db)):
     from .intel import landscape
-    return {"items": landscape.changes(conn, _landscape(name), limit)}
+    ks = tuple(k for k in kinds.split(",") if k in landscape.CHANGE_KINDS)
+    if not ks:
+        raise HTTPException(400, f"kinds must be some of {', '.join(landscape.CHANGE_KINDS)}")
+    return {"items": landscape.changes(conn, _landscape(name), limit, ks), "kinds": ks}
 
 
 @router.post("/api/landscapes/{name}/refresh")

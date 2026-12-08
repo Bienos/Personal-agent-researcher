@@ -11,6 +11,9 @@ Ordered by value. Pick the first unblocked item. Move it to `docs/STATE.md` only
 
 6. **Landscape coverage.** Add each company's docs or features page where marketing pages are thin (Gumloop, Gemini Enterprise), and consider tracking `platform` entities in research mentions once alias ambiguity is handled ("Dust", "Relay", "Viktor" are common words or names).
 7. **Price-test detection.** When a landscape price alternates between reads (Lindy on 2026-12-08), label it as a likely A/B test instead of logging every flip as a change.
+8. **Landscape audit leftovers.**
+   - A per-company inclusion quote (why each company is in the list).
+   - The roundup pages in "Found via" are not read; reading them would let the selection cite its sources directly.
 
 ## Needs a person
 - **Baseline DODDY in the evaluation lab (needs a person to run it).** No DODDY run is recorded, so every DODDY lab metric is empty and the proposals' success metrics have no baseline.

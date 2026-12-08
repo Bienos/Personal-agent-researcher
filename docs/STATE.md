@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 148 passed |
+| Backend tests (`pytest -q tests`) | 156 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
@@ -25,18 +25,33 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
   - PAEval absence write-ups are no longer typed as capabilities.
 - **Job ownership.** A claim is identified by (worker id, attempt). Heartbeat, checkpoint, complete, fail and cancel only write while that claim still holds the job, so a worker whose lease expired cannot overwrite a job another worker took over (`LeaseLost`). The research pipeline extends its lease inside the long collect/extract stage. Tested by `test_stale_worker_cannot_overwrite_a_reclaimed_job` and `test_worker_stops_without_writing_when_its_lease_is_taken_over`, and by real metrics, forecast and research jobs run through the guarded path.
 - **Finding confidence.** Derived from how a claim was checked plus a step per agreeing independent domain (`pipeline.finding_confidence`). An uncorroborated vendor statement (0.55) now ranks below a third-party claim that independent domains confirm (0.68 with one, 0.76 with two). Tested; live research run #70 stored findings on the new scale.
-- **Agent-builder comparison** (ADR 0008; page `/agent-builders`, API `/api/landscapes/agent_builders`).
-  - 15 platforms: Viktor and comparables, chosen from cited search results.
-  - 15 dimensions, each filled only from quoted sentences on the vendor's own pages (`vendor_claim`). A dash means "not stated on the pages checked".
-  - First live read on 2026-12-08 (job #71): 28 of 28 pages read, robots.txt honoured, 225 observations.
-  - Second read (job #73, after adding viktor.com/startups.md and widening the price phrasings): 29 of 29 pages, 3 changes logged (Copilot Studio $200/pack/month, Lindy $49.99/mo, Viktor "$100 a month" Team plan), 222 unchanged.
-  - The "What changed" feed hides first reads that found nothing stated, so it shows real changes and first statements only.
+- **Agent-builder comparison** (ADR 0008; page `/agent-builders`, API `/api/landscapes/agent_builders`; method `landscape:v2`).
+  - 15 platforms: Viktor and comparables. They are named from cited search results; those pages are not evidence, and the label under each name is marked as the analyst's. The makers of Viktor ("Zeta AI, Inc."), OpenClaw (OpenClaw Foundation) and Remy (MindStudio) cite the vendor page that states them.
+  - 15 dimensions, each filled only from quoted sentences on the vendor's own pages (`vendor_claim`). A dash means "not stated on the pages read". "◐" means the vendor says it is in progress or coming, which is never counted as stated. "✓*" means only a customer quote on the vendor's page says it (`user_experience`).
+  - **Evidence audit (2026-12-08), fixed and tested.** The independent audit found cells that showed things the vendor had not said. The fixes:
+    - Shared guards: questions, negations and contrasts ("no self-hosting required", "unlike Zapier's drag-and-drop builder") don't count; hedged claims ("coming soon", "audit in progress") are kept as in-progress.
+    - Testimonial spans are detected across sentence splits.
+    - A lifecycle notice needs this product as its subject.
+    - A price only counts on a plan line, never on savings, add-on or top-up lines. Prices are compared only within the same unit and currency and shown as written ("$200.00/pack/month").
+    - Integration counts need a connect or integrate context and are shown as written.
+    - Narrower trigger, memory, chat, self-host, browser, model and free-start patterns.
+    - A page that fails keeps the cells it supported. Coverage is always recorded, with a separate last-read time.
+    - robots.txt that answers 5xx or is unreachable means the page is skipped.
+    - Off-site redirects are refused.
+    - First reads, and changes caused by a method or page-list change, are logged as `first_recorded` or `reassessed`, not as vendor changes. They stay out of `/api/changes` and the briefing.
+    - A seed `entity_id` missing from the store falls back to a platform entity.
+  - **Live reads on 2026-12-08** (robots.txt honoured throughout):
+    - #71: first read, 28 of 28 pages.
+    - #73: 29 of 29 pages.
+    - #74 (method v2): 29 of 29 pages, 225 cells re-recorded as `reassessed`. The only vendor change in the log is Lindy's price.
+    - Two #73 rows caused by my own seed and regex edits (Viktor, Copilot Studio) were relabelled `reassessed`, with an audit-log entry each.
   - Live signals seen:
     - Relay.app says it shut down in September 2026.
     - OpenAI says it is winding down Agent Builder (gone from 30 Nov 2026).
     - MindStudio says it is now Remy.
-    - Lindy's pricing page alternated between $29.99/mo and $49.99/mo across consecutive fetches.
-  - Tested by `tests/test_landscape.py` (8 tests: price phrasings seen live, live false positives, testimonial fallback, robots, history on change, failed fetch keeps the past, API guard).
+    - Viktor states "SOC 2 Type 1" and says its Type II audit is in progress.
+    - Lindy's pricing page alternated between $29.99/mo and $49.99/mo across reads.
+  - Tested by `tests/test_landscape.py` (16 tests, including every audit probe) and e2e (in-progress cell drawer; vendor-changes-only feed).
 - **Exa ready for a key.** Exa turns on when `EXA_API_KEY` is set, or when a network secret for `api.exa.ai` (header `x-api-key`) reaches it, verified by `python -m doddy_os check-providers`, `POST /api/research/providers/check` or the "Check Exa key" button. Without a key, Exa answers 401 or 402 (an offer to pay per request), and the app records "no key". It never pays. The live check on 2026-12-08 reported `no_key`. Tested.
 - **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.

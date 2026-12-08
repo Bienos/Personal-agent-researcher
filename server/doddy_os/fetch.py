@@ -76,6 +76,7 @@ class FetchResult:
     content_hash: str
     changed: bool
     from_cache: bool = False
+    final_url: str | None = None  # where redirects ended (None: no redirect, or served from cache)
 
     @property
     def text(self) -> str:
@@ -124,7 +125,8 @@ def fetch(conn: sqlite3.Connection | None, url: str, *, retries: int = 4, timeou
         if resp.status_code == 304 and prev and prev["path"] and Path(prev["path"]).exists():
             body = Path(prev["path"]).read_bytes()
             _record(conn, url, 200, prev["content_hash"], prev["path"], prev["etag"], prev["last_modified"], False)
-            return FetchResult(url, 200, body, prev["content_hash"], False, from_cache=True)
+            return FetchResult(url, 200, body, prev["content_hash"], False, from_cache=True,
+                               final_url=str(resp.url) if str(resp.url) != url else None)
         if _is_bot_challenge(resp, body) or resp.status_code >= 500:
             last_err = FetchError(f"{resp.status_code} from {url}")
             time.sleep(min(30, 3 * (attempt + 1)))
@@ -141,7 +143,7 @@ def fetch(conn: sqlite3.Connection | None, url: str, *, retries: int = 4, timeou
         _record(conn, url, resp.status_code, ch, path, resp.headers.get("etag"), resp.headers.get("last-modified"), changed)
         if resp.status_code != 200:
             raise FetchError(f"HTTP {resp.status_code} for {url}")
-        return FetchResult(url, 200, body, ch, changed)
+        return FetchResult(url, 200, body, ch, changed, final_url=str(resp.url) if str(resp.url) != url else None)
     raise FetchError(f"giving up on {url}: {last_err}")
 
 
