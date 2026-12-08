@@ -73,3 +73,11 @@ def test_saved_scenarios_round_trip_and_delete(client):
     assert any(v["id"] == vid and v["state"]["inputs"]["price"] == 12 for v in client.get("/api/views?workspace=economics").json())
     assert client.delete(f"/api/views/{vid}").status_code == 200
     assert all(v["id"] != vid for v in client.get("/api/views?workspace=economics").json())
+
+
+def test_the_web_app_answers_head_requests_from_uptime_checks():
+    from fastapi.testclient import TestClient
+    from doddy_os.api import app
+    with TestClient(app) as c:
+        assert c.head("/").status_code == c.get("/").status_code
+        assert c.head("/api/nope").status_code == 404

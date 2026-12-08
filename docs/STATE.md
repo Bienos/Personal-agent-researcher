@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 192 passed |
+| Backend tests (`pytest -q tests`) | 193 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed, where its name was found (whose page, first-matched date, near misses) |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -26,6 +26,19 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
   - PAEval absence write-ups are no longer typed as capabilities.
 - **Job ownership.** A claim is identified by (worker id, attempt). Heartbeat, checkpoint, complete, fail and cancel only write while that claim still holds the job, so a worker whose lease expired cannot overwrite a job another worker took over (`LeaseLost`). The research pipeline extends its lease inside the long collect/extract stage. Tested by `test_stale_worker_cannot_overwrite_a_reclaimed_job` and `test_worker_stops_without_writing_when_its_lease_is_taken_over`, and by real metrics, forecast and research jobs run through the guarded path.
 - **Finding confidence.** Derived from how a claim was checked plus a step per agreeing independent domain (`pipeline.finding_confidence`). An uncorroborated vendor statement (0.55) now ranks below a third-party claim that independent domains confirm (0.68 with one, 0.76 with two). Tested; live research run #70 stored findings on the new scale.
+- **Hosting on Render** (ADR 0009). Live at https://doddy-intelligence-os-jgsx.onrender.com since 2026-12-08: one Docker service (starter, 0.5 CPU / 512 MB), a 5 GB disk at `/var/data`, Frankfurt, blueprint `render.yaml` on this branch, redeployed on every push.
+  - **Verified live.** `/api/health` answers; every other `/api` read answers 401 without the token. A browser sees the token prompt, and a wrong token is rejected with no page errors. On the empty disk, the worker read PAEval first (job 1).
+  - **Verified in the same image locally**, under `--memory 512m --cpus 0.5`:
+    - healthy 1.5 s after start;
+    - memory peaked at 396 MiB of 512 with no limit hits, about 340 MiB resident during jobs;
+    - the heavy jobs on a copy of the development store peaked at 399 MB;
+    - the model loads with no network;
+    - after the right token, the pages load, and the DODDY page shows the inventory without a clone.
+  - **Fixed while deploying**, each with a test:
+    - the DODDY scan crashed when no clone was present (`test_inventory_is_stored_when_the_doddy_clone_is_absent`);
+    - the model was downloaded again on every start;
+    - `HEAD /` answered 405 to uptime checks (`test_the_web_app_answers_head_requests_from_uptime_checks`).
+  - **Not verified by the assistant:** reading data with the real token. Render generates the token, and it is not read into the session.
 - **Agent-builder comparison** (ADR 0008; page `/agent-builders`, API `/api/landscapes/agent_builders`; method `landscape:v2`).
   - 15 platforms: Viktor and comparables. They are named from cited search results; those pages are not evidence, and the label under each name is marked as the analyst's. The makers of Viktor ("Zeta AI, Inc."), OpenClaw (OpenClaw Foundation) and Remy (MindStudio) cite the vendor page that states them.
   - 15 dimensions, each filled only from quoted sentences on the vendor's own pages (`vendor_claim`). A dash means "not stated on the pages read". "◐" means the vendor says it is in progress or coming, which is never counted as stated. "✓*" means only a customer quote on the vendor's page says it (`user_experience`).
@@ -180,15 +193,6 @@ A mixed batch was made due and drained through the job queue (`run-jobs 40 --mon
 Forecasts after the run: `cadence:v2` made 6 predictions (p 0.36–0.95, each with its basis). 43 products were skipped for fewer than 4 event-days or a window under 60 days. A re-run made no duplicates.
 
 ## Partial
-- **Hosting on Render (ADR 0009).** `Dockerfile` plus `render.yaml`: one service, starter plan (0.5 CPU, 512 MB), 5 GB disk, Frankfurt, token-gated. Verified locally in the same image under `--memory 512m --cpus 0.5` on a fresh disk:
-  - healthy 1.5 s after start;
-  - PAEval ingested first by the empty-store bootstrap, and a restart does not queue it again;
-  - memory peaked at 415 MB (cgroup maximum), with about 340 MB resident during jobs and no OOM;
-  - the heavy jobs on a copy of the development store peaked at 399 MB;
-  - the model loads with no network;
-  - in a browser, the token prompt rejects a wrong token, accepts the right one, and the pages load with no errors.
-
-  Two bugs found while doing this are fixed and tested. The DODDY scan crashed when no clone was present (`test_inventory_is_stored_when_the_doddy_clone_is_absent`). The model was downloaded again on every start. Live status on Render: see "Deployment" in `docs/BACKLOG.md`.
 - **Security finding "prompt injection".** The wrapper is defused, model text is wrapped, and follow-ups are gated. A model is still told the content is untrusted rather than being structurally isolated (no separate tool-less model call for extraction). This is acceptable while no model key is configured; revisit when one is.
 - **Evidence-audit MEDIUM/LOW items**
 

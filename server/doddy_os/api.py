@@ -855,7 +855,7 @@ app.include_router(__import__("doddy_os.api_engineering", fromlist=["router"]).r
 
 
 # --------------------------------------------------------------------------- web app (SPA)
-@app.get("/{path:path}", include_in_schema=False)
+@app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)  # HEAD: uptime checks
 def spa(path: str):
     if path.startswith("api/"):
         raise HTTPException(404)
