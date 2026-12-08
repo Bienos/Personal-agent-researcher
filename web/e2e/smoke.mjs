@@ -49,6 +49,22 @@ await page.keyboard.press("Escape");
 await page.getByLabel("Filter companies").fill("viktor");
 check(await page.locator('[data-testid="builder-matrix"] tbody tr').count() === 1, "company filter narrows the matrix");
 await page.getByLabel("Filter companies").fill("");
+// why each company is listed: the vendor's own sentence when there is one, else an explicit "not stated" (derived from the API)
+{
+  const lmi = await (await fetch(BASE + "/api/landscapes/agent_builders")).json();
+  const quoted = lmi.companies.find((c) => c.inclusion?.quotes?.length);
+  const unquoted = lmi.companies.find((c) => c.inclusion && !c.inclusion.quotes.length);
+  for (const co of [quoted, unquoted].filter(Boolean)) {
+    await page.getByRole("button", { name: `${co.name}: why it is listed` }).click();
+    await page.waitForTimeout(300);
+    const box = page.locator('[data-testid="inclusion"]');
+    const ok = co.inclusion.quotes.length
+      ? (await box.locator('[data-testid="inclusion-quotes"] a[href^="http"]').count()) > 0 && (await box.innerText()).includes(co.inclusion.quotes[0].text.slice(0, 40))
+      : /None of the pages read/.test(await box.innerText());
+    check(ok, `the company drawer says why ${co.name} is listed (${co.inclusion.quotes.length ? "vendor quote" : "no quote: analyst's selection"})`);
+    await page.keyboard.press("Escape");
+  }
+}
 // statements the vendor calls "in progress" are shown as such, never as stated (derived from the API, not hard-coded)
 const lm = await (await fetch(BASE + "/api/landscapes/agent_builders")).json();
 const withPending = lm.companies.flatMap((c) => Object.entries(c.cells).filter(([, x]) => x.pending?.length).map(([d]) => [c, d]));

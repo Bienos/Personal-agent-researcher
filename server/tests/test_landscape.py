@@ -360,3 +360,53 @@ def test_a_list_under_a_denying_header_is_not_a_list_of_capabilities():
     assert "compliance" in stated(L.assess([("https://vendor.example/", held)]))
     no_card = "Start building, no credit card needed:\n- Free plan with 3 agents included"  # "no" alone does not deny the list
     assert "free_start" in stated(L.assess([("https://vendor.example/", no_card)]))
+
+
+def test_inclusion_quotes_why_a_company_is_listed_in_its_own_words():
+    page = ("Build AI agents that do real work across your apps.\n"
+            "Meet your AI employee: it answers in Slack.\n"
+            "Hand tickets to your support agents.\n"                    # people, not AI agents
+            "You don't need to build AI agents from scratch.\n"          # negated
+            "\"We build AI agents for every team now,\" says a customer.\n"  # a testimonial
+            "Can you build AI agents without code?")                     # a question
+    inc = L.inclusion([("https://vendor.example/", page)])
+    assert inc == {"tier": "builds_agents", "quotes": [{"text": "Build AI agents that do real work across your apps.", "url": "https://vendor.example/"}]}
+    # a product that is itself an AI agent (Viktor-style) is quoted at the lower tier
+    assert L.inclusion([("https://v.example/", "Your AI employee in Slack.")])["tier"] == "is_an_agent"
+    # nothing on the pages: no quote, never a guess
+    assert L.inclusion([("https://x.example/", "Hand tickets to your support agents. Pricing for teams.")]) == {"tier": None, "quotes": []}
+
+
+def test_inclusion_is_stored_with_history_and_never_reported_as_a_market_change(conn, fake_web):
+    from doddy_os.intel.landscape import NOT_A_MARKET_CHANGE_SQL
+    web, _ = fake_web
+    L.refresh(conn)
+    acme = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")
+    assert acme["inclusion"]["tier"] == "is_an_agent" and acme["inclusion"]["quotes"][0]["url"] == "https://acme.example/"
+    web["https://acme.example/"] = web["https://acme.example/"].replace("</p>", " Build AI agents for every team.</p>")
+    L.refresh(conn)
+    acme = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")
+    assert acme["inclusion"]["tier"] == "builds_agents"
+    assert conn.execute("SELECT COUNT(*) FROM observations WHERE key='agent_builders:_inclusion' AND entity_id='platform:acme'").fetchone()[0] == 2
+    assert "agent_builders:_inclusion" not in {c["key"] for c in L.changes(conn, kinds=L.CHANGE_KINDS)}
+    assert acme["changes"] == 0  # the vendor-change count ignores bookkeeping keys
+    assert conn.execute(f"SELECT COUNT(*) FROM changes c WHERE c.key LIKE '%:\\_inclusion' ESCAPE '\\' AND {NOT_A_MARKET_CHANGE_SQL}").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM changes c WHERE c.key LIKE '%:\\_inclusion' ESCAPE '\\'").fetchone()[0] >= 1
+
+
+def test_inclusion_needs_the_product_named_or_a_headline_seen_live():
+    # live dry run, 2026-12-08: each of these was a wrong or missed reason before the rule was tightened
+    gemini = {"slug": "gemini-enterprise", "name": "Google Gemini Enterprise", "maker": "Google"}
+    inc = L.inclusion([("https://g.example/", "Workflow Builder is a platform for creating, managing, and turning on chat agents "
+                                              "and workflows in your Gemini Enterprise web app.")], gemini)
+    assert inc["tier"] == "builds_agents"  # "creating" counts, not only "create"
+    rel = {"slug": "relevance-ai", "name": "Relevance AI", "maker": "Relevance AI"}
+    assert L.inclusion([("https://r.example/", "Agent sprawl: every rep has an AI assistant and every team builds agents.\n"
+                                               "How Autodesk put AI agents to work in GTM with Daniel Vassilev of Relevance AI, in conversation.")],
+                       rel) == {"tier": None, "quotes": []}  # a problem statement and a webinar title are not why it is listed
+    oai = {"slug": "openai-agent-builder", "name": "OpenAI Agent Builder (AgentKit)", "maker": "OpenAI"}
+    inc = L.inclusion([("https://o.example/", "Update: OpenAI is winding down the Agent Builder and Evals products.\n"
+                                              "Agent Builder: a visual canvas for creating and versioning multi-agent workflows")], oai)
+    assert inc["quotes"][0]["text"].startswith("Agent Builder: a visual canvas")  # a wind-down notice is not a reason
+    lindy = {"slug": "lindy", "name": "Lindy", "maker": "Lindy"}
+    assert L.inclusion([("https://l.example/", "Lindy is the AI employee that plugs into your tools.")], lindy)["tier"] == "is_an_agent"

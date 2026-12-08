@@ -144,6 +144,23 @@ NOT_A_NEW_NAME = {"Available", "Live", "Generally", "Open", "Part", "Free", "Inc
                   "Certified", "In", "On", "The", "Also", "Even", "Here", "Ready", "Powered", "Faster", "Better", "Smarter", "Easier",
                   "Cheaper", "More", "Fully", "Officially", "Native", "Built", "Available."}
 PER_RANK = {"month": 0, "user": 1, "seat": 1, "member": 1, "pack/month": 2}
+# Why a company is in the list, in its own words: a sentence on its pages that says you build AI agents with it
+# ("builds_agents") or that it is itself an AI agent or AI employee ("is_an_agent", Viktor-style products). The selection
+# stays the analyst's; this only shows whether the vendor's own pages support it. A sentence counts only when it names the
+# product (or its maker) or is a headline in the vendor's own voice ("Build AI agents ...", "Your AI employee ..."): the
+# live dry run (2026-12-08) showed that other matches are problem statements ("every team builds agents") or customer-story
+# titles. "Is an agent" needs the product as the subject ("Lindy is the AI employee ...", not "... of Relevance AI, in
+# conversation"). "Agents" alone can be people, so a sentence that does not name the product must also say AI, LLM or agentic.
+BUILDS_VERB = r"\b(build(s|ing)?|creat(e|es|ed|ing)|design(s|ed|ing)?|deploy(s|ed|ing)?|launch(es|ed|ing)?|mak(e|es|ing)|set(s|ting)? up|spin(s|ning)? up|customi[sz](e|es|ed|ing))\b"  # "creating" and "making" too, but not "creator" or "maker"
+BUILDS_AGENTS = _rx(BUILDS_VERB + r"[^.]{0,50}"
+                    r"\b(agents?|ai (employees?|teammates?|coworkers?|co-workers?|workers?|assistants?))\b"
+                    r"|\b(ai[- ])?agent[- ](builder|platform|studio)s?\b|\bagentic (platform|automations?|workflows?)\b")
+IS_AN_AGENT = _rx(r"\b(ai|autonomous|personal|virtual)[- ](agent|employee|teammate|coworker|co-worker|worker|assistant)s?\b")
+HEADLINE = {"builds_agents": _rx(r"^" + BUILDS_VERB),
+            "is_an_agent": _rx(r"^(meet )?your (own )?(personal )?(ai|autonomous|virtual)[- ]")}
+AI_WORD = _rx(r"\b(ai|llms?|gpt|agentic|autonomous)\b")
+GENERIC_ALIASES = {"agent", "agents"}  # "Zapier Agents" minus its maker leaves the bare word
+MAX_INCLUSION = 1  # the first qualifying sentence in page order; a second added nothing in the live dry run
 # A co-mention of providers counts only when two different providers are named: "using Gemini for your business, Gemini is
 # built on Google Cloud" (cloud.google.com, 2026-12-08) names one provider twice. A model and its maker are one provider.
 PROVIDER = {"openai": "openai", "gpt": "openai", "anthropic": "anthropic", "claude": "anthropic", "google": "google",
@@ -396,6 +413,37 @@ def assess(pages: list[tuple[str, str]], company: dict | None = None) -> dict[st
     return res
 
 
+def inclusion(pages: list[tuple[str, str]], company: dict | None = None) -> dict:
+    """pages: [(url, text)] → {tier, quotes}: up to MAX_INCLUSION quotes of the best tier, in page order. Questions,
+    testimonials, negated or hedged sentences and lifecycle notices ("winding down the Agent Builder") never count."""
+    prod, makers = _aliases(company or {})
+    base = re.sub(r"\s*\(.*?\)\s*", " ", (company or {}).get("name", "")).strip().lower()
+    names = [n for n in {*prod, *makers, base} if len(n) >= 3 and n not in GENERIC_ALIASES]
+    life = next(rx for d, _l, _h, rx in DIMENSIONS if d == "lifecycle")
+    found: dict[str, list[dict]] = {"builds_agents": [], "is_an_agent": []}
+    seen: set[str] = set()
+    for url, text in pages:
+        for s, quoted in _sentences(text):
+            low = s.lower()
+            if low in seen or s.endswith("?") or quoted or VOICE.search(s) or life.search(s):
+                continue
+            seen.add(low)
+            named = any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", low) for n in names)
+            subject = any(re.match(r"(meet )?" + re.escape(n) + r"(?!\w)", low) for n in names)
+            if not (named or AI_WORD.search(s)):
+                continue
+            for tier, rx in (("builds_agents", BUILDS_AGENTS), ("is_an_agent", IS_AN_AGENT)):
+                if not [m for m in rx.finditer(s) if not _negated(s, m) and not _hedged(s, m)]:
+                    continue
+                if ((subject if tier == "is_an_agent" else named) or HEADLINE[tier].search(s)) and len(found[tier]) < MAX_INCLUSION:
+                    found[tier].append({"text": s, "url": url})
+                break
+    for tier in ("builds_agents", "is_an_agent"):
+        if found[tier]:
+            return {"tier": tier, "quotes": found[tier]}
+    return {"tier": None, "quotes": []}
+
+
 def _category(cell: dict) -> tuple[str, str]:
     if cell["stated"] and cell.get("testimonial_only"):
         return "user_experience", "customer_quote"
@@ -499,6 +547,14 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
                 continue
             for u in ok_urls:
                 upsert_source(conn, u, kind="primary", origin=ORIGIN)
+            inc = inclusion(pages, c)
+            prev = conn.execute("SELECT value, source_urls FROM observations WHERE entity_id=? AND key=? AND valid_to IS NULL",
+                                (c["id"], f"{landscape}:_inclusion")).fetchone()
+            if not (prev and loads(prev["value"], {}).get("quotes") and not_read & set(loads(prev["source_urls"], []))):
+                # like coverage: its own key, kept in history, never a market change (see NOT_A_MARKET_CHANGE_SQL)
+                record_observation(conn, c["id"], f"landscape.{landscape}", f"{landscape}:_inclusion", inc,
+                                   category="vendor_claim" if inc["quotes"] else "unknown", origin=ORIGIN, as_of=read_at[:10],
+                                   significance=0.05, source_urls=sorted({q["url"] for q in inc["quotes"]}) or ok_urls)
             for did, cell in assess(pages, c).items():
                 key = f"{landscape}:{did}"
                 prev = conn.execute("SELECT value, source_urls FROM observations WHERE entity_id=? AND key=? AND valid_to IS NULL",
@@ -546,13 +602,16 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
     last_change = None
     for c in sd["companies"]:
         eid = entity_id(c, conn)
-        cells, coverage = {}, None
+        cells, coverage, included = {}, None, None
         for r in conn.execute("""SELECT key, value, category, status, source_urls, as_of, valid_from FROM observations
                                  WHERE entity_id=? AND key LIKE ? AND valid_to IS NULL""", (eid, f"{landscape}:%")):
             dim = r["key"].split(":", 1)[1]
             v = loads(r["value"], {})
             if dim == "_coverage":
                 coverage = v.get("pages")
+                continue
+            if dim == "_inclusion":
+                included = {**v, "as_of": r["as_of"]}
                 continue
             v.pop("method", None)
             v.pop("pages_hash", None)
@@ -562,10 +621,10 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
             if var := _variants(conn, eid, r["key"]):
                 cells[dim]["variants"] = var
             last_change = max(last_change or "", r["valid_from"])
-        n_changes = conn.execute("""SELECT COUNT(*) FROM changes WHERE entity_id=? AND key LIKE ? AND key != ? AND change_type='changed'
-                                    AND origin=?""", (eid, f"{landscape}:%", f"{landscape}:_coverage", ORIGIN)).fetchone()[0]
+        n_changes = conn.execute("""SELECT COUNT(*) FROM changes WHERE entity_id=? AND key LIKE ? AND key NOT LIKE ? ESCAPE '\\'
+                                    AND change_type='changed' AND origin=?""", (eid, f"{landscape}:%", META_KEYS.format(landscape), ORIGIN)).fetchone()[0]
         companies.append({"id": eid, "slug": c["slug"], "name": c["name"], "maker": c.get("maker"), "maker_source": c.get("maker_source"),
-                          "kind": c.get("kind"), "pages": c["pages"], "coverage": coverage, "cells": cells, "changes": n_changes,
+                          "kind": c.get("kind"), "pages": c["pages"], "coverage": coverage, "inclusion": included, "cells": cells, "changes": n_changes,
                           "read_at": (state.get("companies") or {}).get(c["slug"], {}).get("at"),
                           "stated": sum(1 for d in DIM_IDS if (cells.get(d) or {}).get("stated") and not cells[d].get("testimonial_only")),
                           "customer_quoted": sum(1 for d in DIM_IDS if (cells.get(d) or {}).get("testimonial_only")),
@@ -579,6 +638,7 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
 
 
 CHANGE_KINDS = ("vendor_change", "first_recorded", "reassessed", "alternating", "reworded")
+META_KEYS = "{}:\\_%"  # LIKE pattern (ESCAPE '\\') for a landscape's own bookkeeping keys: _coverage, _inclusion
 
 
 def changes(conn: sqlite3.Connection, landscape: str = "agent_builders", limit: int = 100,
@@ -596,14 +656,14 @@ def changes(conn: sqlite3.Connection, landscape: str = "agent_builders", limit: 
                                           WHEN c.change_type='added' THEN 'first_recorded'
                                           ELSE 'vendor_change' END AS kind, c.id AS cid
                                    FROM changes c JOIN entities e ON e.id=c.entity_id
-                                   WHERE c.origin LIKE 'landscape%' AND c.key LIKE ? AND c.key != ?
+                                   WHERE c.origin LIKE 'landscape%' AND c.key LIKE ? AND c.key NOT LIKE ? ESCAPE '\\'
                                    AND NOT (c.change_type='added' AND c.new_value LIKE '[not\\_stated]%' ESCAPE '\\'))
                                  WHERE kind IN ({marks}) ORDER BY cid DESC LIMIT ?""",
-                             (ORIGIN_REASSESSED, ORIGIN_ALTERNATING, ORIGIN_REWORDED, f"{landscape}:%", f"{landscape}:_coverage", *kinds, min(limit, 500))),
+                             (ORIGIN_REASSESSED, ORIGIN_ALTERNATING, ORIGIN_REWORDED, f"{landscape}:%", META_KEYS.format(landscape), *kinds, min(limit, 500))),
                 ("source_urls",))
 
 
-# Landscape rows that are not vendor changes (first reads, re-assessments, coverage) or that say "not stated" stay out of
+# Landscape rows that are not vendor changes (first reads, re-assessments, coverage, inclusion) or that say "not stated" stay out of
 # the global change feed and the briefing, where "not stated" could be read as "lacks it".
 NOT_A_MARKET_CHANGE_SQL = ("NOT (c.origin LIKE 'landscape%' AND (c.origin != 'landscape' OR c.change_type != 'changed' "
-                           "OR c.key LIKE '%:\\_coverage' ESCAPE '\\' OR c.new_value LIKE '[not\\_stated]%' ESCAPE '\\'))")
+                           "OR c.key LIKE '%:\\_%' ESCAPE '\\' OR c.new_value LIKE '[not\\_stated]%' ESCAPE '\\'))")

@@ -12,8 +12,9 @@ type Cell = {
   variants?: { stated: boolean; value: any; as_written?: string }[];
 };
 type Page = { url: string; status: string; detail?: string };
+type Inclusion = { tier: "builds_agents" | "is_an_agent" | null; quotes: Quote[]; as_of?: string };
 type Company = {
-  id: string; slug: string; name: string; maker?: string; maker_source?: string; kind?: string; pages: string[]; coverage?: Page[] | null;
+  id: string; slug: string; name: string; maker?: string; maker_source?: string; kind?: string; pages: string[]; coverage?: Page[] | null; inclusion?: Inclusion | null;
   cells: Record<string, Cell>; changes: number; stated: number; customer_quoted: number; in_progress: number; read_at?: string | null;
 };
 type Dim = { id: string; label: string; description: string };
@@ -90,7 +91,7 @@ export default function AgentBuilders() {
   const refresh = useApiMutation("POST", () => "/api/landscapes/agent_builders/refresh", ["/api/jobs"]);
   const [text, setText] = useState("");
   const [need, setNeed] = useState("");
-  const [sel, setSel] = useState<{ co: Company; dim: Dim } | null>(null);
+  const [sel, setSel] = useState<{ co: Company; dim: Dim | null } | null>(null);  // dim null: the company itself
 
   return (
     <div>
@@ -150,7 +151,8 @@ export default function AgentBuilders() {
                     <tbody>{rows.map((c) => (
                       <tr key={c.id}>
                         <td className="sticky left-0 bg-panel z-10 min-w-[180px]">
-                          <div className="font-medium">{c.name}</div>
+                          <button type="button" onClick={() => setSel({ co: c, dim: null })} aria-label={`${c.name}: why it is listed`}
+                            title="Why it is listed, in the vendor's own words" className="font-medium text-left hover:underline">{c.name}</button>
                           <div className="text-[11.5px] text-faint" title="Analyst label, not evidence">{c.kind}{c.changes ? ` · ${c.changes} vendor change${c.changes > 1 ? "s" : ""}` : ""}</div>
                         </td>
                         {d.dimensions.map((x) => {
@@ -212,16 +214,35 @@ function QuoteList({ quotes, testid }: { quotes: Quote[]; testid?: string }) {
   );
 }
 
-function CellDrawer({ sel, onClose }: { sel: { co: Company; dim: Dim } | null; onClose: () => void }) {
-  const cell = useMemo(() => sel?.co.cells[sel.dim.id], [sel]);
+function InclusionNote({ co }: { co: Company }) {
+  const inc = co.inclusion;
+  return (
+    <div data-testid="inclusion">
+      <div className="font-medium mb-1">Why it is listed</div>
+      {!inc ? <div className="text-dim">Not read yet.</div> : inc.quotes.length ? (
+        <>
+          <div className="text-dim mb-2">{inc.tier === "builds_agents" ? "Its own pages say you build AI agents with it:" : "Its own pages describe it as an AI agent or AI employee:"}</div>
+          <QuoteList quotes={inc.quotes} testid="inclusion-quotes" />
+          {inc.as_of ? <div className="text-faint mt-1">as of {inc.as_of}</div> : null}
+        </>
+      ) : (
+        <div>None of the pages read has a sentence that names {co.name}, or is a headline in its own voice, saying it builds AI agents or is one.
+          It is listed from the analyst's selection (see “Found via”), which is not evidence.</div>
+      )}
+    </div>
+  );
+}
+
+function CellDrawer({ sel, onClose }: { sel: { co: Company; dim: Dim | null } | null; onClose: () => void }) {
+  const cell = useMemo(() => (sel?.dim ? sel.co.cells[sel.dim.id] : undefined), [sel]);
   const pages: Page[] = sel ? (sel.co.coverage ?? sel.co.pages.map((u) => ({ url: u, status: "not read yet" }))) : [];
   const nRead = pages.filter((p) => p.status === "ok").length;
   return (
-    <Drawer open={!!sel} onClose={onClose} title={sel ? `${sel.co.name} · ${sel.dim.label}` : ""}>
+    <Drawer open={!!sel} onClose={onClose} title={sel ? (sel.dim ? `${sel.co.name} · ${sel.dim.label}` : sel.co.name) : ""}>
       {sel && (
         <div className="space-y-4 text-[13px]">
-          <div className="text-dim">{sel.dim.description}</div>
-          {!cell ? <div>Not read yet. Queue a refresh to read {sel.co.name}'s pages.</div> : (
+          {!sel.dim ? <InclusionNote co={sel.co} /> : <div className="text-dim">{sel.dim.description}</div>}
+          {!sel.dim ? null : !cell ? <div>Not read yet. Queue a refresh to read {sel.co.name}'s pages.</div> : (
             <>
               <div className="flex flex-wrap gap-2 items-center">
                 <CategoryPill category={cell.category} />
@@ -230,7 +251,7 @@ function CellDrawer({ sel, onClose }: { sel: { co: Company; dim: Dim } | null; o
                 {cell.since && <span className="text-faint">· unchanged since {fmtDate(cell.since)}</span>}
               </div>
               {cell.variants?.length ? (
-                <Note>This cell has varied between reads in the last 30 days ({cell.variants.map((v) => variantText(sel.dim.id, v)).join(" / ")}).
+                <Note>This cell has varied between reads in the last 30 days ({cell.variants.map((v) => variantText(sel.dim!.id, v)).join(" / ")}).
                   The vendor's page likely shows variants (an A/B test or region); the latest read is shown.</Note>
               ) : null}
               {cell.stated ? <QuoteList quotes={cell.quotes} testid="cell-quotes" /> : !cell.pending_only ? (

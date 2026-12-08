@@ -3,10 +3,8 @@
 Ordered by value. Pick the first unblocked item. Move it to `docs/STATE.md` only once a test or the browser shows it working.
 
 ## Next (unblocked)
-1. **Platform mentions in research.** Track `platform` entities in research mentions once alias ambiguity is handled ("Dust", "Relay", "Viktor" are common words or names).
-2. **Landscape audit leftovers.**
-   - A per-company inclusion quote (why each company is in the list).
-   - The roundup pages in "Found via" are not read; reading them would let the selection cite its sources directly.
+1. **Read the "Found via" roundup pages.** They are not read yet. Reading them (robots.txt honoured, as third-party pages) would let the selection cite where each name was found. It would also help Relevance AI and Relay.app, which have no inclusion quote on their own pages.
+2. **Platform mentions in research (low value for now).** On 2026-12-08, only 2 of the 1,407 documents in the corpus named any of the 13 new platforms (Copilot Studio once, Agent Builder once); Lindy and OpenClaw are already linked as products. Revisit once research covers agent builders. Alias ambiguity still needs handling: "Dust" and "Relay" are common words, and "Viktor" and "Remy" are first names.
 
 ## Needs a person
 - **Check the science gate labels (optional).** `server/tests/fixtures/science_gate_sample.json` holds 160 papers labelled by the assistant (R, N or unsure). The gate was tuned on them. A person's corrections would make the tuning test stronger.
