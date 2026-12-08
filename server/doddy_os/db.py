@@ -462,6 +462,115 @@ MIGRATIONS: list[str] = [
         updated_at TEXT NOT NULL
     );
     """,
+    # 3 — research engine v2: claims, verification, contradictions, query cache,
+    #     monitors, metric time series, clusters, provider yield
+    """
+    CREATE TABLE claims (
+        id INTEGER PRIMARY KEY,
+        claim_hash TEXT NOT NULL UNIQUE,      -- normalised text + source url
+        text TEXT NOT NULL,
+        claim_type TEXT NOT NULL,             -- launch|capability|pricing|limitation|complaint|demand|metric|funding|partnership|deprecation|research_result|other
+        polarity INTEGER NOT NULL DEFAULT 0,  -- -1 negative, 0 neutral, 1 positive
+        entity_id TEXT,                       -- primary subject (product/company) when resolved
+        entities TEXT NOT NULL DEFAULT '[]',
+        domain TEXT,                          -- capability domain when detectable
+        numbers TEXT NOT NULL DEFAULT '[]',   -- extracted quantities [{value, unit, text}]
+        category TEXT NOT NULL,               -- evidence category
+        source_url TEXT NOT NULL,
+        source_domain TEXT,
+        document_id TEXT,
+        published TEXT,
+        extracted_by TEXT NOT NULL,           -- rule:v1 | model:<id>
+        is_primary INTEGER NOT NULL DEFAULT 0,-- source is the subject's own official domain
+        verification TEXT NOT NULL DEFAULT 'unverified', -- unverified|primary|corroborated|contradicted|primary_confirmed
+        corroborations INTEGER NOT NULL DEFAULT 0,
+        question_id INTEGER,
+        monitor_id TEXT,
+        embedding BLOB,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX ix_claims_entity ON claims(entity_id, claim_type);
+    CREATE INDEX ix_claims_type ON claims(claim_type, created_at);
+    CREATE INDEX ix_claims_doc ON claims(document_id);
+
+    CREATE TABLE contradictions (
+        id INTEGER PRIMARY KEY,
+        claim_a INTEGER NOT NULL REFERENCES claims(id),
+        claim_b INTEGER NOT NULL REFERENCES claims(id),
+        kind TEXT NOT NULL,                   -- polarity|numeric|status|temporal_supersession
+        similarity REAL,
+        explanation TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','dismissed')),
+        resolution TEXT,
+        question_id INTEGER,
+        created_at TEXT NOT NULL,
+        UNIQUE (claim_a, claim_b)
+    );
+
+    CREATE TABLE provider_queries (
+        id INTEGER PRIMARY KEY,
+        provider TEXT NOT NULL,
+        query_norm TEXT NOT NULL,
+        ran_at TEXT NOT NULL,
+        results INTEGER NOT NULL,
+        new_results INTEGER NOT NULL,
+        result_urls TEXT NOT NULL DEFAULT '[]',
+        latency_ms INTEGER,
+        error TEXT
+    );
+    CREATE INDEX ix_pq ON provider_queries(provider, query_norm, ran_at);
+
+    CREATE TABLE monitors (
+        id TEXT PRIMARY KEY,                  -- kind:target
+        kind TEXT NOT NULL,
+        target TEXT NOT NULL,
+        entity_id TEXT,
+        config TEXT NOT NULL DEFAULT '{}',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        interval_s INTEGER NOT NULL,
+        next_run TEXT NOT NULL,
+        last_run TEXT,
+        last_status TEXT,
+        last_error TEXT,
+        runs INTEGER NOT NULL DEFAULT 0,
+        failures INTEGER NOT NULL DEFAULT 0,
+        items_total INTEGER NOT NULL DEFAULT 0,
+        new_items_total INTEGER NOT NULL DEFAULT 0,
+        yield_ema REAL NOT NULL DEFAULT 0.5,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE metric_series (
+        id INTEGER PRIMARY KEY,
+        entity_id TEXT NOT NULL,
+        metric TEXT NOT NULL,                 -- github_stars | pypi_downloads_week | npm_downloads_week | app_rating | app_reviews_count ...
+        at TEXT NOT NULL,
+        value REAL NOT NULL,
+        source_url TEXT,
+        UNIQUE (entity_id, metric, at)
+    );
+
+    CREATE TABLE clusters (
+        id INTEGER PRIMARY KEY,
+        run_at TEXT NOT NULL,
+        kind TEXT NOT NULL,                   -- complaint | demand
+        label TEXT NOT NULL,
+        terms TEXT NOT NULL DEFAULT '[]',
+        size INTEGER NOT NULL,
+        products TEXT NOT NULL DEFAULT '{}',
+        failure_modes TEXT NOT NULL DEFAULT '{}',
+        examples TEXT NOT NULL DEFAULT '[]',  -- [{claim_id|feedback_id, text, url}]
+        sources TEXT NOT NULL DEFAULT '{}',   -- counts by origin
+        doddy_relevance TEXT,
+        growth REAL                           -- size change vs previous run of the same label, when comparable
+    );
+    CREATE INDEX ix_clusters_run ON clusters(kind, run_at);
+    ALTER TABLE predictions ADD COLUMN method TEXT;
+    ALTER TABLE predictions ADD COLUMN resolution_rule TEXT;
+    ALTER TABLE research_questions ADD COLUMN depth INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE research_questions ADD COLUMN parent_id INTEGER;
+    ALTER TABLE research_questions ADD COLUMN voi REAL;
+    """,
 ]
 
 

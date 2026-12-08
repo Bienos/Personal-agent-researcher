@@ -24,7 +24,8 @@ from .db import now_iso
 
 _host_lock = threading.Lock()
 _host_last: dict[str, float] = {}
-MIN_INTERVAL_S = {"paeval.com": 1.2, "hn.algolia.com": 0.5, "export.arxiv.org": 3.0, "api.github.com": 0.5}
+MIN_INTERVAL_S = {"paeval.com": 1.2, "hn.algolia.com": 0.5, "export.arxiv.org": 3.5, "api.github.com": 1.0,
+                  "api.openalex.org": 0.3, "itunes.apple.com": 1.5, "pypistats.org": 2.0, "api.npmjs.org": 0.5}
 
 
 class FetchError(RuntimeError):
@@ -113,6 +114,12 @@ def fetch(conn: sqlite3.Connection | None, url: str, *, retries: int = 4, timeou
 def _record(conn, url, status, ch, path, etag, lm, changed) -> None:
     if conn is None:
         return
+    if not changed and status == 200:  # unchanged content: touch the latest snapshot instead of adding a row
+        cur = conn.execute("""UPDATE raw_snapshots SET fetched_at=?, etag=COALESCE(?,etag), last_modified=COALESCE(?,last_modified)
+                              WHERE id=(SELECT MAX(id) FROM raw_snapshots WHERE url=? AND content_hash=?)""",
+                           (now_iso(), etag, lm, url, ch))
+        if cur.rowcount:
+            return
     conn.execute(
         "INSERT INTO raw_snapshots(url,fetched_at,status,content_hash,path,etag,last_modified,changed) VALUES(?,?,?,?,?,?,?,?)",
         (url, now_iso(), status, ch, path, etag, lm, int(changed)),

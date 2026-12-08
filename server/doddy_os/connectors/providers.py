@@ -5,9 +5,14 @@ cost and the kind of evidence it returns. The research pipeline picks
 providers per task type (see research/pipeline.py). Providers that need
 credentials report `available() == False` instead of failing.
 
-Implemented: Hacker News (Algolia API), arXiv (export API), GitHub (REST),
-Exa (neural web search, optional key). Reddit/App Store/Play reviews need
-authorised API access and are declared but disabled until credentials exist."""
+Implemented (all public, documented endpoints used within their published
+limits): Hacker News stories + comments (Algolia API), arXiv (export API),
+OpenAlex (scholarly works), GitHub (repositories, issues, releases, repo stats),
+Apple App Store (iTunes Search API + public customer-review RSS feed), vendor
+RSS/Atom feeds with auto-discovery, primary web pages (main-text extraction),
+PyPI/npm download statistics, and Exa (optional key).
+Reddit and Google Play need authorised API access and stay disabled; scraping
+them would violate their terms."""
 from __future__ import annotations
 
 import re
@@ -17,7 +22,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import quote_plus
 
+import warnings
+
 import httpx
+
+warnings.filterwarnings("ignore", message=".*SOCKS support.*")
 
 from ..config import settings
 from ..fetch import FetchError, fetch
@@ -62,7 +71,7 @@ class HackerNews(Provider):
         for h in json.loads(data).get("hits", []):
             link = h.get("url") or f"https://news.ycombinator.com/item?id={h['objectID']}"
             out.append(Item(link, h.get("title") or "", (h.get("created_at") or "")[:10],
-                            h.get("story_text") or "", "discussion", self.name,
+                            _strip_html(h.get("story_text") or ""), "discussion", self.name,
                             {"points": h.get("points"), "comments": h.get("num_comments"),
                              "hn_url": f"https://news.ycombinator.com/item?id={h['objectID']}"}))
         return out
@@ -116,6 +125,200 @@ class GitHub(Provider):
                      "release", self.name, {"tag": r.get("tag_name"), "prerelease": r.get("prerelease")}) for r in data]
 
 
+class HNComments(Provider):
+    """User voice: first-person comments, which is where complaints and unmet needs surface."""
+    name, evidence_kind = "hn_comments", "user_comment"
+
+    def search(self, conn, query, limit=10):
+        import json
+        url = f"https://hn.algolia.com/api/v1/search_by_date?query={quote_plus(query)}&tags=comment&hitsPerPage={limit}"
+        out = []
+        for h in json.loads(fetch(conn, url, use_conditional=False).body).get("hits", []):
+            text = _strip_html(h.get("comment_text") or "")
+            if len(text) < 40:
+                continue
+            out.append(Item(f"https://news.ycombinator.com/item?id={h['objectID']}", f"Comment on: {h.get('story_title') or 'HN'}",
+                            (h.get("created_at") or "")[:10], text[:3000], "user_comment", self.name,
+                            {"story_url": h.get("story_url"), "author_hash": stable_author(h.get("author"))}))
+        return out
+
+
+class OpenAlex(Provider):
+    """Peer-reviewed and preprint literature with citation counts (complements arXiv recency)."""
+    name, evidence_kind = "openalex", "paper"
+
+    def search(self, conn, query, limit=10):
+        import json
+        url = (f"https://api.openalex.org/works?search={quote_plus(' '.join(_terms(query, 6)))}&per-page={limit}"
+               "&filter=from_publication_date:2023-01-01&sort=relevance_score:desc")
+        out = []
+        for w in json.loads(fetch(conn, url, use_conditional=False).body).get("results", []):
+            inv = w.get("abstract_inverted_index") or {}
+            words = sorted(((p, t) for t, ps in inv.items() for p in ps))
+            abstract = " ".join(t for _, t in words)
+            link = (w.get("primary_location") or {}).get("landing_page_url") or w.get("doi") or w.get("id")
+            out.append(Item(link, w.get("display_name") or "", w.get("publication_date"), abstract[:3000], "paper", self.name,
+                            {"openalex_id": w.get("id"), "doi": w.get("doi"), "cited_by": w.get("cited_by_count"),
+                             "venue": ((w.get("primary_location") or {}).get("source") or {}).get("display_name"),
+                             "authors": [a["author"]["display_name"] for a in (w.get("authorships") or [])[:6]]}))
+        return out
+
+
+class GitHubIssues(Provider):
+    """Bug reports and feature requests on open-source agents (developer-user voice)."""
+    name, evidence_kind = "github_issues", "issue"
+
+    def search(self, conn, query, limit=10):
+        import json
+        url = f"https://api.github.com/search/issues?q={quote_plus(' '.join(_terms(query, 5)) + ' is:issue')}&sort=created&order=desc&per_page={limit}"
+        data = json.loads(fetch(conn, url, headers=GitHub()._headers(), use_conditional=False).body)
+        return [Item(i["html_url"], i.get("title") or "", (i.get("created_at") or "")[:10], (i.get("body") or "")[:3000], "issue",
+                     self.name, {"repo": "/".join(i["html_url"].split("/")[3:5]), "comments": i.get("comments"),
+                                 "reactions": (i.get("reactions") or {}).get("total_count"), "state": i.get("state"),
+                                 "labels": [l.get("name") for l in i.get("labels", [])]})
+                for i in data.get("items", [])]
+
+
+class AppStore(Provider):
+    """Apple's public iTunes Search API and customer-review RSS feed (consumer apps)."""
+    name, evidence_kind = "app_store", "app"
+
+    def search(self, conn, query, limit=10, country="us"):
+        import json
+        url = f"https://itunes.apple.com/search?term={quote_plus(query)}&entity=software&limit={limit}&country={country}"
+        out = []
+        for a in json.loads(fetch(conn, url, use_conditional=False).body).get("results", []):
+            out.append(Item(a.get("trackViewUrl", "").split("?")[0], a.get("trackName") or "", (a.get("currentVersionReleaseDate") or "")[:10],
+                            f"{a.get('description', '')[:2000]}\nRelease notes: {a.get('releaseNotes', '')[:800]}", "app", self.name,
+                            {"app_id": a.get("trackId"), "seller": a.get("sellerName"), "rating": a.get("averageUserRating"),
+                             "ratings": a.get("userRatingCount"), "version": a.get("version"), "price": a.get("formattedPrice"),
+                             "genre": a.get("primaryGenreName"), "bundle": a.get("bundleId")}))
+        return out
+
+    def reviews(self, conn, app_id: int, country="us", pages=1) -> list[Item]:
+        import json
+        out = []
+        for page in range(1, pages + 1):
+            url = f"https://itunes.apple.com/{country}/rss/customerreviews/page={page}/id={app_id}/sortby=mostrecent/json"
+            feed = json.loads(fetch(conn, url, use_conditional=False).body).get("feed", {})
+            for e in feed.get("entry", []) or []:
+                if "im:rating" not in e:
+                    continue  # first entry can be the app itself
+                rid = e.get("id", {}).get("label")
+                text = f"{e.get('title', {}).get('label', '')}. {e.get('content', {}).get('label', '')}"
+                out.append(Item(f"https://apps.apple.com/{country}/app/id{app_id}?see-all=reviews#review-{rid}", e.get("title", {}).get("label", ""),
+                                (e.get("updated", {}).get("label") or "")[:10], text[:3000], "app_review", self.name,
+                                {"rating": int(e["im:rating"]["label"]), "version": e.get("im:version", {}).get("label"),
+                                 "review_id": rid, "app_id": app_id, "country": country,
+                                 "author_hash": stable_author(e.get("author", {}).get("name", {}).get("label"))}))
+        return out
+
+
+class VendorFeed(Provider):
+    """Official RSS/Atom feeds: primary sources for launches and changes."""
+    name, evidence_kind = "vendor_feed", "primary"
+    CANDIDATES = ("/feed", "/rss.xml", "/feed.xml", "/atom.xml", "/blog/rss.xml", "/news/rss.xml", "/blog/feed", "/index.xml")
+
+    def search(self, conn, query, limit=10):
+        return []  # feeds are monitored, not searched
+
+    def discover(self, conn, site_url: str) -> str | None:
+        from urllib.parse import urljoin, urlparse
+        try:
+            html = fetch(conn, site_url, retries=1, timeout=15).text[:200000]
+        except FetchError:
+            html = ""
+        for m in re.finditer(r"<link[^>]+>", html, re.I):
+            tag = m.group(0)
+            if re.search(r"application/(rss|atom)\+xml", tag, re.I):
+                href = re.search(r'href=["\']([^"\']+)', tag, re.I)
+                if href:
+                    return urljoin(site_url, href.group(1))
+        root = f"{urlparse(site_url).scheme}://{urlparse(site_url).netloc}"
+        for path in self.CANDIDATES:
+            try:
+                body = fetch(conn, root + path, retries=1, timeout=15).text[:2000]
+            except FetchError:
+                continue
+            if "<rss" in body or "<feed" in body:
+                return root + path
+        return None
+
+    def read(self, conn, feed_url: str, limit=30) -> list[Item]:
+        import feedparser
+        parsed = feedparser.parse(fetch(conn, feed_url, retries=2).body)
+        out = []
+        for e in parsed.entries[:limit]:
+            pub = e.get("published_parsed") or e.get("updated_parsed")
+            date = f"{pub.tm_year:04d}-{pub.tm_mon:02d}-{pub.tm_mday:02d}" if pub else None
+            summary = _strip_html(e.get("summary", "") or "")
+            out.append(Item(e.get("link") or feed_url, e.get("title") or "", date, summary[:3000], "primary", self.name,
+                            {"feed": feed_url}))
+        return out
+
+
+class WebPage(Provider):
+    """Fetch a single page and extract its main text (primary-source verification)."""
+    name, evidence_kind = "web_page", "web"
+
+    def search(self, conn, query, limit=10):
+        return []
+
+    def read(self, conn, url: str) -> Item | None:
+        import trafilatura
+        r = fetch(conn, url, retries=2, timeout=25)
+        text = (trafilatura.extract(r.text, include_comments=False, include_tables=False, favor_precision=True)
+                or trafilatura.extract(r.text, include_comments=False, include_tables=True) or "")
+        meta = trafilatura.extract_metadata(r.text)
+        if not text:
+            return None
+        return Item(url, (meta.title if meta and meta.title else url), (meta.date if meta else None), text[:20000], "web", self.name,
+                    {"sitename": meta.sitename if meta else None})
+
+
+def repo_stats(conn, repo: str) -> dict:
+    """Repository statistics. Uses the search endpoint (works for any public repo even
+    under repository-scoped tokens); /repos/{repo} is used when our own token is set."""
+    import json
+    r = None
+    if settings.github_token:
+        try:
+            r = json.loads(fetch(conn, f"https://api.github.com/repos/{repo}", headers=GitHub()._headers(), use_conditional=False).body)
+        except FetchError:
+            r = None
+    if r is None:
+        items = json.loads(fetch(conn, f"https://api.github.com/search/repositories?q=repo:{quote_plus(repo)}",
+                                 headers=GitHub()._headers(), use_conditional=False).body).get("items", [])
+        if not items:
+            raise FetchError(f"repository {repo} not found")
+        r = items[0]
+    return {"stars": r.get("stargazers_count"), "forks": r.get("forks_count"), "open_issues": r.get("open_issues_count"),
+            "pushed_at": r.get("pushed_at"), "archived": r.get("archived"), "license": (r.get("license") or {}).get("spdx_id"),
+            "html_url": r.get("html_url")}
+
+
+def package_downloads(conn, ecosystem: str, package: str) -> float | None:
+    import json
+    if ecosystem == "pypi":
+        d = json.loads(fetch(conn, f"https://pypistats.org/api/packages/{package.lower()}/recent", use_conditional=False).body)
+        return float(d["data"]["last_week"])
+    if ecosystem == "npm":
+        d = json.loads(fetch(conn, f"https://api.npmjs.org/downloads/point/last-week/{package}", use_conditional=False).body)
+        return float(d["downloads"])
+    return None
+
+
+def _strip_html(s: str) -> str:
+    import html as _h
+    return _h.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s))).strip()
+
+
+def stable_author(name: str | None) -> str | None:
+    """Authors of public posts are pseudonymised; we analyse content, not people."""
+    import hashlib
+    return hashlib.sha256(name.encode()).hexdigest()[:12] if name else None
+
+
 class Exa(Provider):
     name, evidence_kind, cost_per_query_usd = "exa", "web", 0.005
     needs = "EXA_API_KEY"
@@ -145,19 +348,22 @@ class Disabled(Provider):
 
 
 PROVIDERS: dict[str, Provider] = {p.name: p for p in [
-    HackerNews(), Arxiv(), GitHub(), Exa(),
+    HackerNews(), HNComments(), Arxiv(), OpenAlex(), GitHub(), GitHubIssues(), AppStore(), VendorFeed(), WebPage(), Exa(),
     Disabled("reddit", "Reddit Data API OAuth client (authorised use only)", "discussion"),
-    Disabled("app_store_reviews", "App Store Connect / authorised review data source", "review"),
     Disabled("google_play_reviews", "Google Play Developer API (own apps) or licensed dataset", "review"),
     Disabled("product_hunt", "Product Hunt API token", "launch"),
 ]}
 
 
-def _terms(q: str) -> list[str]:
+STOP = {"the", "and", "for", "with", "what", "how", "are", "which", "open", "source", "implementation", "natural", "language",
+        "does", "did", "should", "could", "would", "that", "this", "from", "into", "about", "have", "has", "its", "their", "our",
+        "who", "why", "when", "where", "most", "more", "any", "all", "can", "will", "been", "recently", "track", "they"}
+
+
+def _terms(q: str, n: int = 4) -> list[str]:
     q = re.sub(r"[^\w\s\-]", " ", q)
-    stop = {"the", "and", "for", "with", "what", "how", "are", "which", "open", "source", "implementation", "natural", "language"}
-    words = [w for w in q.split() if len(w) > 2 and w.lower() not in stop]
-    return words[:4] or [q.strip()]
+    words = [w for w in q.split() if len(w) > 2 and w.lower() not in STOP]
+    return words[:n] or [q.strip()]
 
 
 def now_date() -> str:

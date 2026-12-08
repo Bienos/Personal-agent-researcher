@@ -1,37 +1,54 @@
-"""Deep-research pipeline: one run investigates one research question.
+"""Deep-research pipeline v2: one run investigates one research question.
 
-Stages (each recorded in the job checkpoint so a crashed run resumes):
- 1 formulate     → search queries (+ model refinement when available)
- 2 retrieve      → existing internal knowledge (hybrid search)
- 3 gaps          → what internal knowledge does not cover
- 4 hypotheses    → competing hypotheses (model) / templates (deterministic)
- 5 discover      → adaptive multi-provider rounds; stops on low information gain
- 6 collect       → store sources + discovered documents, fingerprinted
- 7 extract       → entity mentions, themes, failure modes (deterministic)
- 8 dedupe        → near-duplicate collapse (shingle Jaccard)
- 9 verify        → independent-domain corroboration rule
-10 contradict    → model critical review when available
-11-16 synthesise → findings, recommendations, experiments, follow-up questions
+Stages (checkpointed into the job so a crashed or cancelled run resumes):
+ 1 formulate   — search queries from area templates + subject (+ model refinement)
+ 2 retrieve    — existing knowledge first (hybrid search + claims about the subject)
+ 3 gaps        — what the knowledge base does not cover yet
+ 4 hypotheses  — competing hypotheses (model only; otherwise explicitly none)
+ 5 plan        — dynamic micro-agents (research/agents.py) with call budgets
+ 6 discover    — role instances run concurrently; query cache (TTL) avoids repeat
+                 calls; budget shifts to roles that keep yielding new sources
+ 7 dedupe      — canonical URL, within-run shingles, corpus-wide MinHash LSH
+ 8 collect     — sources + documents + entity links (fingerprinted, idempotent)
+ 9 extract     — typed claims with quantities, domain, polarity (rule:v1, +model
+                 with verbatim-quote validation)
+10 corroborate — independent-domain agreement
+11 verify      — primary-source confirmation on the subject's official pages
+12 contradict  — numeric / status / claim-vs-experience conflicts
+13 recurse     — child questions for contradictions and newly seen products
+14 synthesise  — answer from verified claims (model synthesis only when configured)
+15 findings    — top claims stored as findings with verification-based confidence
+16 metrics     — information gain, cache reuse, duplicates, latency, cost
 
-Without a configured model, stages 4/10/11 degrade to deterministic outputs
-and the result says so explicitly; nothing is presented as model analysis."""
+Without a model the system never presents rule output as model analysis."""
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from typing import Callable
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
-from .. import llm, search
+from .. import embed, llm, search
 from ..connectors.providers import PROVIDERS, Item, _terms
-from ..db import dumps, now_iso, stable_hash, tx
+from ..db import connect, dumps, now_iso, stable_hash, tx
 from ..fetch import FetchError
 from ..intel.taxonomy import classify_failures, classify_themes
 from ..store import add_edge, index_doc, norm_alias, upsert_source
+from . import agents
+from . import extract as X
+from . import verify as V
 from .areas import AREAS
 
 MAX_ROUNDS = 4
 MIN_GAIN = 0.15
+MAX_DEPTH = 2
+CACHE_TTL_H = {"hackernews": 12, "hn_comments": 12, "arxiv": 72, "openalex": 168, "github": 48, "github_issues": 24,
+               "app_store": 24, "exa": 24}
+CONF = {"primary_confirmed": 0.85, "primary": 0.75, "corroborated": 0.7, "unverified": 0.45, "contradicted": 0.3}
 
 
 def _shingles(t: str) -> set[str]:
@@ -41,6 +58,44 @@ def _shingles(t: str) -> set[str]:
 
 def _jaccard(a: set, b: set) -> float:
     return len(a & b) / max(1, len(a | b))
+
+
+def canonical_url(u: str) -> str:
+    p = urlparse(u.strip())
+    q = [(k, v) for k, v in parse_qsl(p.query) if not k.lower().startswith(("utm_", "ref", "fbclid", "gclid", "mc_"))]
+    host = p.netloc.lower().removeprefix("www.")
+    path = p.path.rstrip("/") or "/"
+    frag = p.fragment if p.fragment.startswith("review-") else ""
+    return urlunparse(("https", host, path, "", urlencode(q), frag))
+
+
+class CorpusLSH:
+    """Corpus-wide near-duplicate index (MinHash LSH over document text), rebuilt when the corpus grows."""
+    _n = -1
+    _lsh = None
+    PERM = 64
+
+    @classmethod
+    def mh(cls, text: str):
+        from datasketch import MinHash
+        m = MinHash(num_perm=cls.PERM)
+        for sh in _shingles(text[:3000]):
+            m.update(sh.encode())
+        return m
+
+    @classmethod
+    def get(cls, conn):
+        from datasketch import MinHashLSH
+        n = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        if cls._lsh is None or n != cls._n:
+            lsh = MinHashLSH(threshold=0.8, num_perm=cls.PERM)
+            for r in conn.execute("SELECT id, title, body FROM documents WHERE body IS NOT NULL AND length(body) > 200"):
+                try:
+                    lsh.insert(r["id"], cls.mh(f"{r['title']} {r['body']}"))
+                except ValueError:
+                    pass
+            cls._lsh, cls._n = lsh, n
+        return cls._lsh
 
 
 def _mentions(conn: sqlite3.Connection, text: str) -> list[str]:
@@ -86,15 +141,59 @@ def formulate(conn, question: dict, payload: dict) -> list[str]:
     return list(dict.fromkeys(qs))[:8]
 
 
+def _cached(conn, provider: str, query: str) -> dict | None:
+    ttl = CACHE_TTL_H.get(provider, 24)
+    cut = (datetime.now(timezone.utc) - timedelta(hours=ttl)).replace(microsecond=0).isoformat()
+    r = conn.execute("""SELECT result_urls, results, new_results FROM provider_queries WHERE provider=? AND query_norm=?
+                        AND ran_at>=? AND error IS NULL ORDER BY id DESC LIMIT 1""", (provider, norm_alias(query), cut)).fetchone()
+    return dict(r) if r else None
+
+
+def _call(provider: str, query: str, limit: int, subject: dict | None) -> tuple[list[Item], int, str | None]:
+    """Runs in a worker thread with its own connection (SQLite connections are not shared across threads)."""
+    t0 = time.monotonic()
+    c = connect()
+    try:
+        p = PROVIDERS[provider]
+        if provider == "vendor_feed":
+            feed = (subject or {}).get("feed_url") or p.discover(c, (subject or {}).get("official_url"))
+            items = p.read(c, feed, limit=15) if feed else []
+            if feed and subject is not None:
+                subject["feed_url"] = feed
+        elif provider == "web_page":
+            it = p.read(c, (subject or {}).get("official_url"))
+            items = [it] if it else []
+        else:
+            items = p.search(c, query, limit=limit)
+            if not items and len(query.split()) > 3:  # adaptive broadening of over-specific queries
+                items = p.search(c, " ".join(_terms(query, 3)), limit=limit)
+        return items, int((time.monotonic() - t0) * 1000), None
+    except (FetchError, Exception) as e:  # provider failure is recorded; research continues
+        return [], int((time.monotonic() - t0) * 1000), f"{type(e).__name__}: {str(e)[:200]}"
+    finally:
+        c.close()
+
+
+def _subject_info(conn, subject: dict | None) -> dict | None:
+    if not subject or not subject.get("id"):
+        return subject
+    r = conn.execute("SELECT attrs FROM entities WHERE id=?", (subject["id"],)).fetchone()
+    if not r:
+        return subject
+    a = json.loads(r["attrs"] or "{}")
+    official = X.official_domains(conn).get(subject["id"], set())
+    urls = [u for u in (a.get("official_urls") or []) if (urlparse(u).netloc or "").lower().removeprefix("www.") in official]
+    return {**subject, "official_url": urls[0] if urls else None, "feed_url": a.get("feed_url")}
+
+
 def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: dict,
         save: Callable[[dict], bool], job_id: int | None = None) -> dict:
     q = dict(conn.execute("SELECT * FROM research_questions WHERE id=?", (question_id,)).fetchone())
     if q.get("subject") and not payload.get("subject"):
-        import json
         payload = {**payload, "subject": json.loads(q["subject"])}
-    area = AREAS.get(q["area"], {})
     cp = checkpoint or {}
     trace: list[dict] = cp.get("trace", [])
+    t_start = time.monotonic()
 
     def stage(name, detail):
         trace.append({"stage": name, "at": now_iso(), **detail})
@@ -103,16 +202,19 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
             raise InterruptedError("cancelled")
 
     conn.execute("UPDATE research_questions SET status='investigating', job_id=?, updated_at=? WHERE id=?", (job_id, now_iso(), question_id))
+    subject = _subject_info(conn, payload.get("subject"))
 
     # 1 formulate
     if "queries" not in cp:
         cp["queries"] = formulate(conn, q, payload)
         stage("formulate", {"queries": cp["queries"]})
-    # 2 retrieve existing knowledge
+    # 2 retrieve existing knowledge (knowledge reuse before any external call)
     if "internal" not in cp:
         hits = search.hybrid(conn, q["question"], limit=12)
+        known_claims = conn.execute("SELECT COUNT(*) FROM claims WHERE entity_id=?", ((subject or {}).get("id"),)).fetchone()[0] if subject else 0
         cp["internal"] = [{"doc_type": h["doc_type"], "doc_id": h["doc_id"], "title": h["title"]} for h in hits]
-        stage("retrieve", {"internal_hits": len(hits)})
+        cp["known_claims"] = known_claims
+        stage("retrieve", {"internal_hits": len(hits), "known_claims_about_subject": known_claims})
     # 3 gaps
     if "gaps" not in cp:
         gaps = []
@@ -120,9 +222,11 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
             gaps.append("little internal evidence on this question")
         if not any(h["doc_type"] in ("document", "event") for h in cp["internal"]):
             gaps.append("no primary documents or dated events linked")
+        if subject and cp.get("known_claims", 0) < 5:
+            gaps.append("few extracted claims about the subject")
         cp["gaps"] = gaps
         stage("gaps", {"gaps": gaps})
-    # 4 hypotheses
+    # 4 hypotheses (model only)
     if "hypotheses" not in cp:
         hyps = []
         if llm.available():
@@ -135,51 +239,114 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
         cp["hypotheses"] = hyps
         cp["hypotheses_mode"] = "model" if hyps else "none (no model configured)"
         stage("hypotheses", {"count": len(hyps), "mode": cp["hypotheses_mode"]})
-    # 5-6 adaptive discovery
-    providers = [PROVIDERS[p] for p in area.get("providers", []) if p in PROVIDERS and PROVIDERS[p].available()]
-    seen_urls: set[str] = set(cp.get("seen_urls", []))
+    # 5 plan micro-agents
+    if "roles" not in cp:
+        runs = agents.plan(conn, q, subject, cp["queries"], payload.get("depth", "standard"),
+                           has_primary=bool(subject and subject.get("official_url")))
+        cp["roles"] = [r.__dict__ for r in runs]
+        stage("plan", {"roles": [{"role": r.role, "providers": r.providers, "budget": r.budget, "prior_yield": round(r.yield_prior, 3)}
+                                 for r in runs]})
+    roles = [agents.RoleRun(**r) for r in cp["roles"]]
+    # 6 discover (concurrent, cached, adaptive)
+    seen: set[str] = set(cp.get("seen_urls", []))
     items: list[dict] = cp.get("items", [])
+    errors: list[str] = cp.get("errors", [])
+    stats = cp.get("stats", {"calls": 0, "cache_hits": 0, "results": 0, "new": 0, "latency_ms": []})
     rounds = cp.get("rounds", 0)
-    errors = cp.get("errors", [])
     while rounds < MAX_ROUNDS and not cp.get("discovery_done"):
-        qi = rounds % max(1, len(cp["queries"]))
-        query = cp["queries"][qi]
-        new, total = 0, 0
-        for p in providers:
-            try:
-                res: list[Item] = p.search(conn, query, limit=8)
-                if not res and len(query.split()) > 3:  # adaptive: broaden over-specific queries
-                    res = p.search(conn, " ".join(_terms(query)[:3]), limit=8)
-            except (FetchError, Exception) as e:  # provider failure is recorded, research continues
-                errors.append(f"{p.name}: {str(e)[:200]}")
+        tasks = []
+        for r in roles:
+            if r.calls >= r.budget or (rounds >= 1 and r.results and r.gain() < MIN_GAIN):
                 continue
-            for it in res:
-                total += 1
-                if it.url in seen_urls:
+            for p in r.providers:
+                if r.calls >= r.budget:
+                    break
+                qi = r.calls // max(1, len(r.providers))
+                if p in ("vendor_feed", "web_page"):
+                    if rounds > 0:
+                        continue
+                    query = f"{p}:{(subject or {}).get('official_url')}"
+                else:
+                    if qi >= len(r.queries):
+                        continue
+                    query = r.queries[qi]
+                r.calls += 1
+                hit = _cached(conn, p, query) if p not in ("vendor_feed",) else None
+                if hit:
+                    stats["cache_hits"] += 1
+                    r.log.append({"provider": p, "query": query, "cached": True, "results": hit["results"]})
                     continue
-                seen_urls.add(it.url)
-                known = conn.execute("SELECT 1 FROM sources WHERE url=?", (it.url,)).fetchone()
-                if not known:
-                    new += 1
-                items.append({"url": it.url, "title": it.title, "published": it.published, "text": it.text[:3000],
-                              "kind": it.kind, "provider": it.provider, "meta": it.meta, "previously_known": bool(known)})
-        rounds += 1
-        gain = new / total if total else 0.0
-        cp.update({"seen_urls": sorted(seen_urls), "items": items, "rounds": rounds, "errors": errors})
-        stage("discover", {"round": rounds, "query": query, "results": total, "new": new, "gain": round(gain, 3)})
-        if total == 0 or (rounds >= 2 and gain < MIN_GAIN) or rounds >= len(cp["queries"]) * 2:
+                tasks.append((r, p, query))
+        if not tasks:
             cp["discovery_done"] = True
-    # 8 semantic dedupe
-    kept, sh = [], []
+            break
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            futs = [(r, p, query, ex.submit(_call, p, query, 8, subject)) for r, p, query in tasks]
+            results = [(r, p, query, f.result()) for r, p, query, f in futs]
+        rnd_total = rnd_new = 0
+        for r, p, query, (res, ms, err) in results:
+            stats["calls"] += 1
+            stats["latency_ms"].append(ms)
+            new_here = 0
+            for it in res:
+                cu = canonical_url(it.url)
+                if cu in seen:
+                    continue
+                seen.add(cu)
+                known = conn.execute("SELECT 1 FROM sources WHERE url IN (?,?)", (it.url, cu)).fetchone()
+                new_here += 0 if known else 1
+                items.append({"url": it.url, "canonical": cu, "title": it.title, "published": it.published, "text": it.text[:4000],
+                              "kind": it.kind, "provider": it.provider, "meta": it.meta, "previously_known": bool(known), "role": r.role})
+            r.results += len(res)
+            r.new += new_here
+            rnd_total += len(res)
+            rnd_new += new_here
+            r.log.append({"provider": p, "query": query, "results": len(res), "new": new_here, "ms": ms, "error": err})
+            if err:
+                errors.append(f"{r.role}/{p}: {err}")
+            conn.execute("""INSERT INTO provider_queries(provider,query_norm,ran_at,results,new_results,result_urls,latency_ms,error)
+                            VALUES(?,?,?,?,?,?,?,?)""", (p, norm_alias(query), now_iso(), len(res), new_here,
+                                                          dumps([i.url for i in res][:20]), ms, err))
+        stats["results"] += rnd_total
+        stats["new"] += rnd_new
+        rounds += 1
+        gain = rnd_new / rnd_total if rnd_total else 0.0
+        cp.update({"seen_urls": sorted(seen), "items": items, "rounds": rounds, "errors": errors, "stats": stats,
+                   "roles": [r.__dict__ for r in roles]})
+        stage("discover", {"round": rounds, "calls": len(tasks), "results": rnd_total, "new": rnd_new, "gain": round(gain, 3),
+                           "by_role": {r.role: {"calls": r.calls, "results": r.results, "new": r.new} for r in roles}})
+        if rnd_total == 0 or gain < MIN_GAIN:
+            cp["discovery_done"] = True
+    if subject and subject.get("id") and subject.get("feed_url"):
+        ent = conn.execute("SELECT attrs FROM entities WHERE id=?", (subject["id"],)).fetchone()
+        if ent:
+            a = json.loads(ent["attrs"])
+            if a.get("feed_url") != subject["feed_url"]:
+                a["feed_url"] = subject["feed_url"]
+                conn.execute("UPDATE entities SET attrs=? WHERE id=?", (dumps(a), subject["id"]))
+
+    # 7a relevance gate: keep items that mention the subject or are semantically close to the question
+    items, irrelevant = _relevance_gate(conn, q, subject, items)
+    # 7b dedupe: within-run shingles + corpus-wide MinHash (syndicated / re-posted content)
+    lsh = CorpusLSH.get(conn)
+    kept, sh, dup_run, dup_corpus = [], [], 0, 0
     for it in items:
-        s = _shingles(it["title"] + " " + it["text"][:500])
-        if any(_jaccard(s, o) > 0.6 for o in sh):
-            it["duplicate"] = True
+        body = f"{it['title']} {it['text']}"
+        s_ = _shingles(it["title"] + " " + it["text"][:500])
+        if any(_jaccard(s_, o) > 0.6 for o in sh):
+            dup_run += 1
             continue
-        sh.append(s)
+        if len(it["text"]) > 200 and not it["previously_known"]:
+            near = [d for d in lsh.query(CorpusLSH.mh(body)) if d != f"disc:{stable_hash(it['canonical'])}"]
+            if near:
+                it["near_duplicate_of"] = near[:3]
+                dup_corpus += 1
+                continue
+        sh.append(s_)
         kept.append(it)
-    # 6-7 collect + extract + 9 verify (deterministic)
-    findings = []
+    # 8 collect + 9 extract
+    official = X.official_domains(conn)
+    findings, all_claims = [], []
     with tx(conn):
         for it in kept:
             text = f"{it['title']} {it['text']}"
@@ -187,83 +354,186 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
             themes = classify_themes(text)
             fms = classify_failures(text, negative_only=False)
             sid = upsert_source(conn, it["url"], title=it["title"], kind=it["kind"], published_at=it["published"], origin=it["provider"])
-            did = f"disc:{stable_hash(it['url'])}"
+            did = f"disc:{stable_hash(it['canonical'])}"
+            kind = it["kind"] if it["kind"] in ("paper", "repo") else "discovered"
             conn.execute(
                 """INSERT INTO documents(id,kind,title,url,authors,published,venue,track,topic,summary,body,attrs,origin,first_seen,last_seen)
                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen""",
-                (did, it["kind"] if it["kind"] in ("paper", "repo") else "discovered", it["title"], it["url"],
+                (did, kind, it["title"], it["url"],
                  ", ".join(it["meta"].get("authors", [])[:6]) if it["meta"].get("authors") else None, it["published"],
                  it["provider"], q["area"], q["area"], it["text"][:600], it["text"],
-                 dumps({"meta": it["meta"], "entities": ents, "themes": themes, "failure_modes": fms, "question_id": question_id}),
+                 dumps({"meta": it["meta"], "entities": ents, "themes": themes, "failure_modes": fms, "question_id": question_id,
+                        "evidence_kind": it["kind"], "role": it["role"]}),
                  it["provider"], now_iso(), now_iso()),
             )
-            index_doc(conn, "document", did, it["title"], it["text"][:4000], tags=f"{q['area']} {' '.join(themes)}")
+            index_doc(conn, "document", did, it["title"], it["text"][:4000], tags=f"{q['area']} {' '.join(themes)} {it['kind']}")
             for e in ents:
                 add_edge(conn, did, e, "mentions", origin="research")
+            cl = X.extract(conn, text=it["text"], title=it["title"], url=it["url"], kind=it["kind"], published=it["published"],
+                           document_id=did, mentions=ents, subject_id=(subject or {}).get("id"), official=official)
+            if llm.available() and it["kind"] in ("primary", "web", "discovered", "discussion"):
+                cl += X.model_extract(conn, text=it["text"], url=it["url"], kind=it["kind"], published=it["published"],
+                                      document_id=did, job_id=job_id)
+            all_claims += cl
             domain = (urlparse(it["url"]).netloc or "").removeprefix("www.")
             findings.append({"url": it["url"], "title": it["title"], "domain": domain, "entities": ents, "themes": themes,
-                             "failure_modes": fms, "source_id": sid, "new": not it["previously_known"], "published": it["published"]})
+                             "failure_modes": fms, "source_id": sid, "new": not it["previously_known"], "published": it["published"],
+                             "kind": it["kind"], "role": it["role"]})
+        claim_ids = X.store(conn, all_claims, question_id=question_id)
     domains = {f["domain"] for f in findings}
-    stage("collect", {"kept": len(kept), "duplicates": len(items) - len(kept), "independent_domains": len(domains)})
-
-    # 10-16 synthesis
+    stage("collect", {"kept": len(kept), "irrelevant_dropped": irrelevant, "duplicates_within_run": dup_run, "near_duplicates_in_corpus": dup_corpus,
+                      "independent_domains": len(domains), "claims_extracted": len(all_claims), "claims_new": len(claim_ids)})
+    # 10-12 verification
+    with tx(conn):
+        corr = V.corroborate(conn, claim_ids)
+        contra = V.find_contradictions(conn, claim_ids, question_id)
+    with tx(conn):
+        prim = V.verify_primary(conn, claim_ids, max_pages=int(payload.get("verify_pages", 4)))
+    stage("verify", {"corroboration": corr, "contradictions": contra, "primary": prim})
+    claims = [dict(r) for r in conn.execute(
+        f"SELECT id, text, claim_type, polarity, entity_id, domain, category, source_url, verification, corroborations, published "
+        f"FROM claims WHERE id IN ({','.join('?' * len(claim_ids)) or 'NULL'})", claim_ids)]
+    # 13 recursion: child questions (bounded depth)
+    children = []
+    depth = int(q.get("depth") or 0)
+    if depth < MAX_DEPTH:
+        with tx(conn):
+            for x in conn.execute("""SELECT x.id, x.kind, x.explanation, a.entity_id, a.text ta, b.text tb FROM contradictions x
+                                     JOIN claims a ON a.id=x.claim_a JOIN claims b ON b.id=x.claim_b
+                                     WHERE x.question_id=? AND x.kind IN ('numeric','status','claim_vs_experience') LIMIT 2""", (question_id,)):
+                name = conn.execute("SELECT name FROM entities WHERE id=?", (x["entity_id"],)).fetchone()
+                txt = f"Resolve conflicting evidence about {name[0] if name else x['entity_id']}: \"{x['ta'][:90]}\" vs \"{x['tb'][:90]}\""
+                cid = _new_question(conn, txt, "product_development", f"contradiction #{x['id']} found by question #{question_id}",
+                                    q["priority"] * 0.9, "research", f"contradiction:{x['id']}",
+                                    {"id": x["entity_id"], "name": name[0] if name else x["entity_id"], "type": "product"},
+                                    parent_id=question_id, depth=depth + 1)
+                if cid:
+                    children.append(cid)
+            for it in kept:
+                if it["kind"] == "app" and it["meta"].get("ratings") and len(children) < 4:
+                    nm = it["title"]
+                    if not _mentions(conn, nm) and re.search(r"\b(ai|agent|assistant|gpt|copilot)\b", nm, re.I):
+                        cid = _new_question(conn, f"Is '{nm}' (by {it['meta'].get('seller')}) a personal AI agent we should track, and what does it do?",
+                                            "competitor_discovery", f"seen in App Store results for question #{question_id}",
+                                            q["priority"] * 0.7, "research", f"untracked_app:{it['meta'].get('app_id')}",
+                                            {"name": nm, "type": "product", "app_id": it["meta"].get("app_id")},
+                                            parent_id=question_id, depth=depth + 1)
+                        if cid:
+                            children.append(cid)
+    stage("recurse", {"children": children, "depth": depth})
+    # 14 synthesis
     synthesis = None
-    if llm.available() and findings:
+    if llm.available() and claims:
         try:
-            evid = "\n".join(llm.untrusted(f["domain"], f"{f['title']} ({f['published']}) {f['url']}\n{it_text(kept, f['url'])}", 1200)
-                             for f in findings[:15])
+            evid = "\n".join(llm.untrusted(urlparse(c["source_url"]).netloc, f"[{c['verification']}] {c['text']} ({c['source_url']})", 600)
+                             for c in claims[:25])
             synthesis = llm.complete_json(
                 conn,
-                f"Research question: {q['question']}\nHypotheses: {cp.get('hypotheses')}\nEvidence:\n{evid}\n\n"
-                "Return JSON {\"findings\":[{\"claim\":str,\"category\":one of [confirmed_fact,independent_observation,vendor_claim,"
-                "third_party_report,user_experience,scientific_finding,inference,prediction,hypothesis],\"confidence\":0..1,"
-                "\"source_urls\":[urls from evidence only],\"contradicted_by\":[urls]}],\"answer\":str,\"recommendations\":[str],"
-                "\"experiments\":[str],\"follow_up_questions\":[str],\"hypothesis_assessment\":[{\"hypothesis\":str,\"status\":supported|refuted|open}]}",
-                purpose="synthesis", tier="deep", max_tokens=2500, job_id=job_id)
+                f"Research question: {q['question']}\nHypotheses: {cp.get('hypotheses')}\nExtracted claims:\n{evid}\n\n"
+                "Return JSON {\"answer\":str,\"recommendations\":[str],\"experiments\":[str],\"follow_up_questions\":[str],"
+                "\"hypothesis_assessment\":[{\"hypothesis\":str,\"status\":\"supported|refuted|open\"}]}. Use only the claims given.",
+                purpose="synthesis", tier="deep", max_tokens=1800, job_id=job_id)
         except (llm.LLMUnavailable, llm.BudgetExceeded, ValueError) as e:
-            synthesis = None
             errors.append(f"synthesis: {e}")
+    # 15 findings: verified claims, ranked
+    ranked = sorted(claims, key=lambda c: (-CONF.get(c["verification"], 0.4), -(c["corroborations"] or 0), c["claim_type"] == "other"))
     stored = 0
-    allowed_urls = {f["url"] for f in findings}
     with tx(conn):
-        if synthesis:
-            for f in synthesis.get("findings", [])[:30]:
-                urls = [u for u in f.get("source_urls", []) if u in allowed_urls]  # output validation: no invented sources
-                if not urls:
-                    continue
-                n_dom = len({urlparse(u).netloc for u in urls})
-                conf = min(float(f.get("confidence", 0.5)), 0.9 if n_dom >= 2 else 0.6)
-                stored += _store_finding(conn, question_id, job_id, f.get("claim", "")[:1000], f.get("category", "inference"),
-                                         conf, urls, f.get("contradicted_by", []), "model synthesis; " +
-                                         ("corroborated by ≥2 domains" if n_dom >= 2 else "single domain"))
-        else:
-            for f in findings:
-                if not f["new"]:
-                    continue
-                claim = f"New {('paper' if 'arxiv' in f['domain'] else 'source')}: {f['title']}"
-                cat = "scientific_finding" if "arxiv" in f["domain"] else "third_party_report"
-                stored += _store_finding(conn, question_id, job_id, claim, cat, 0.4, [f["url"]], [],
-                                         "deterministic signal (no model synthesis); claim = source title")
-        follow = (synthesis or {}).get("follow_up_questions", [])[:3]
-        for fq in follow:
-            _new_question(conn, fq, q["area"], f"follow-up from question #{question_id}", 0.5 * q["priority"] + 0.25, "research")
-        answer = (synthesis or {}).get("answer") or (
-            f"{len(findings)} sources collected ({sum(f['new'] for f in findings)} new) across {len(domains)} domains. "
-            "No model synthesis was run (no model provider configured); review the evidence list.")
+        for c in ranked[:12]:
+            stored += _store_finding(conn, question_id, job_id, c["text"], c["category"], CONF.get(c["verification"], 0.4),
+                                     [c["source_url"]], [], f"claim #{c['id']} ({c['claim_type']}); verification: {c['verification']}"
+                                     + (f"; corroborated by {c['corroborations']} other domain(s)" if c["corroborations"] else ""))
+        for fq in ((synthesis or {}).get("follow_up_questions") or [])[:3]:
+            if depth < MAX_DEPTH:
+                _new_question(conn, fq, q["area"], f"model follow-up from question #{question_id}", 0.5 * q["priority"] + 0.25, "research",
+                              parent_id=question_id, depth=depth + 1)
+        by_type: dict[str, int] = {}
+        for c in claims:
+            by_type[c["claim_type"]] = by_type.get(c["claim_type"], 0) + 1
+        ver = {k: sum(1 for c in claims if c["verification"] == k) for k in CONF}
+        answer = (synthesis or {}).get("answer") or _deterministic_answer(q, findings, claims, by_type, ver, contra, children)
+        lat = sorted(stats["latency_ms"]) or [0]
         result = {
             "question": q["question"], "area": q["area"], "queries": cp["queries"], "rounds": rounds,
             "internal_hits": cp["internal"], "gaps": cp["gaps"], "hypotheses": cp.get("hypotheses"),
             "hypotheses_mode": cp.get("hypotheses_mode"),
-            "evidence": findings, "duplicates": len(items) - len(kept), "errors": errors,
-            "synthesis": synthesis, "synthesis_mode": "model" if synthesis else "deterministic",
+            "roles": [{"role": r.role, "label": agents.ROLES[r.role]["label"], "providers": r.providers, "budget": r.budget,
+                       "calls": r.calls, "results": r.results, "new": r.new, "gain": round(r.gain(), 3), "log": r.log} for r in roles],
+            "evidence": findings, "claims": claims[:60], "errors": errors, "children": children,
+            "synthesis": synthesis, "synthesis_mode": "model" if synthesis else "deterministic (rule-extracted claims; no model configured)",
+            "answer": answer,
             "metrics": {"sources": len(findings), "new_sources": sum(f["new"] for f in findings),
-                        "duplicates": len(items) - len(kept), "independent_domains": len(domains), "findings_stored": stored,
-                        "information_gain": round(sum(f["new"] for f in findings) / max(1, len(items)), 3)},
+                        "duplicates": dup_run + dup_corpus, "near_duplicates_in_corpus": dup_corpus, "irrelevant_dropped": irrelevant, "independent_domains": len(domains),
+                        "provider_calls": stats["calls"], "cache_hits": stats["cache_hits"],
+                        "latency_p50_ms": lat[len(lat) // 2], "latency_p95_ms": lat[min(len(lat) - 1, int(len(lat) * 0.95))],
+                        "claims": len(claims), "claims_by_type": by_type, "verification": ver,
+                        "contradictions": contra["contradictions"], "primary_confirmed": prim.get("confirmed", 0),
+                        "findings_stored": stored, "children": len(children),
+                        "information_gain": round(stats["new"] / max(1, stats["results"]), 3),
+                        "wall_s": round(time.monotonic() - t_start, 1)},
             "trace": trace,
         }
         conn.execute("UPDATE research_questions SET status='answered', answer=?, updated_at=? WHERE id=?",
                      (answer[:4000], now_iso(), question_id))
     return result
+
+
+REL_MIN = 0.30
+
+
+def _relevance_gate(conn, q: dict, subject: dict | None, items: list[dict]) -> tuple[list[dict], int]:
+    """Search APIs match words, not meaning. Items must mention the subject entity (alias match) or be
+    semantically related to the question (cosine ≥ REL_MIN); without embeddings, ≥2 shared key terms."""
+    if not items:
+        return items, 0
+    terms = {t.lower() for t in _terms(q["question"], 8)}
+    aliases = set()
+    if subject and subject.get("id"):
+        aliases = {r[0] for r in conn.execute("SELECT alias FROM entity_aliases WHERE entity_id=?", (subject["id"],)) if len(r[0]) >= 4}
+    texts = [f"{it['title']}. {it['text'][:800]}" for it in items]
+    sims = None
+    if embed.available():
+        qv = embed.encode([q["question"]])[0]
+        sims = embed.encode(texts) @ qv
+    vendor = None
+    if subject and subject.get("id"):
+        r = conn.execute("SELECT json_extract(attrs,'$.vendor') FROM entities WHERE id=?", (subject["id"],)).fetchone()
+        vendor = norm_alias(r[0]) if r and r[0] else None
+    keep = []
+    for i, it in enumerate(items):
+        t = " " + norm_alias(texts[i]) + " "
+        if it["kind"] == "app" and vendor:  # same-named apps from other developers are different products
+            seller = norm_alias(it["meta"].get("seller") or "")
+            if vendor.split()[0] not in seller:
+                continue
+        mentions_subject = any(f" {a} " in t for a in aliases)
+        if subject and subject.get("id") and it["role"] in ("skeptic", "news_scout", "user_voice", "app_scout") and not mentions_subject:
+            it["relevance"] = round(float(sims[i]), 3) if sims is not None else None
+            if sims is None or sims[i] < REL_MIN + 0.1:  # subject-focused roles must actually be about the subject
+                continue
+        elif not mentions_subject:
+            ok = (sims[i] >= REL_MIN) if sims is not None else (len(terms & set(t.split())) >= 2)
+            if not ok:
+                continue
+        it["relevance"] = round(float(sims[i]), 3) if sims is not None else None
+        keep.append(it)
+    return keep, len(items) - len(keep)
+
+
+def _deterministic_answer(q, findings, claims, by_type, ver, contra, children) -> str:
+    parts = [f"{len(findings)} sources kept ({sum(f['new'] for f in findings)} new) → {len(claims)} extracted claims "
+             f"({', '.join(f'{v} {k}' for k, v in sorted(by_type.items(), key=lambda x: -x[1])[:5]) or 'none'})."]
+    strong = [c for c in claims if c["verification"] in ("primary_confirmed", "primary", "corroborated")]
+    if strong:
+        parts.append("Best-supported: " + " | ".join(f"[{c['verification']}] {c['text'][:160]}" for c in strong[:3]))
+    elif claims:
+        parts.append("No claim is independently verified yet; strongest unverified: " + claims[0]["text"][:160])
+    if contra["contradictions"]:
+        parts.append(f"{contra['contradictions']} contradiction(s) detected and queued for resolution.")
+    if children:
+        parts.append(f"{len(children)} follow-up investigation(s) spawned.")
+    parts.append("Rule-based extraction; no model synthesis was run.")
+    return " ".join(parts)
 
 
 def it_text(items, url):
@@ -288,11 +558,11 @@ def _store_finding(conn, qid, jid, claim, category, conf, urls, contradicts, ver
     return cur.rowcount
 
 
-def _new_question(conn, text, area, rationale, priority, by, gap_signal=None, subject=None) -> int | None:
+def _new_question(conn, text, area, rationale, priority, by, gap_signal=None, subject=None, parent_id=None, depth=0) -> int | None:
     key = stable_hash(norm_alias(text))
     cur = conn.execute(
-        """INSERT OR IGNORE INTO research_questions(question,area,rationale,priority,created_by,gap_signal,subject,dedupe_key,created_at,updated_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT OR IGNORE INTO research_questions(question,area,rationale,priority,created_by,gap_signal,subject,dedupe_key,
+           created_at,updated_at,parent_id,depth) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
         (text[:500], area, rationale, max(0.0, min(1.0, priority)), by, gap_signal, dumps(subject) if subject else None, key,
-         now_iso(), now_iso()))
+         now_iso(), now_iso(), parent_id, depth))
     return cur.lastrowid if cur.rowcount else None

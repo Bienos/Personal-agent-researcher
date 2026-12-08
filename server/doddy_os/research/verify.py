@@ -1,0 +1,225 @@
+"""Evidence verification over the claims store.
+
+* corroborate        — semantically equivalent claims about the same entity from
+                       independent domains (syndicated copies excluded by domain).
+* verify_primary     — for important third-party claims, fetch the subject's own
+                       official pages and look for a supporting sentence
+                       (primary-source confirmation). Absence is NOT refutation.
+* find_contradictions— conflicting polarity / numbers / capability status about
+                       the same entity and topic; dated price differences are
+                       labelled as probable changes (temporal supersession).
+* backfill_paeval    — PAEval facts and user reports become claims so new
+                       research is checked against the existing knowledge base.
+Thresholds are constants here and are reported with every result."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from urllib.parse import urlparse
+
+import numpy as np
+
+from .. import embed
+from ..db import dumps, now_iso, stable_hash, tx
+from ..fetch import FetchError
+from . import extract as X
+
+SIM_CORROBORATE = 0.72
+SIM_CONTRADICT = 0.55
+SIM_PRIMARY = 0.70
+SIM_EXPERIENCE = 0.40   # same entity + same capability domain + clearly related wording (precision over recall)
+SIM_PRICE = 0.35
+IMPORTANT = ("security_incident", "launch", "capability", "pricing", "limitation", "deprecation", "funding", "partnership", "metric")
+TIER_CAT = {"independent": "independent_observation", "official": "vendor_claim", "reported": "third_party_report", "unresolved": "unknown"}
+STATUS_POL = {"verified": 1, "documented": 1, "partial": 0, "limited": 0, "planned": 0, "unsupported": -1, "undisclosed": 0, "unknown": 0, "stale": 0}
+
+
+def _vec(row) -> np.ndarray | None:
+    return embed.from_blob(row["embedding"])
+
+
+def _load(conn, ids: list[int]) -> list[sqlite3.Row]:
+    if not ids:
+        return []
+    return conn.execute(f"SELECT * FROM claims WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
+
+
+def _neighbours(conn, c, *, same_type: bool, min_sim: float, limit: int = 40) -> list[tuple[float, sqlite3.Row]]:
+    v = _vec(c)
+    if v is None or not c["entity_id"]:
+        return []
+    q = "SELECT * FROM claims WHERE entity_id=? AND id<>? AND embedding IS NOT NULL"
+    args: list = [c["entity_id"], c["id"]]
+    if same_type:
+        q += " AND claim_type=?"
+        args.append(c["claim_type"])
+    rows = conn.execute(q + " ORDER BY id DESC LIMIT 400", args).fetchall()
+    if not rows:
+        return []
+    M = np.vstack([embed.from_blob(r["embedding"]) for r in rows])
+    sims = M @ v
+    order = np.argsort(-sims)[:limit]
+    return [(float(sims[i]), rows[i]) for i in order if sims[i] >= min_sim]
+
+
+def corroborate(conn: sqlite3.Connection, claim_ids: list[int]) -> dict:
+    upd = 0
+    for c in _load(conn, claim_ids):
+        if c["claim_type"] not in IMPORTANT:
+            continue
+        doms, primary = set(), False
+        for sim, o in _neighbours(conn, c, same_type=True, min_sim=SIM_CORROBORATE):
+            if o["source_domain"] == c["source_domain"]:
+                continue
+            doms.add(o["source_domain"])
+            primary = primary or bool(o["is_primary"]) or o["category"] == "vendor_claim"
+            conn.execute("UPDATE claims SET corroborations=corroborations+1, verification=CASE WHEN verification='unverified' THEN 'corroborated' ELSE verification END WHERE id=?", (o["id"],))
+        if doms:
+            status = "primary_confirmed" if primary and not c["is_primary"] else ("primary" if c["is_primary"] else "corroborated")
+            conn.execute("UPDATE claims SET corroborations=?, verification=CASE WHEN verification IN ('contradicted') THEN verification ELSE ? END WHERE id=?",
+                         (len(doms), status, c["id"]))
+            upd += 1
+    return {"corroborated": upd, "threshold": SIM_CORROBORATE}
+
+
+def _price(nums: list[dict]) -> dict | None:
+    for n in nums:
+        if n["unit"].startswith(("$", "€", "£")) and "/" in n["unit"]:
+            return n
+    return None
+
+
+def find_contradictions(conn: sqlite3.Connection, claim_ids: list[int], question_id: int | None = None) -> dict:
+    found = 0
+    for c in _load(conn, claim_ids):
+        best_exp = None
+        for sim, o in _neighbours(conn, c, same_type=False, min_sim=min(SIM_EXPERIENCE, SIM_PRICE), limit=60):
+            if o["source_url"] == c["source_url"]:
+                continue
+            kind = expl = None
+            pc, po = _price(json.loads(c["numbers"])), _price(json.loads(o["numbers"]))
+            if sim >= SIM_PRICE and c["claim_type"] == o["claim_type"] == "pricing" and pc and po and pc["unit"] == po["unit"] \
+                    and abs(pc["value"] - po["value"]) / max(pc["value"], po["value"]) > 0.05:
+                da, db_ = (c["published"] or "")[:10], (o["published"] or "")[:10]
+                apart = bool(da and db_) and abs((np_date(da) - np_date(db_)).days) > 45
+                kind = "temporal_supersession" if apart else "numeric"
+                expl = f"Price {pc['text']} vs {po['text']} ({pc['unit']})" + (f"; dated {da} vs {db_}: probable price change" if apart else "")
+            elif c["domain"] and c["domain"] == o["domain"] and c["polarity"] * o["polarity"] == -1:
+                cats = {c["category"], o["category"]}
+                if "user_experience" in cats and cats & {"vendor_claim", "third_party_report", "independent_observation"}:
+                    if best_exp is None or sim > best_exp[0]:
+                        best_exp = (sim, o)
+                    continue
+                if "user_experience" not in cats and sim >= SIM_CONTRADICT:
+                    kind, expl = "status", f"Conflicting statements about {c['domain']} support"
+            if kind:
+                found += _record(conn, c["id"], o["id"], kind, sim, expl, question_id)
+        if best_exp:
+            sim, o = best_exp
+            found += _record(conn, c["id"], o["id"], "claim_vs_experience", sim,
+                             f"Stated {c['domain']} capability conflicts with a reported user experience", question_id)
+    return {"contradictions": found, "thresholds": {"status": SIM_CONTRADICT, "experience": SIM_EXPERIENCE, "price": SIM_PRICE}}
+
+
+def _record(conn, x, y, kind, sim, expl, question_id) -> int:
+    a, b = sorted((x, y))
+    cur = conn.execute("""INSERT OR IGNORE INTO contradictions(claim_a,claim_b,kind,similarity,explanation,question_id,created_at)
+                          VALUES(?,?,?,?,?,?,?)""", (a, b, kind, round(sim, 3), expl, question_id, now_iso()))
+    if cur.rowcount and kind in ("numeric", "status"):
+        conn.execute("UPDATE claims SET verification='contradicted' WHERE id IN (?,?)", (a, b))
+    return cur.rowcount
+
+
+def np_date(s: str):
+    from datetime import date
+    return date.fromisoformat(s[:10])
+
+
+def verify_primary(conn: sqlite3.Connection, claim_ids: list[int], max_pages: int = 4) -> dict:
+    """Fetch official pages of claim subjects and look for supporting sentences."""
+    from ..connectors.providers import PROVIDERS
+    if not embed.available():
+        return {"checked": 0, "confirmed": 0, "note": "embedding model unavailable"}
+    page_reader = PROVIDERS["web_page"]
+    todo = [c for c in _load(conn, claim_ids) if c["claim_type"] in IMPORTANT and not c["is_primary"]
+            and c["verification"] in ("unverified", "corroborated") and c["entity_id"]]
+    pages_cache: dict[str, list[tuple[str, np.ndarray]]] = {}
+    checked = confirmed = fetched = 0
+    official = X.official_domains(conn)
+    for c in todo:
+        ent = conn.execute("SELECT attrs FROM entities WHERE id=?", (c["entity_id"],)).fetchone()
+        urls = list((json.loads(ent["attrs"]).get("official_urls") or [])[:2]) if ent else []
+        if c["claim_type"] == "pricing" and urls:
+            p = urlparse(urls[0])
+            urls.insert(0, f"{p.scheme}://{p.netloc}/pricing")
+        urls = [u for u in urls if (urlparse(u).netloc or "").removeprefix("www.") in official.get(c["entity_id"], set())]
+        if not urls:
+            continue
+        checked += 1
+        v = embed.from_blob(c["embedding"])
+        best = (0.0, None, None)
+        for u in urls[:2]:
+            if u not in pages_cache:
+                if fetched >= max_pages:
+                    continue
+                fetched += 1
+                try:
+                    item = page_reader.read(conn, u)
+                except (FetchError, Exception):
+                    item = None
+                sents = X.sentences(item.text) if item else []
+                enc = embed.encode(sents[:300]) if sents else None
+                pages_cache[u] = list(zip(sents, enc)) if enc is not None else []
+            for s, sv in pages_cache[u]:
+                sim = float(sv @ v)
+                if sim > best[0]:
+                    best = (sim, s, u)
+        if best[0] >= SIM_PRIMARY:
+            ok = True
+            if c["claim_type"] == "pricing":
+                pc = _price(json.loads(c["numbers"]))
+                ok = bool(pc) and any(abs(n["value"] - pc["value"]) < 0.01 for n in X.numbers(best[1]))
+            if ok:
+                pid = X.store(conn, [X.Claim(text=best[1], claim_type=c["claim_type"], polarity=c["polarity"], source_url=best[2],
+                                             domain=c["domain"], numbers=X.numbers(best[1]), entity_id=c["entity_id"],
+                                             category="vendor_claim", is_primary=True, extracted_by="rule:v1/primary-verification")])
+                conn.execute("UPDATE claims SET verification='primary_confirmed', corroborations=corroborations+1 WHERE id=?", (c["id"],))
+                confirmed += 1
+                _ = pid
+    return {"checked": checked, "confirmed": confirmed, "pages_fetched": fetched, "threshold": SIM_PRIMARY}
+
+
+NEG_RX = __import__("re").compile(r"\b(cannot|can't|can ?not|does not|doesn't|is not|isn't|not (yet )?(available|supported|offered|possible)|no (public|official|evidence|support)|unsupported|lacks?|without)\b", __import__("re").I)
+
+
+def backfill_paeval(conn: sqlite3.Connection) -> dict:
+    """Materialise PAEval capability facts and community reports as claims (idempotent)."""
+    rows = conn.execute("""SELECT o.entity_id, o.attribute, o.key, o.value, o.status, o.tier, o.source_urls, o.as_of
+                           FROM observations o WHERE o.key LIKE 'paeval:fact:%' AND o.valid_to IS NULL""").fetchall()
+    claims = []
+    for r in rows:
+        urls = json.loads(r["source_urls"] or "[]")
+        if not urls or not r["value"]:
+            continue
+        dom = r["attribute"].split(":", 1)[1].split("/")[0] if r["attribute"].startswith("capability:") else X.domain_of(r["value"])
+        dom = dom if dom in X.DOMAIN_KW else X.domain_of(r["value"])
+        neg = bool(NEG_RX.search(r["value"]))
+        pol = -1 if neg or r["status"] == "unsupported" else STATUS_POL.get(r["status"] or "unknown", 0)
+        claims.append(X.Claim(text=r["value"][:450], claim_type="limitation" if pol < 0 else "capability",
+                              polarity=pol, source_url=urls[0], domain=dom,
+                              numbers=X.numbers(r["value"]), entity_id=r["entity_id"], category=TIER_CAT.get(r["tier"] or "", "unknown"),
+                              published=r["as_of"], document_id=r["key"], extracted_by="paeval:fact",
+                              is_primary=r["tier"] == "official"))
+    for f in conn.execute("SELECT id, product_id, summary, topic, url, polarity, date, checked_at FROM feedback"):
+        if not f["url"] or not f["summary"]:
+            continue
+        claims.append(X.Claim(text=f"{f['topic']}: {f['summary']}"[:450], claim_type="complaint" if (f["polarity"] or 0) < 0 else "capability",
+                              polarity=f["polarity"] or 0, source_url=f["url"], domain=X.domain_of(f"{f['topic']} {f['summary']}"),
+                              entity_id=f"product:{f['product_id']}", category="user_experience", published=f["date"] or f["checked_at"],
+                              document_id=f"feedback:{f['id']}", extracted_by="paeval:feedback"))
+    with tx(conn):
+        new = X.store(conn, claims)
+    return {"facts": len(rows), "claims_considered": len(claims), "new_claims": len(new)}
+
+
+_ = (dumps, stable_hash)
