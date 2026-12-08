@@ -92,8 +92,8 @@ DIMENSIONS: list[tuple[str, str, str, re.Pattern]] = [
          r"|\b(access to|use|uses|supports?|works with|connect|choose from|switch between|pick from|across|with) (any|multiple|all (the )?major|every major|\d+\+?) "
          r"[^.]{0,30}?\b(models?|llms?)\b(?! charges| costs| fees)"
          r"|\b(models?|llms?) (from|by|like|such as|including) [^.]{0,40}\b(openai|anthropic|google|gemini|claude|gpt|mistral|llama)\b"
-         r"|\b(across|including|using|between)\b[^.]{0,10}\b(openai|anthropic|google|gemini|claude|gpt|mistral|llama)\b[^.]{0,30}"
-         r"\b(openai|anthropic|google|gemini|claude|gpt|mistral|llama|others)\b")),
+         r"|\b(across|including|using|between)\b[^.]{0,10}\b(?P<p1>openai|anthropic|google|gemini|claude|gpt|mistral|llama)\b[^.]{0,30}"
+         r"\b(?!(?P=p1)\b)(?P<p2>openai|anthropic|google|gemini|claude|gpt|mistral|llama|others)\b")),
     ("compliance", "Compliance named", "The vendor names a security or compliance certification or regime as held (SOC 2, ISO 27001, HIPAA, GDPR). "
                                        "Audits the vendor calls in progress are shown as in progress.",
      _rx(r"\bSOC ?2\b|\bISO ?27001\b|\bHIPAA\b|\bGDPR\b", 0)),
@@ -133,11 +133,21 @@ PLAN_WORDS = _rx(r"\b(starter|starts?|pro|plus|business|basic|standard|premium|i
 VOICE = _rx(r"\b(my (app|team|company|business|clients?|workflow|life|day)|I was able|I've been|I have been|I can kick|we've been|"
             r"changed how (I|we)|game[- ]?changer)\b")
 QUOTED = re.compile(r"“[^”]*(?:”|$)|\"[^\"]*(?:\"|$)")
+# A bulleted list under a header that denies its items is not a list of capabilities. Seen live on the Gemini Enterprise
+# docs (2026-12-08): "Antigravity in Gemini Enterprise doesn't support the following compliance certifications ...:"
+# followed by "- Service Organization Control (SOC) 1, SOC 2, and SOC 3".
+BULLET = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+DENYING_HEADER = _rx(r"\b(does ?n[o']t|do ?n[o']t|not|cannot|can'?t|won'?t|never)\b[^:]{0,40}\b(support|include|offer|cover|available|apply|work|allow|eligible)"
+                     r"|\b(unsupported|not supported|limitations?|exclusions?|excluded|not included|not available)\b")
 BOUNDARY = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"”]))\s+(?=[A-Z0-9$€£\"“])")
 NOT_A_NEW_NAME = {"Available", "Live", "Generally", "Open", "Part", "Free", "Included", "Integrated", "Supported", "Compliant",
                   "Certified", "In", "On", "The", "Also", "Even", "Here", "Ready", "Powered", "Faster", "Better", "Smarter", "Easier",
                   "Cheaper", "More", "Fully", "Officially", "Native", "Built", "Available."}
 PER_RANK = {"month": 0, "user": 1, "seat": 1, "member": 1, "pack/month": 2}
+# A co-mention of providers counts only when two different providers are named: "using Gemini for your business, Gemini is
+# built on Google Cloud" (cloud.google.com, 2026-12-08) names one provider twice. A model and its maker are one provider.
+PROVIDER = {"openai": "openai", "gpt": "openai", "anthropic": "anthropic", "claude": "anthropic", "google": "google",
+            "gemini": "google", "mistral": "mistral", "llama": "meta", "others": "others"}
 
 
 def _rules_fingerprint(did: str) -> str:
@@ -145,9 +155,11 @@ def _rules_fingerprint(did: str) -> str:
     and the guards every dimension shares. METHOD covers the code; this covers the patterns. A cell whose fingerprint
     changed is re-assessed rather than reported as a vendor change, and only that dimension's cells are affected."""
     pat = next(rx for d, _l, _h, rx in DIMENSIONS if d == did)
-    shared = [NEGATION, NOT_NEGATION, HEDGE, QUOTED, BOUNDARY, INTEGRATION_CONTEXT, PLAN_WORDS, VOICE]
+    shared = [NEGATION, NOT_NEGATION, HEDGE, QUOTED, BOUNDARY, BULLET, DENYING_HEADER, INTEGRATION_CONTEXT, PLAN_WORDS, VOICE]
     parts = [pat.pattern, EXCLUDE[did].pattern if did in EXCLUDE else "", str(did in NO_NEGATION), str(did in NO_HEDGE), CHAT,
              json.dumps(sorted(NOT_A_NEW_NAME))] + [r.pattern for r in shared]
+    if did == "model_choice":
+        parts.append(json.dumps(PROVIDER, sort_keys=True))
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:12]
 
 
@@ -227,12 +239,19 @@ def page_text(body_text: str, url: str) -> str:
 
 def _sentences(text: str) -> list[tuple[str, bool]]:
     """[(sentence, inside_quotation)]. A sentence inside a long quotation (a testimonial shown on the vendor's page), or the
-    closing sentence of one, is marked so it is never taken as the vendor's own statement."""
+    closing sentence of one, is marked so it is never taken as the vendor's own statement. The items of a bulleted list
+    under a denying header ("X doesn't support the following:", "Limitations:") are left out: they are what it lacks."""
     out = []
+    denied = False
     for raw in text.splitlines():
+        bullet = bool(BULLET.match(raw))
         line = re.sub(r"\s+", " ", raw.replace("|", " ")).strip(" -*#>")
         if len(line) < 8:
             continue
+        if bullet and denied:
+            continue
+        if not bullet:
+            denied = line.endswith(":") and bool(DENYING_HEADER.search(NOT_NEGATION.sub(" ", line)))
         spans = [(m.start(), m.end()) for m in QUOTED.finditer(line) if m.end() - m.start() >= 27]
         start = 0
         for a, b in [(m.start(), m.end()) for m in BOUNDARY.finditer(line)] + [(len(line), len(line))]:
@@ -320,6 +339,8 @@ def assess(pages: list[tuple[str, str]], company: dict | None = None) -> dict[st
                         if len(cell["quotes"]) < MAX_QUOTES:
                             cell["quotes"].append({"text": s, "url": url})
                     continue
+                if did == "model_choice":
+                    ms = [m for m in ms if not m.group("p1") or PROVIDER[m.group("p1").lower()] != PROVIDER[m.group("p2").lower()]]
                 clean = [m for m in ms if did in NO_NEGATION or not _negated(s, m)]
                 if not clean:
                     continue

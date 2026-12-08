@@ -334,3 +334,29 @@ def test_a_rule_change_re_assesses_only_that_dimension(conn, fake_web, monkeypat
     assert s["reassessed"] == 1 and s["changed"] == 1          # only the memory cell, and not as a vendor change
     assert L.changes(conn) == []
     assert [c["key"] for c in L.changes(conn, kinds=("reassessed",))] == ["agent_builders:memory"]
+
+
+def test_one_provider_named_twice_is_not_model_choice():
+    # seen live on cloud.google.com/gemini (2026-12-08): one provider, twice; a model and its maker are one provider too
+    assert "model_choice" not in stated(cells(
+        "When using Gemini for your business, Gemini is built on Google Cloud's secure-by-design infrastructure.",
+        "Teams using Claude, from Anthropic, ship faster."))
+    assert "model_choice" in stated(cells("Route each task across Anthropic, OpenAI, and others."))
+    assert "model_choice" in stated(cells("Agents run using Gemini or Claude, whichever fits."))
+    assert L._rules_fingerprint("model_choice") != L._rules_fingerprint("memory")
+
+
+def test_a_list_under_a_denying_header_is_not_a_list_of_capabilities():
+    # seen live on docs.cloud.google.com (2026-12-08): the certifications listed are the ones the feature does NOT support
+    denied = ("Compliance limitations\n"
+              "Antigravity in Gemini Enterprise doesn't support the following compliance certifications and security controls:\n"
+              "- Access Transparency (AXT)\n"
+              "- International Organization for Standardization (ISO) certifications, including ISO 27001 and ISO 42001\n"
+              "- Service Organization Control (SOC) 1, SOC 2, and SOC 3\n")
+    assert "compliance" not in stated(L.assess([("https://vendor.example/", denied)]))
+    # the list ends at the next ordinary line, and a header that does not deny keeps its items
+    assert "compliance" in stated(L.assess([("https://vendor.example/", denied + "We are SOC 2 Type II certified.")]))
+    held = "Our platform holds these certifications:\n- SOC 2 Type II, audited yearly\n- ISO 27001 certified"
+    assert "compliance" in stated(L.assess([("https://vendor.example/", held)]))
+    no_card = "Start building, no credit card needed:\n- Free plan with 3 agents included"  # "no" alone does not deny the list
+    assert "free_start" in stated(L.assess([("https://vendor.example/", no_card)]))

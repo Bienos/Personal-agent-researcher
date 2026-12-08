@@ -110,7 +110,13 @@
       "kind": "enterprise platform",
       "pages": [
         "https://www.microsoft.com/en-us/microsoft-365-copilot/microsoft-copilot-studio",
-        "https://www.microsoft.com/en-us/microsoft-365-copilot/pricing/copilot-studio"
+        "https://www.microsoft.com/en-us/microsoft-365-copilot/pricing/copilot-studio",
+        "https://learn.microsoft.com/en-us/microsoft-copilot-studio/fundamentals-what-is-copilot-studio",
+        "https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-overview",
+        "https://learn.microsoft.com/en-us/microsoft-copilot-studio/publication-fundamentals-publish-channels",
+        "https://learn.microsoft.com/en-us/microsoft-copilot-studio/computer-use",
+        "https://learn.microsoft.com/en-us/microsoft-copilot-studio/admin-certification",
+        "https://learn.microsoft.com/en-us/microsoft-copilot-studio/authoring-triggers-about"
       ]
     },
     {
@@ -132,7 +138,12 @@
       "maker": "Google",
       "kind": "enterprise platform",
       "pages": [
-        "https://cloud.google.com/gemini-enterprise"
+        "https://cloud.google.com/gemini-enterprise",
+        "https://docs.cloud.google.com/gemini/enterprise/docs/workflow-builder",
+        "https://docs.cloud.google.com/gemini/enterprise/docs/workflow-builder/connect-mcp-servers",
+        "https://docs.cloud.google.com/gemini/enterprise/docs/workflow-builder/use-hitl-steps",
+        "https://docs.cloud.google.com/gemini/enterprise/docs/workflow-builder/schedule-chat-agent",
+        "https://docs.cloud.google.com/gemini/enterprise/docs/configure-personalization"
       ]
     },
     {

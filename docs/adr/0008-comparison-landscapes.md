@@ -12,6 +12,7 @@ The founder asked for a comparison of companies where you can create AI agents, 
   - Customer testimonials shown on a vendor page only fill a cell when the vendor's own copy says nothing, and they are flagged.
   - Prices count only on plan lines (a short line or one with a plan name), not add-on units or worked examples.
   - "Integrations" is the largest count the vendor states, with its quote.
+  - The items of a bulleted list under a denying header ("doesn't support the following:", "Limitations:") are what the product lacks, so they never fill a cell.
 - **History, not snapshots.** Each cell is an observation keyed `<landscape>:<dimension>`. A change in wording, price or status closes the old row and logs a change. Lifecycle notices (shutdown, wind-down, rename) are logged as high-significance changes. If no page can be read, the previous observations stay.
 - **New companies are `platform` entities.** They are not `product` entities, so PAEval product counts, director gaps and monitors are unaffected. An existing PAEval product (Lindy, OpenClaw) is reused, not duplicated.
 - **Guards (method `landscape:v2`, after the 2026-12-08 evidence audit).**

@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 171 passed |
+| Backend tests (`pytest -q tests`) | 173 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -48,12 +48,19 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - Stated cells: Gumloop 4 → 8, Agentforce 3 → 6, Dust 5 → 7, n8n 7 → 9.
     - Rejected: Gemini Enterprise's connectors page redirects to another domain and was refused; n8n's privacy page describes telemetry, which read as "triggers" and "memory" (2 false positives).
     - Fixed: "remembers your open tabs" no longer counts as memory.
+  - **Coverage, Gemini Enterprise and Copilot Studio (2026-12-08).** Docs pages on each vendor's own domain (docs.cloud.google.com, learn.microsoft.com), chosen from links on its docs pages, and each probed and read before it was added.
+    - Stated cells: Gemini Enterprise 2 → 7 (workflow builder, MCP, human-in-the-loop steps, schedules, personal memory); Copilot Studio 6 → 13 (Teams, event triggers, memory, computer use, human-in-the-loop, model selection, HIPAA BAA).
+    - Rejected: Gemini's AI developer tools page. Its "SOC 2" and "ISO 27001" are bullets under "Antigravity in Gemini Enterprise doesn't support the following compliance certifications". Two Copilot Studio pages that only repeated cells already covered were also left out.
+    - Fixed: a provider named twice ("using Gemini for your business, Gemini is built on Google Cloud") no longer counts as model choice. A co-mention now needs two different providers, and a model and its maker count as one provider (Gemini and Google, Claude and Anthropic, GPT and OpenAI). Gemini's model-choice cell now rests on "automated routing to select the optimal model".
+    - Fixed: the items of a bulleted list under a denying header ("doesn't support the following:", "Limitations:") are not read as statements. The list ends at the next ordinary line. A header with a bare "no" ("no credit card needed:") does not deny its list.
+    - Checked: no other company's cells changed under the two new rules (matrix diffed before and after #85).
   - **Live reads on 2026-12-08** (robots.txt honoured throughout):
     - #71: first read, 28 of 28 pages.
     - #73: 29 of 29 pages.
     - #74 (method v2): 29 of 29 pages, 225 cells re-recorded as `reassessed`. The only vendor change in the log is Lindy's price.
     - #83 (new pages): 41 of 42 pages, 75 cells re-assessed. Lindy served another variant: its price went back to $49.99/mo (a vendor change: the earlier $49.99 was read under method v1) and "describe to build" became stated. The other 8 Lindy rows were wording only.
     - #84 (rule fingerprints): 40 of 40 pages, 225 cells re-assessed, no vendor changes.
+    - #85 (Gemini and Copilot Studio pages, two new rules): 51 of 51 pages, 225 cells re-assessed (the shared guards changed every fingerprint), no vendor changes.
     - Two #73 rows caused by my own seed and regex edits (Viktor, Copilot Studio) were relabelled `reassessed`, with an audit-log entry each.
   - Live signals seen:
     - Relay.app says it shut down in September 2026.
@@ -61,7 +68,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - MindStudio says it is now Remy.
     - Viktor states "SOC 2 Type 1" and says its Type II audit is in progress.
     - Lindy's pricing page alternated between $29.99/mo and $49.99/mo across reads.
-  - Tested by `tests/test_landscape.py` (21 tests, including every audit probe, alternation, rewording and rule fingerprints) and e2e (in-progress cell drawer; vendor-changes-only feed). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
+  - Tested by `tests/test_landscape.py` (22 tests, including every audit probe, alternation, rewording, rule fingerprints, repeated providers and denying lists) and e2e (in-progress cell drawer; vendor-changes-only feed). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
 - **Exa ready for a key.** Exa turns on when `EXA_API_KEY` is set, or when a network secret for `api.exa.ai` (header `x-api-key`) reaches it, verified by `python -m doddy_os check-providers`, `POST /api/research/providers/check` or the "Check Exa key" button. Without a key, Exa answers 401 or 402 (an offer to pay per request), and the app records "no key". It never pays. The live check on 2026-12-08 reported `no_key`. Tested.
 - **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.
