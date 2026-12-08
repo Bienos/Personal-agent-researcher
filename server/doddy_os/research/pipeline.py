@@ -99,24 +99,51 @@ class CorpusLSH:
 
 
 def _mentions(conn: sqlite3.Connection, text: str) -> list[str]:
-    """Cheap entity linking: product/company aliases appearing as whole words."""
+    """Entity linking: product/company aliases appearing as whole words.
+
+    Single-word aliases are often ordinary words ("dots", "muse", "spark", "town"). For those
+    we require a capitalised mention that is not sentence-initial, or the vendor named nearby."""
     t = " " + norm_alias(text) + " "
     out = []
-    for alias, eid in _alias_cache(conn):
-        if len(alias) >= 4 and f" {alias} " in t:
-            out.append(eid)
+    for alias, eid, vendor in _alias_cache(conn):
+        if len(alias) < 4 or f" {alias} " not in t:
+            continue
+        if " " not in alias and alias.isalpha() and alias in _ambiguous(conn):
+            cap = re.search(r"(?<![.!?:]\s)(?<!^)\b" + re.escape(alias.capitalize()) + r"\b", text) or \
+                re.search(r"\b" + re.escape(alias.upper()) + r"\b", text)
+            if not (cap or (vendor and f" {vendor} " in t and vendor != alias)):
+                continue
+        out.append(eid)
     return sorted(set(out))
 
 
 _ALIASES: tuple[int, list] | None = None
+_AMBIG: tuple[int, set] | None = None
+
+
+def _ambiguous(conn) -> set[str]:
+    """Single-word aliases that also occur as ordinary lowercase words in the corpus ("dots", "muse", "spark")."""
+    global _AMBIG
+    n = conn.execute("SELECT COUNT(*) FROM entity_aliases").fetchone()[0]
+    if _AMBIG and _AMBIG[0] == n:
+        return _AMBIG[1]
+    single = {r[0] for r in conn.execute("SELECT alias FROM entity_aliases") if r[0].isalpha() and " " not in r[0] and len(r[0]) >= 4}
+    corpus = " ".join(r[0] or "" for r in conn.execute("SELECT body FROM documents WHERE body IS NOT NULL ORDER BY random() LIMIT 1500"))
+    lower_words: dict[str, int] = {}
+    for w in re.findall(r"\b[a-z]{4,}\b", corpus):
+        lower_words[w] = lower_words.get(w, 0) + 1
+    amb = {a for a in single if lower_words.get(a, 0) >= 3}
+    _AMBIG = (n, amb)
+    return amb
 
 
 def _alias_cache(conn):
     global _ALIASES
     n = conn.execute("SELECT COUNT(*) FROM entity_aliases").fetchone()[0]
     if not _ALIASES or _ALIASES[0] != n:
-        _ALIASES = (n, [(r[0], r[1]) for r in conn.execute(
-            "SELECT a.alias, a.entity_id FROM entity_aliases a JOIN entities e ON e.id=a.entity_id WHERE e.type IN ('product','company')")])
+        _ALIASES = (n, [(r[0], r[1], norm_alias(r[2] or "").split(" ")[0] or None) for r in conn.execute(
+            """SELECT a.alias, a.entity_id, json_extract(e.attrs,'$.vendor') FROM entity_aliases a JOIN entities e ON e.id=a.entity_id
+               WHERE e.type IN ('product','company')""")])
     return _ALIASES[1]
 
 

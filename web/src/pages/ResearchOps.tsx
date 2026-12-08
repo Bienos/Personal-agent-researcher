@@ -277,7 +277,7 @@ function Research() {
             return (
               <TableWrap>
                 <table className="data">
-                  <thead><tr><th>ID</th><th>Question</th><th>Area</th><th>Status</th><th className="text-right">Prio</th><th>Gap signal</th><th>By</th><th>Job</th></tr></thead>
+                  <thead><tr><th>ID</th><th>Question</th><th>Area</th><th>Status</th><th className="text-right" title="Value of information (importance × uncertainty × weight × emerging evidence × contradictions × area yield)">VOI</th><th>Gap signal</th><th>By</th><th>Job</th></tr></thead>
                   <tbody>
                     {list.map((x) => (
                       <tr key={x.id}>
@@ -286,8 +286,8 @@ function Research() {
                           {x.answer && <div className="text-[12px] text-dim mt-1 border-l-2 border-line pl-2">{x.answer}</div>}</td>
                         <td className="text-[12px]">{areaLabel[x.area] ?? x.area}</td>
                         <td><Badge color={{ open: "#0284c7", investigating: "#d97706", answered: "#16a34a" }[x.status as string] ?? "#64748b"}>{x.status}</Badge></td>
-                        <td className="num text-right">{Number(x.priority).toFixed(2)}</td>
-                        <td className="num text-[11px] text-dim max-w-[220px] break-all">{x.gap_signal ?? "—"}</td>
+                        <td className="num text-right">{Number(x.voi ?? x.priority).toFixed(2)}</td>
+                        <td className="num text-[11px] text-dim max-w-[240px] break-all"><GapSignal raw={x.gap_signal} /></td>
                         <td className="text-[12px]">{x.created_by}</td>
                         <td className="num text-[12px]">{x.job_id ? `#${x.job_id}` : "—"}</td>
                       </tr>
@@ -583,4 +583,16 @@ function Findings() {
       </Q>
     </Card>
   );
+}
+
+
+function GapSignal({ raw }: { raw?: string | null }) {
+  if (!raw) return <>—</>;
+  let g: any = null;
+  try { g = raw.trim().startsWith("{") ? JSON.parse(raw) : null; } catch { g = null; }
+  if (!g) return <>{raw}</>;
+  const v = g.voi ?? {};
+  const parts = [["imp", v.importance], ["unc", v.uncertainty], ["w", v.weight], ["new", v.emerging], ["contra", v.contradictions], ["yield", v.yield_factor]]
+    .filter(([, x]) => x !== undefined && x !== null).map(([k, x]) => `${k} ${Number(x).toFixed(2)}`);
+  return <span title={parts.join(" · ")}>{g.signal}<div className="text-faint">{parts.join(" · ")}</div></span>;
 }

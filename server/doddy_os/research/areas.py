@@ -88,6 +88,9 @@ AREAS: dict[str, dict] = {
     "doddy_engineering": {"label": "DODDY engineering", "importance": 0.9, "providers": ["github", "arxiv"],
         "queries": ["{capability} open source", "{capability} implementation"],
         "question": "How could DODDY implement {capability} — which components and evidence?"},
+    "evidence_verification": {"label": "Evidence verification", "importance": 0.85, "providers": ["hackernews", "exa", "web_page"],
+        "queries": ["{product} official announcement", "{product} confirmed", "{product} pricing"],
+        "question": "Which disputed or single-source claims about {product} hold up against primary sources?"},
     "research_gaps": {"label": "Research gap detection", "importance": 0.65, "providers": [],
         "queries": [], "question": "Which important questions has the system not investigated yet?"},
 }

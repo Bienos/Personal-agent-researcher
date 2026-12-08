@@ -25,7 +25,7 @@ from .db import now_iso
 _host_lock = threading.Lock()
 _host_last: dict[str, float] = {}
 MIN_INTERVAL_S = {"paeval.com": 1.2, "hn.algolia.com": 0.5, "export.arxiv.org": 3.5, "api.github.com": 1.0,
-                  "api.openalex.org": 0.3, "itunes.apple.com": 1.5, "pypistats.org": 2.0, "api.npmjs.org": 0.5}
+                  "api.openalex.org": 0.3, "itunes.apple.com": 4.0, "pypistats.org": 2.0, "api.npmjs.org": 0.5}
 
 
 class FetchError(RuntimeError):

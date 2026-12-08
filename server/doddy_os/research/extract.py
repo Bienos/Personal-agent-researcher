@@ -17,7 +17,7 @@ from .. import embed, llm
 from ..db import dumps, now_iso, stable_hash
 from ..store import norm_alias
 
-EXTRACTOR = "rule:v1"
+EXTRACTOR = "rule:v3"
 
 P = lambda s: re.compile(s, re.I)  # noqa: E731
 PATTERNS: list[tuple[str, re.Pattern, int]] = [
@@ -25,9 +25,10 @@ PATTERNS: list[tuple[str, re.Pattern, int]] = [
     ("deprecation", P(r"\b(shut(ting|s)? down|sunset(ting|s)?|discontinu\w+|deprecat\w+|end[- ]of[- ]life|winding down|no longer (available|supported|offered))\b"), -1),
     ("funding", P(r"(\braise[sd]? (a |an )?[$€£]\s?\d|\braise[sd]? \d[\d.,]* ?(million|billion|m\b|bn\b)|\bfunding round\b|\bseries [a-e] (round|funding)\b|\bseed round\b|\bvaluation of\b|\bvalued at\b|\bacqui(red|res|sition of) [A-Z])"), 0),
     ("demand", P(r"\b(i (really |just |so |honestly )?wish|wish (it|there|they)|would love (a|an|to|it)|would be (great|nice|amazing) if|if only|i (just )?want (an?|it to|something)|i need (an?|it to|something)|looking for an? (app|tool|assistant|agent|way)|is there an? (app|tool|assistant|agent)|please add|feature request|why (can't|doesn't|won't) (it|they|this))\b"), 0),
-    ("complaint", P(r"\b(doesn'?t work|does not work|didn'?t work|stopped working|broken|buggy|crash(es|ed|ing)?|forg[eo]t(s|ten)?|hallucinat\w*|frustrat\w*|annoying|useless|terrible|awful|keeps? (asking|failing|forgetting|losing)|unreliable|laggy|overpriced|too expensive|privacy (concern|nightmare)|creepy|cancel(l?ed)? (my )?subscription|refund|waste of)\b"), -1),
+    ("complaint", P(r"\b(doesn'?t work|does not work|didn'?t work|stopped working|broken|buggy|crash(es|ed|ing)?|(it|they|claude|chatgpt|gemini|copilot|assistant|agent|model|bot|ai)s? (always |just |completely |often |still )?(forget|forgets|forgot|lose|loses|lost) (everything|my|me|what|the|our|context|previous|earlier|that)|keeps? forgetting|forgets (everything|my|what|context)|hallucinat\w*|frustrat\w*|annoying|useless|terrible|awful|keeps? (asking|failing|forgetting|losing)|unreliable|laggy|overpriced|too expensive|privacy (concern|nightmare)|creepy|cancel(l?ed)? (my )?subscription|refund|waste of)\b"), -1),
     ("launch", P(r"\b(launch(es|ed|ing)?|introduc(es|ed|ing)|announc(es|ed|ing)|unveil(s|ed)?|now available|rolling out|rolls? out|generally available|general availability|debut(s|ed)?|released?|ships|shipped|is live)\b"), 1),
-    ("pricing", P(r"([$€£]\s?\d[\d,.]*|\bper (month|year|user|seat)\b|/mo(nth)?\b|\bsubscription\b|\bpricing\b|\bfree (tier|plan|trial)\b|\bpaid plan\b|\bpremium (plan|tier)\b)"), 0),
+    # a currency amount alone is not pricing (demo UI text such as "Invoice #1042 · $4,200"); it needs a price context
+    ("pricing", P(r"([$€£]\s?\d[\d,.]*\s*(/|per\s)\s?(mo(nth)?|yr|year|user|seat|week)\b|[$€£]\s?\d[\d,.]*\s?(a|per) (month|year)|\b(costs?|priced at|price[sd]? at|for just|starts? at|starting at|plans? (start|from)|subscription (costs?|is|of))\s[^.]{0,20}[$€£]\s?\d|\bper (month|year|user|seat)\b|\bsubscription\b|\bpricing\b|\bfree (tier|plan|trial)\b|\bpaid plan\b|\bpremium (plan|tier)\b)"), 0),
     ("limitation", P(r"\b(not (yet )?(available|supported)|doesn'?t support|does not support|limited to|only available|only works|waitlist|unavailable in|not available in|requires? an? (paid|pro))\b"), -1),
     ("research_result", P(r"\b(we (propose|introduce|present|show|find|demonstrate)|results (show|indicate|suggest)|outperform(s|ed)?|state[- ]of[- ]the[- ]art|improv(es|ed|ing) .{0,40}by \d|achiev(es|ed|ing) \d)\b"), 0),
     ("capability", P(r"\b(can now|now (lets|allows|supports|can)|supports?|integrat(es|ed|ion) with|is able to|lets (you|users)|allows (you|users)|connects? (to|with)|works with|automatically)\b"), 1),
@@ -127,7 +128,14 @@ def category_for(kind: str, claim_type: str, is_primary: bool) -> str:
     return "third_party_report"
 
 
+NAV = re.compile(r"\b(pricing page|see (our )?pricing|view pricing|learn more|read more|click here|get started|book a demo|contact sales|"
+                 r"details are (on|in)|below\.?$|is below)\b", re.I)
+
+
 def classify(s: str, kind: str) -> tuple[str, int, float] | None:
+    # outside user voice, questions and navigation copy assert nothing
+    if kind not in USER_VOICE and (s.rstrip().endswith("?") or NAV.search(s)):
+        return None
     found = [(t, pol) for t, rx, pol in PATTERNS if rx.search(s)]
     if not found:
         return None
@@ -243,3 +251,31 @@ def store(conn: sqlite3.Connection, claims: list[Claim], *, question_id: int | N
         if cur.rowcount:
             ids.append(cur.lastrowid)
     return ids
+
+
+def rebuild(conn: sqlite3.Connection) -> dict:
+    """Re-derive rule-extracted claims from stored documents (after an extractor change).
+    Claims are derived data; documents and sources are the evidence of record."""
+    import json
+    from ..db import tx
+    from .pipeline import _mentions
+    official = official_domains(conn)
+    with tx(conn):
+        # human-reviewed contradictions (and the claims they cite) are history, not derived data: keep them
+        conn.execute("DELETE FROM contradictions WHERE status='open'")
+        removed = conn.execute("""DELETE FROM claims WHERE extracted_by LIKE 'rule:%' AND id NOT IN
+                                  (SELECT claim_a FROM contradictions UNION SELECT claim_b FROM contradictions)""").rowcount
+        conn.execute("UPDATE claims SET verification=CASE WHEN is_primary=1 THEN 'primary' ELSE 'unverified' END, corroborations=0")
+        new = 0
+        for d in conn.execute("""SELECT id, title, url, body, published, attrs FROM documents
+                                 WHERE json_extract(attrs,'$.evidence_kind') IS NOT NULL AND body IS NOT NULL""").fetchall():
+            a = json.loads(d["attrs"])
+            kind = a.get("evidence_kind")
+            ents = _mentions(conn, f"{d['title']} {d['body']}")
+            cl = extract(conn, text=d["body"], title=d["title"], url=d["url"], kind=kind, published=d["published"], document_id=d["id"],
+                         mentions=ents, official=official)
+            new += len(store(conn, cl, question_id=a.get("question_id"), monitor_id=a.get("monitor")))
+    from . import verify as V
+    ids = [r[0] for r in conn.execute("SELECT id FROM claims")]  # verification state was reset for every claim above
+    return {"removed": removed, "re_extracted": new, "corroboration": V.corroborate(conn, ids),
+            "contradictions": V.find_contradictions(conn, ids)}

@@ -10,6 +10,10 @@ dependencies = [
   "numpy>=2.0",
   "scikit-learn>=1.5",
   "pydantic>=2.7",
+  "trafilatura>=2.0",     # main-text extraction for primary-source verification
+  "feedparser>=6.0",      # vendor RSS/Atom monitoring
+  "datasketch>=1.6",      # MinHash LSH near-duplicate detection
+  "model2vec>=0.4",       # local static embeddings (numpy only)
 ]
 
 [project.optional-dependencies]

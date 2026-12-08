@@ -106,7 +106,13 @@ def find_contradictions(conn: sqlite3.Connection, claim_ids: list[int], question
                 expl = f"Price {pc['text']} vs {po['text']} ({pc['unit']})" + (f"; dated {da} vs {db_}: probable price change" if apart else "")
             elif c["domain"] and c["domain"] == o["domain"] and c["polarity"] * o["polarity"] == -1:
                 cats = {c["category"], o["category"]}
+                user_side = c if c["category"] == "user_experience" else o
+                vendor_side = o if user_side is c else c
                 if "user_experience" in cats and cats & {"vendor_claim", "third_party_report", "independent_observation"}:
+                    # only a genuine complaint that names the product, against a positive vendor/third-party capability statement
+                    if not (user_side["claim_type"] == "complaint" and vendor_side["polarity"] > 0
+                            and c["entity_id"] in json.loads(user_side["entities"] or "[]") + ([c["entity_id"]] if user_side["extracted_by"] == "paeval:feedback" else [])):
+                        continue
                     if best_exp is None or sim > best_exp[0]:
                         best_exp = (sim, o)
                     continue

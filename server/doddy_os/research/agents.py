@@ -53,6 +53,7 @@ AREA_ROLES: dict[str, list[str]] = {
     "business_models": MARKET, "funding": ["news_scout"], "distribution": ["news_scout", "app_scout"],
     "agent_economics": ["news_scout", "science_scout"], "poland_europe": ["news_scout", "app_scout", "user_voice"],
     "doddy_engineering": ["oss_scout", "science_scout"],
+    "evidence_verification": ["primary_hunter", "skeptic", "news_scout"],
 }
 DEPTH_BUDGET = {"quick": 8, "standard": 16, "deep": 30}
 

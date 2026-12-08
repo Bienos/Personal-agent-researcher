@@ -4,7 +4,7 @@
   ingest [--seed DIR] PAEval exports only
   history [ids...]    crawl PAEval product-history pages
   worker              run the background worker (scheduler + job runner)
-  run-jobs [N]        run up to N queued jobs in the foreground, then exit
+  run-jobs [N] [--monitors]  run up to N queued jobs (optionally enqueue due monitors first), then exit
   plan                run the Research Director once
   briefing [DATE]     build the daily briefing
   serve               run the API + web app (uvicorn)
@@ -45,10 +45,12 @@ def main(argv: list[str]) -> None:
         from .worker import main as wmain
         wmain()
     elif cmd == "run-jobs":
-        from .worker import ensure_schedules, run_one, tick_schedules
+        from .worker import ensure_schedules, run_one, tick_monitors, tick_schedules
         ensure_schedules(conn)
-        n = int(rest[0]) if rest else 10
+        n = int(next((a for a in rest if a.isdigit()), 10))
         tick_schedules(conn)
+        if "--monitors" in rest:
+            tick_monitors(conn, limit=n)
         for _ in range(n):
             r = run_one(conn, "cli")
             if not r:

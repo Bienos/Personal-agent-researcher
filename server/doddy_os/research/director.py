@@ -1,9 +1,19 @@
 """Research Director: decides what to investigate and why.
 
 Deterministic gap detectors produce candidate questions with an explicit
-`gap_signal`. Priority = area importance × uncertainty × staleness, and the
-director enqueues the top questions within a per-cycle budget. Every decision
-is traceable through research_questions.rationale/gap_signal."""
+`gap_signal`. Each candidate gets a value-of-information score
+
+    VOI = importance(area) × uncertainty × strategic_weight
+          × (1 + emerging evidence) × (1 + open contradictions) × area_yield_factor
+
+where emerging evidence = new claims about the subject in the last 7 days
+(capped), open contradictions = unresolved contradictions on the subject's
+claims (capped), and area_yield_factor = 0.6 + 0.8 × mean information gain
+of the area's last five research runs (0.5 prior). VOI is clipped to [0, 1],
+stored on the question with its components (gap_signal JSON), and refreshed
+for existing open questions every cycle; the director enqueues the top
+questions within a per-cycle budget. Every decision is traceable through
+research_questions.rationale / gap_signal / voi."""
 from __future__ import annotations
 
 import json
@@ -69,22 +79,75 @@ def detect_gaps(conn: sqlite3.Connection) -> list[dict]:
                               "area": "doddy_engineering", "why": f"high-priority missing capability in DODDY ({m.get('rationale', '')[:120]})",
                               "signal": f"doddy_missing:{m['id']}", "uncertainty": 0.7,
                               "subject": {"id": f"doddy_capability:{m['id']}", "name": m["title"], "type": "doddy_gap"}})
-    # 6. standing area questions (every area gets investigated periodically)
+    # 6. open contradictions found by monitors or research → resolution questions
+    for r in conn.execute("""SELECT x.id, x.kind, a.entity_id, a.text at, b.text bt FROM contradictions x JOIN claims a ON a.id=x.claim_a
+                             JOIN claims b ON b.id=x.claim_b WHERE x.status='open' ORDER BY x.id DESC LIMIT 10"""):
+        name = conn.execute("SELECT name FROM entities WHERE id=?", (r["entity_id"],)).fetchone() if r["entity_id"] else None
+        cands.append({"q": f"Which is correct{' for ' + name[0] if name else ''}: \"{r['at'][:120]}\" or \"{r['bt'][:120]}\"?",
+                      "area": "evidence_verification" if "evidence_verification" in AREAS else "market_gaps",
+                      "why": f"open {r['kind']} contradiction #{r['id']}", "signal": f"contradiction:{r['id']}", "uncertainty": 0.9,
+                      "subject": {"id": r["entity_id"], "name": name[0], "type": "product"} if name else None})
+    # 7. growing consumer complaint clusters → mitigation research
+    for r in conn.execute("""SELECT label, size, growth, failure_modes FROM clusters WHERE kind='complaint'
+                             AND run_at=(SELECT MAX(run_at) FROM clusters WHERE kind='complaint') AND size >= 3 ORDER BY size DESC LIMIT 4"""):
+        cands.append({"q": f"Why do users complain about '{r['label']}' in AI assistants, and what fixes it?", "area": "reliability",
+                      "why": f"complaint cluster of {r['size']} statements" + (f" (growth {r['growth']:+d} since previous run)" if r["growth"] is not None else ""),
+                      "signal": f"cluster:{r['label']}", "uncertainty": 0.6, "weight": 1.0 + min(0.5, max(0, r["growth"] or 0) / 10)})
+    # 8. standing area questions (every area gets investigated periodically)
     for aid, a in AREAS.items():
         if "{" not in a["question"] and a["providers"]:
             cands.append({"q": a["question"], "area": aid, "why": "standing research area", "signal": f"area:{aid}", "uncertainty": 0.5})
     return cands
 
 
+def area_yield(conn: sqlite3.Connection) -> dict[str, float]:
+    """Mean information gain of each area's last five completed research runs."""
+    out: dict[str, list[float]] = {}
+    for r in conn.execute("""SELECT q.area, json_extract(j.result,'$.metrics.information_gain') g FROM jobs j
+                             JOIN research_questions q ON q.id=json_extract(j.payload,'$.question_id')
+                             WHERE j.kind='research' AND j.status='succeeded' ORDER BY j.id DESC LIMIT 400"""):
+        if r["g"] is not None and len(out.setdefault(r["area"], [])) < 5:
+            out[r["area"]].append(float(r["g"]))
+    return {a: sum(v) / len(v) for a, v in out.items() if v}
+
+
+def voi(conn: sqlite3.Connection, c: dict, yields: dict[str, float]) -> tuple[float, dict]:
+    imp = AREAS.get(c["area"], {}).get("importance", 0.5)
+    eid = (c.get("subject") or {}).get("id")
+    week = (datetime.now(timezone.utc) - timedelta(days=7)).replace(microsecond=0).isoformat()
+    emerging = contra = 0
+    if eid:
+        emerging = conn.execute("SELECT COUNT(*) FROM claims WHERE entity_id=? AND created_at>=? AND extracted_by NOT LIKE 'paeval%'",
+                                (eid, week)).fetchone()[0]
+        contra = conn.execute("""SELECT COUNT(*) FROM contradictions x JOIN claims a ON a.id=x.claim_a
+                                 WHERE x.status='open' AND a.entity_id=?""", (eid,)).fetchone()[0]
+    y = yields.get(c["area"])
+    yf = 0.6 + 0.8 * (y if y is not None else 0.5)
+    comp = {"importance": imp, "uncertainty": c["uncertainty"], "weight": c.get("weight", 1.0),
+            "emerging": round(min(0.5, emerging / 20), 3), "contradictions": round(min(0.5, contra / 4), 3),
+            "area_yield": None if y is None else round(y, 3), "yield_factor": round(yf, 3)}
+    v = imp * c["uncertainty"] * comp["weight"] * (1 + comp["emerging"]) * (1 + comp["contradictions"]) * yf
+    return round(max(0.0, min(1.0, v)), 3), comp
+
+
 def plan(conn: sqlite3.Connection, max_jobs: int = 6, requested_by: str = "director") -> dict:
-    """Create/refresh questions and enqueue the highest-priority ones."""
-    created = 0
+    """Create/refresh questions, score them by value of information and enqueue the top ones."""
+    from ..db import stable_hash
+    from ..store import norm_alias
+    created = refreshed = 0
+    yields = area_yield(conn)
     with tx(conn):
         for c in detect_gaps(conn):
-            imp = AREAS.get(c["area"], {}).get("importance", 0.5)
-            prio = round(imp * c["uncertainty"] * c.get("weight", 1.0), 3)
-            if _new_question(conn, c["q"], c["area"], c["why"], prio, "director", c["signal"], c.get("subject")):
+            v, comp = voi(conn, c, yields)
+            sig = dumps({"signal": c["signal"], "voi": comp})
+            qid = _new_question(conn, c["q"], c["area"], c["why"], v, "director", sig, c.get("subject"))
+            if qid:
+                conn.execute("UPDATE research_questions SET voi=? WHERE id=?", (v, qid))
                 created += 1
+            else:
+                refreshed += conn.execute("""UPDATE research_questions SET voi=?, priority=?, gap_signal=?, updated_at=?
+                                             WHERE dedupe_key=? AND status='open' AND created_by='director'""",
+                                          (v, v, sig, now_iso(), stable_hash(norm_alias(c["q"])))).rowcount
     # staleness: answered questions older than 14 days become open again (with lower priority boost)
     stale_cut = (datetime.now(timezone.utc) - timedelta(days=14)).replace(microsecond=0).isoformat()
     conn.execute("UPDATE research_questions SET status='open', updated_at=? WHERE status='answered' AND updated_at < ? AND created_by='director'",
@@ -97,7 +160,7 @@ def plan(conn: sqlite3.Connection, max_jobs: int = 6, requested_by: str = "direc
                          dedupe_key=f"research:{q['id']}", requested_by=requested_by)
         if not r["deduped"]:
             enq.append({"job_id": r["id"], "question_id": q["id"], "question": q["question"]})
-    return {"questions_created": created, "enqueued": enq,
+    return {"questions_created": created, "questions_rescored": refreshed, "area_yield": {k: round(v, 3) for k, v in yields.items()}, "enqueued": enq,
             "open_questions": conn.execute("SELECT COUNT(*) FROM research_questions WHERE status='open'").fetchone()[0]}
 
 

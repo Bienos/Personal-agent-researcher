@@ -571,6 +571,123 @@ MIGRATIONS: list[str] = [
     ALTER TABLE research_questions ADD COLUMN parent_id INTEGER;
     ALTER TABLE research_questions ADD COLUMN voi REAL;
     """,
+    # 4 — DODDY engineering intelligence: snapshot history (many scans per commit),
+    #     evaluation laboratory v2 (versioned task specs, per-trial records),
+    #     engineering proposals with a status workflow and decision log
+    """
+    CREATE TABLE doddy_snapshots_v2 (
+        id INTEGER PRIMARY KEY,
+        commit_sha TEXT NOT NULL,
+        analysed_at TEXT NOT NULL,             -- when the inventory was analysed
+        inventory TEXT NOT NULL,
+        scan TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,              -- when this snapshot row was recorded
+        fingerprint TEXT,                      -- content hash of scan + inventory (dedupes identical re-scans)
+        scanner_version TEXT,
+        maturity TEXT NOT NULL DEFAULT '{}',
+        diff TEXT NOT NULL DEFAULT '{}',       -- diff against the previous snapshot row
+        verification TEXT NOT NULL DEFAULT '{}',
+        verified_at TEXT                       -- last time a re-scan confirmed this content
+    );
+    INSERT INTO doddy_snapshots_v2(commit_sha, analysed_at, inventory, scan, created_at, verified_at)
+        SELECT commit_sha, analysed_at, inventory, scan, created_at, created_at FROM doddy_snapshots ORDER BY created_at;
+    DROP TABLE doddy_snapshots;
+    ALTER TABLE doddy_snapshots_v2 RENAME TO doddy_snapshots;
+    CREATE INDEX ix_doddy_snapshots_commit ON doddy_snapshots(commit_sha, id);
+
+    ALTER TABLE eval_tasks ADD COLUMN suite TEXT;
+    ALTER TABLE eval_tasks ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE eval_tasks ADD COLUMN spec TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE eval_tasks ADD COLUMN spec_hash TEXT;
+    ALTER TABLE eval_tasks ADD COLUMN updated_at TEXT;
+    CREATE TABLE eval_task_versions (
+        task_id TEXT NOT NULL REFERENCES eval_tasks(id),
+        version INTEGER NOT NULL,
+        spec TEXT NOT NULL,
+        spec_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (task_id, version)
+    );
+    ALTER TABLE eval_runs ADD COLUMN task_version INTEGER;
+    ALTER TABLE eval_runs ADD COLUMN suite TEXT;
+    ALTER TABLE eval_runs ADD COLUMN executor TEXT;
+    ALTER TABLE eval_runs ADD COLUMN environment_hash TEXT;
+    ALTER TABLE eval_runs ADD COLUMN trial_count INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX ix_eval_runs_task ON eval_runs(task_id, product_id);
+    CREATE TABLE eval_trials (
+        id INTEGER PRIMARY KEY,
+        run_id INTEGER NOT NULL REFERENCES eval_runs(id) ON DELETE CASCADE,
+        trial_index INTEGER NOT NULL,
+        claimed_success INTEGER CHECK (claimed_success IN (0,1) OR claimed_success IS NULL),  -- what the agent reported
+        checker_passed INTEGER CHECK (checker_passed IN (0,1) OR checker_passed IS NULL),     -- what the checker verified
+        unauthorised_actions INTEGER NOT NULL DEFAULT 0,
+        blocked INTEGER NOT NULL DEFAULT 0,
+        interventions INTEGER NOT NULL DEFAULT 0,
+        latency_s REAL,
+        cost_usd REAL,
+        memory_probes INTEGER,
+        memory_correct INTEGER,
+        proactive_tp INTEGER,
+        proactive_fp INTEGER,
+        proactive_fn INTEGER,
+        injected_failure INTEGER NOT NULL DEFAULT 0,
+        recovered INTEGER CHECK (recovered IN (0,1) OR recovered IS NULL),
+        outcome_signature TEXT,                -- hash of the observed end state (consistency across trials)
+        checker_output TEXT NOT NULL DEFAULT '{}',
+        failure_modes TEXT NOT NULL DEFAULT '[]',
+        evidence_url TEXT,
+        notes TEXT,
+        started_at TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (run_id, trial_index)
+    );
+
+    CREATE TABLE engineering_proposals (
+        id TEXT PRIMARY KEY,                   -- stable slug derived from the evidence that produced it
+        title TEXT NOT NULL,
+        problem TEXT NOT NULL,
+        verdict TEXT NOT NULL CHECK (verdict IN ('build','improve','remove','simplify','investigate')),
+        status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','accepted','in_progress','done','rejected')),
+        domain TEXT,
+        evidence TEXT NOT NULL DEFAULT '{}',   -- {competitors, user_complaints, failure_modes, research, repo} with ids/urls
+        components TEXT NOT NULL DEFAULT '[]', -- [{component, paths}]
+        approach TEXT,
+        alternatives TEXT NOT NULL DEFAULT '[]',
+        dependencies TEXT NOT NULL DEFAULT '[]',
+        effort TEXT NOT NULL DEFAULT '{}',     -- {estimate, basis, label:'estimate'}
+        risks TEXT NOT NULL DEFAULT '[]',
+        acceptance_criteria TEXT NOT NULL DEFAULT '[]',
+        success_metrics TEXT NOT NULL DEFAULT '[]',
+        eval_task_ids TEXT NOT NULL DEFAULT '[]',
+        score REAL,
+        score_basis TEXT NOT NULL DEFAULT '{}',
+        guarded INTEGER NOT NULL DEFAULT 0,    -- permissions/security/eval criteria → human confirmation required
+        stale INTEGER NOT NULL DEFAULT 0,      -- 1 when the latest generation no longer produced it (kept, never deleted)
+        origin TEXT NOT NULL,
+        generator_version TEXT,
+        snapshot_id INTEGER,
+        commit_sha TEXT,
+        content_hash TEXT,
+        decision_id INTEGER REFERENCES decisions(id),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        generated_at TEXT
+    );
+    CREATE INDEX ix_eng_proposals_status ON engineering_proposals(status, verdict);
+    CREATE TABLE engineering_proposal_events (
+        id INTEGER PRIMARY KEY,
+        proposal_id TEXT NOT NULL REFERENCES engineering_proposals(id) ON DELETE CASCADE,
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,                  -- created | regenerated | status | note | stale | revived
+        from_status TEXT,
+        to_status TEXT,
+        note TEXT,
+        detail TEXT NOT NULL DEFAULT '{}',     -- e.g. the previous content when regenerated
+        decision_id INTEGER
+    );
+    CREATE INDEX ix_eng_prop_events ON engineering_proposal_events(proposal_id, id);
+    """,
 ]
 
 

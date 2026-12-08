@@ -18,8 +18,8 @@ from . import jobs
 from .config import settings
 from .connectors import paeval
 from .db import connect, dumps, loads, now_iso
-from .intel import briefing, doddy, metrics, opportunities
-from .research import director, pipeline
+from .intel import briefing, doddy, forecast, metrics, opportunities, voice
+from .research import director, monitors, pipeline
 
 log = logging.getLogger("doddy_os.worker")
 
@@ -32,7 +32,13 @@ DEFAULT_SCHEDULES = [
     ("opportunities", "opportunities", {}, 12 * 3600, 6 * 3600, 3 * 86400, 0.7, "Recompute opportunity scores"),
     ("metrics", "metrics", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.6, "Research-system metrics + improvement proposals"),
     ("doddy-repo", "doddy_ingest", {}, 24 * 3600, 12 * 3600, 7 * 86400, 0.7, "DODDY repository scan (read-only)"),
+    ("monitor-provision", "monitor_provision", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.5, "Create monitors for newly tracked products, repos and feeds"),
+    ("consumer-voice", "consumer_analysis", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.7, "Cluster user complaints and unmet demand; growth vs previous run"),
+    ("forecasts", "forecast", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.6, "Generate base-rate predictions, auto-resolve due ones, score Brier"),
 ]
+
+MONITORS_PER_TICK = 4
+MONITOR_LEASE_S = 900  # a monitor's next_run is pushed out while its job is queued, so failures cannot hot-loop
 
 
 def ensure_schedules(conn: sqlite3.Connection) -> None:
@@ -49,6 +55,17 @@ def tick_schedules(conn: sqlite3.Connection) -> list[int]:
                          dedupe_key=f"sched:{s['id']}", requested_by=f"schedule:{s['id']}")
         nxt = (datetime.now(timezone.utc) + timedelta(seconds=s["interval_s"])).replace(microsecond=0).isoformat()
         conn.execute("UPDATE schedules SET next_run_at=?, last_run_at=?, last_job_id=? WHERE id=?", (nxt, now_iso(), r["id"], s["id"]))
+        out.append(r["id"])
+    return out
+
+
+def tick_monitors(conn: sqlite3.Connection, limit: int = MONITORS_PER_TICK) -> list[int]:
+    """Enqueue due monitors as independent, deduplicated jobs. run_monitor sets the real next_run."""
+    out = []
+    lease = (datetime.now(timezone.utc) + timedelta(seconds=MONITOR_LEASE_S)).replace(microsecond=0).isoformat()
+    for m in monitors.due(conn, limit=limit):
+        r = jobs.enqueue(conn, "monitor", {"monitor_id": m["id"]}, priority=45, dedupe_key=f"monitor:{m['id']}", requested_by="monitor")
+        conn.execute("UPDATE monitors SET next_run=? WHERE id=?", (lease, m["id"]))
         out.append(r["id"])
     return out
 
@@ -104,9 +121,39 @@ def h_doddy(conn, job, save):
     return r, 0.3
 
 
+class PermanentJobError(Exception):
+    """A failure that retrying cannot fix (bad payload, deleted target): fail the job without retries."""
+
+
+def h_monitor(conn, job, save):
+    mid = job["payload"].get("monitor_id")
+    if not mid or not conn.execute("SELECT 1 FROM monitors WHERE id=?", (mid,)).fetchone():
+        raise PermanentJobError(f"unknown monitor {mid!r}")
+    r = monitors.run_monitor(conn, mid)
+    if r.get("status") == "error":
+        return r, 0.0  # recorded on the monitor (backoff / auto-disable); the job itself succeeded
+    return r, (r["new"] / r["items"]) if r.get("items") else 0.0
+
+
+def h_monitor_provision(conn, job, save):
+    return monitors.ensure_monitors(conn), 0.3
+
+
+def h_consumer(conn, job, save):
+    r = voice.analyse(conn)
+    return r, 0.5
+
+
+def h_forecast(conn, job, save):
+    resolved = forecast.resolve_due(conn)
+    made = forecast.generate(conn)
+    return {"generated": made, "resolved": resolved, "accuracy": forecast.accuracy(conn)}, 0.4
+
+
 HANDLERS = {"paeval_ingest": h_paeval_ingest, "paeval_history": h_paeval_history, "research": h_research,
             "director_plan": h_director, "briefing": h_briefing, "opportunities": h_opportunities, "metrics": h_metrics,
-            "doddy_ingest": h_doddy}
+            "doddy_ingest": h_doddy, "monitor": h_monitor, "monitor_provision": h_monitor_provision,
+            "consumer_analysis": h_consumer, "forecast": h_forecast}
 
 
 def _save_or_cancel(save, cp):
@@ -138,6 +185,9 @@ def run_one(conn: sqlite3.Connection, worker_id: str = "worker") -> dict | None:
     except InterruptedError:
         jobs.mark_cancelled(conn, job["id"])
         return {"id": job["id"], "status": "cancelled"}
+    except PermanentJobError as e:
+        log.warning("job %s failed permanently: %s", job["id"], e)
+        return {"id": job["id"], "status": jobs.fail(conn, job["id"], f"PermanentJobError: {e}", retryable=False)}
     except Exception as e:  # noqa: BLE001 — every failure is recorded and retried with backoff
         log.error("job %s failed: %s", job["id"], traceback.format_exc())
         st = jobs.fail(conn, job["id"], f"{type(e).__name__}: {e}")
@@ -151,6 +201,10 @@ def main(poll_s: float = 5.0) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     conn = connect()
     ensure_schedules(conn)
+    try:
+        monitors.ensure_monitors(conn)
+    except Exception:  # provisioning is retried daily by the monitor-provision schedule
+        log.exception("monitor provisioning failed")
     wid = f"worker-{os.getpid()}"
 
     def _sig(*_):
@@ -164,6 +218,7 @@ def main(poll_s: float = 5.0) -> None:
     while not _stop:
         try:
             tick_schedules(conn)
+            tick_monitors(conn)
             r = run_one(conn, wid)
         except Exception:  # a broken handler must not kill the loop; the job itself records its failure
             log.exception("worker loop error")

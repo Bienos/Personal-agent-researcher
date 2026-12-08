@@ -790,6 +790,12 @@ def topic(name: str, conn=Depends(db)):
     return architecture.topic(conn, name)
 
 
+# --------------------------------------------------------------------------- research engine v2 (must precede the SPA catch-all)
+from .api_research import router as _research_router  # noqa: E402
+
+app.include_router(_research_router)
+
+
 # --------------------------------------------------------------------------- web app (SPA)
 @app.get("/{path:path}", include_in_schema=False)
 def spa(path: str):
