@@ -1,7 +1,7 @@
 {
   "landscape": "agent_builders",
   "title": "Platforms where you create AI agents (Viktor and comparables)",
-  "selection": "Analyst-curated list: Viktor plus platforms named in web-search results and roundup articles about AI agent builders (listed under \"Found via\"). Those pages were used only to find names; the system did not read them and they are not evidence. Membership is a selection, not a ranking, and not a claim about capabilities: every cell comes only from quoted sentences on the vendor's own pages.",
+  "selection": "Analyst-curated list: Viktor plus platforms named in web-search results and roundup articles about AI agent builders (listed under \"Found via\"). The system reads those pages only to record which listed companies each one names, with the sentence (robots.txt honoured). They are not evidence of what any product can do. Membership is a selection, not a ranking, and not a claim about capabilities: every cell comes only from quoted sentences on the vendor's own pages.",
   "kind_note": "The short label under each name is the analyst's own description for scanning the table. It is not evidence.",
   "discovered_via": [
     "https://viktor.com/ai-agent-builder",

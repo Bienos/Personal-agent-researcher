@@ -62,7 +62,18 @@ await page.getByLabel("Filter companies").fill("");
       ? (await box.locator('[data-testid="inclusion-quotes"] a[href^="http"]').count()) > 0 && (await box.innerText()).includes(co.inclusion.quotes[0].text.slice(0, 40))
       : /No sentence on the pages read met the quoting rule/.test(await box.innerText());
     check(ok, `the company drawer says why ${co.name} is listed (${co.inclusion.quotes.length ? "vendor quote" : "no quote: analyst's selection"})`);
+    if (co.found_via) {
+      const fv = page.locator('[data-testid="found-via-named"]');
+      const fvOk = co.found_via.quotes.length
+        ? (await fv.locator('[data-testid="found-via-quotes"] a[href^="http"]').count()) === co.found_via.quotes.length
+        : /Not named, as written/.test(await fv.innerText());
+      check(fvOk, `the drawer shows where ${co.name} was named on the Found-via pages (${co.found_via.quotes.length})`);
+    }
     await page.keyboard.press("Escape");
+  }
+  if (lmi.found_via_read) {
+    const shown = await page.locator('[data-testid="found-via-status"]').count();
+    check(shown === lmi.found_via_read.pages.length, `each Found-via page shows what reading it found (${shown}/${lmi.found_via_read.pages.length})`);
   }
 }
 // statements the vendor calls "in progress" are shown as such, never as stated (derived from the API, not hard-coded)

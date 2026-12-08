@@ -12,14 +12,17 @@ type Cell = {
   variants?: { stated: boolean; value: any; as_written?: string }[];
 };
 type Page = { url: string; status: string; detail?: string };
+type NamedIn = { url: string; text: string; as_written: string };
+type FoundViaPage = { url: string; status: string; names?: string[]; detail?: string };
 type Inclusion = { tier: "builds_agents" | "is_an_agent" | null; words?: string | null; quotes: Quote[]; as_of?: string; category?: string; source_urls?: string[] };
 type Company = {
   id: string; slug: string; name: string; maker?: string; maker_source?: string; kind?: string; pages: string[]; coverage?: Page[] | null; inclusion?: Inclusion | null;
+  found_via?: { quotes: NamedIn[]; as_of?: string; category?: string } | null;
   cells: Record<string, Cell>; changes: number; stated: number; customer_quoted: number; in_progress: number; read_at?: string | null;
 };
 type Dim = { id: string; label: string; description: string };
 type Matrix = {
-  title: string; selection: string; kind_note?: string; discovered_via: string[]; dimensions: Dim[]; companies: Company[];
+  title: string; selection: string; kind_note?: string; discovered_via: string[]; found_via_read?: { at: string; pages: FoundViaPage[] } | null; dimensions: Dim[]; companies: Company[];
   last_read?: string | null; last_change?: string | null; note: string; method: string;
 };
 type Change = {
@@ -112,7 +115,10 @@ export default function AgentBuilders() {
             <div className="space-y-4">
               <Note>
                 {d.note} <b>Selection:</b> {d.selection}{" "}
-                Found via {d.discovered_via.map((u, i) => <span key={u}>{i ? ", " : ""}<SourceLink url={u} /></span>)}.
+                Found via {d.discovered_via.map((u, i) => {
+                  const p = d.found_via_read?.pages.find((x) => x.url === u);
+                  return <span key={u}>{i ? ", " : ""}<SourceLink url={u} />{p ? <span className="text-faint" data-testid="found-via-status"> ({foundViaText(p, d.companies.length)})</span> : null}</span>;
+                })}.
                 {d.kind_note ? <> {d.kind_note}</> : null}
               </Note>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -214,6 +220,12 @@ function QuoteList({ quotes, testid }: { quotes: Quote[]; testid?: string }) {
   );
 }
 
+function foundViaText(p: FoundViaPage, total: number): string {
+  if (p.status !== "ok") return `not read: ${p.detail ?? p.status.replace(/_/g, " ")}`;
+  const n = p.names?.length ?? 0;
+  return n ? `names ${n} of the ${total} listed` : "names none of the listed companies";
+}
+
 function InclusionNote({ co }: { co: Company }) {
   const inc = co.inclusion;
   const life = co.cells.lifecycle;
@@ -236,6 +248,15 @@ function InclusionNote({ co }: { co: Company }) {
           and says you build agents with it or that it is an AI agent, employee, teammate or assistant. This is a narrow pattern, so it does
           not mean the pages or the product say otherwise.</div>
       )}
+      <div data-testid="found-via-named">
+        <div className="font-medium mb-1">Named on the “Found via” pages</div>
+        {!co.found_via ? <div className="text-dim">Those pages have not been read yet.</div> : co.found_via.quotes.length ? (
+          <>
+            <div className="text-dim mb-2">Where the name appears, quoted. These pages show where the name was found, not what the product can do.</div>
+            <QuoteList quotes={co.found_via.quotes.map((q) => ({ text: q.text, url: q.url }))} testid="found-via-quotes" />
+          </>
+        ) : <div>Not named, as written, on any “Found via” page that could be read.</div>}
+      </div>
       {life?.stated ? (
         <div>
           <div className="font-medium mb-1 text-amber-500">Lifecycle notice on its pages</div>

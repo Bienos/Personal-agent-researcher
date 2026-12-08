@@ -5,9 +5,9 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 179 passed |
+| Backend tests (`pytest -q tests`) | 181 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
-| Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed |
+| Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed, where its name was found |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
 | Evidence-integrity audit | 4 HIGH fixed and tested; MEDIUM/LOW: see table below |
@@ -63,6 +63,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - #85 (Gemini and Copilot Studio pages, two new rules): 51 of 51 pages, 225 cells re-assessed (the shared guards changed every fingerprint), no vendor changes.
     - #86 (inclusion quotes): 51 of 51 pages, 225 cells unchanged; 15 inclusion rows recorded, none in either change feed.
     - #87 (evidence-audit fixes): 51 of 51 pages, 225 cells re-assessed (the testimonial rule is a shared guard, so every fingerprint changed), no vendor changes. No cell's stated or customer-quote status changed.
+    - #88 (Found-via pages): 51 of 51 vendor pages, 225 cells unchanged, no vendor changes; 4 of 5 Found-via pages read.
     - Two #73 rows caused by my own seed and regex edits (Viktor, Copilot Studio) were relabelled `reassessed`, with an audit-log entry each.
   - **Why each company is listed (2026-12-08).** Selecting a company's name opens its drawer. The drawer quotes the vendor's own sentence that says you build AI agents with it (`builds_agents`) or that it is itself an AI agent or AI employee (`is_an_agent`). The quote comes from the pages already read. The selection stays the analyst's; the quote only shows whether the vendor's pages support it.
     - A sentence counts only when it names the product or its maker, or is a headline in the vendor's own voice ("Build AI agents …", "Your AI assistant …") that names no other company in the list. For "is an agent", the product must be the subject of "is/are … AI <noun>". Agents who are people ("support agents") never count, and neither do questions, testimonials, negated or hedged sentences or lifecycle notices.
@@ -77,13 +78,17 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - Each rule came from a live dry run on a copy of the store. Before them, the quotes included a problem statement ("every team builds agents"), a customer-story headline, a webinar title, a docs instruction and OpenAI's wind-down notice.
     - Live (#86): 13 of 15 companies have a quote (11 `builds_agents`, 2 `is_an_agent`). Relevance AI and Relay.app have none on the pages read; the drawer says so and points to "Found via".
     - Stored as `<landscape>:_inclusion` observations with history. Like `_coverage`, they never count as vendor changes and stay out of the landscape log, the global feed and the briefing (bookkeeping keys are excluded by the `META_KEYS` pattern, which the global-feed filter is built from).
+  - **Where each name was found (2026-12-08).** On a full refresh, the "Found via" pages are read too, with robots.txt honoured. For each company, the run records which pages name it and quotes the sentence (`<landscape>:_found_via`, `independent_observation`, kept with history and out of every change feed). They show where a name was found, never what a product can do. A page that cannot be read keeps what it said last time and is never fetched another way.
+    - Names are matched as written. A one-word name ("Dust", "Viktor") also needs an AI or automation word nearby, or must be a list entry on its own ("5. Gumloop"). Generic phrases ("Agent Builder") and longer names ("Gemini Enterprise Agent Platform", seen live on hostinger.com) do not count.
+    - Live (#88): thectoclub.com answered HTTP 403 and is shown as not read. Hostinger names 8 of the 15, Fortune names Viktor and Agentforce, and Viktor's own page names Viktor. Glean's roundup lists product categories, not products, so it names none.
+    - Not named, as written, on any page that could be read: Tasklet, Dust, Gemini Enterprise, Remy, OpenClaw and Relay.app. The page shows this per company. The selection note no longer says the pages are unread.
   - Live signals seen:
     - Relay.app says it shut down in September 2026.
     - OpenAI says it is winding down Agent Builder (gone from 30 Nov 2026).
     - MindStudio says it is now Remy.
     - Viktor states "SOC 2 Type 1" and says its Type II audit is in progress.
     - Lindy's pricing page alternated between $29.99/mo and $49.99/mo across reads.
-  - Tested by `tests/test_landscape.py` (28 tests, including the evidence-audit probes, including every audit probe, alternation, rewording, rule fingerprints, repeated providers, denying lists and inclusion quotes) and e2e (in-progress cell drawer; vendor-changes-only feed; why a company is listed, with and without a quote). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
+  - Tested by `tests/test_landscape.py` (30 tests, including the evidence-audit probes, including every audit probe, alternation, rewording, rule fingerprints, repeated providers, denying lists and inclusion quotes) and e2e (in-progress cell drawer; vendor-changes-only feed; why a company is listed, with and without a quote). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
 - **Exa ready for a key.** Exa turns on when `EXA_API_KEY` is set, or when a network secret for `api.exa.ai` (header `x-api-key`) reaches it, verified by `python -m doddy_os check-providers`, `POST /api/research/providers/check` or the "Check Exa key" button. Without a key, Exa answers 401 or 402 (an offer to pay per request), and the app records "no key". It never pays. The live check on 2026-12-08 reported `no_key`. Tested.
 - **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.

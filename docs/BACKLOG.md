@@ -3,7 +3,7 @@
 Ordered by value. Pick the first unblocked item. Move it to `docs/STATE.md` only once a test or the browser shows it working.
 
 ## Next (unblocked)
-1. **Read the "Found via" roundup pages.** They are not read yet. Reading them (robots.txt honoured, as third-party pages) would let the selection cite where each name was found. It would also help Relevance AI and Relay.app, which have no inclusion quote on their own pages.
+1. **Cite the source of the six unnamed agent builders.** Tasklet, Dust, Gemini Enterprise, Remy, OpenClaw and Relay.app are not named on any readable "Found via" page (thectoclub.com answers 403). Add the search results or articles they came from to `discovered_via`, or record that they were added by the analyst directly.
 2. **Platform mentions in research (low value for now).** On 2026-12-08, only 1 of the 1,407 documents in the corpus named any of the 13 new platforms: a Hacker News comment listing Microsoft's Copilot Studio and Agent Builder among M365 Copilot features. (An earlier count of 2 was wrong.) Lindy and OpenClaw are already linked as products. Revisit once research covers agent builders. Alias ambiguity still needs handling: "Dust" and "Relay" are common words, and "Viktor" and "Remy" are first names.
 
 ## Needs a person

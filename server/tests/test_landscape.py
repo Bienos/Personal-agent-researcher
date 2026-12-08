@@ -451,3 +451,44 @@ def test_product_pages_list_only_market_changes(conn, fake_web, monkeypatch):
     L.refresh(conn)
     keys = {c["key"] for c in analytics.product_detail(conn, "product:acme-app")["changes"]}
     assert not any(k.startswith("agent_builders:") for k in keys)  # first reads and bookkeeping are not product changes
+
+
+def test_names_on_a_found_via_page_are_matched_as_written_and_in_context():
+    cos = [{"slug": "dust", "name": "Dust", "maker": "Dust"}, {"slug": "viktor", "name": "Viktor", "maker": "Zeta AI, Inc."},
+           {"slug": "gumloop", "name": "Gumloop", "maker": "Gumloop"},
+           {"slug": "oab", "name": "OpenAI Agent Builder (AgentKit)", "maker": "OpenAI"},
+           {"slug": "cs", "name": "Microsoft Copilot Studio", "maker": "Microsoft"}]
+    page = ("# The 9 best AI Agent Builders\n"          # the generic phrase is not OpenAI's product
+            "Dust off your old spreadsheets first.\n"   # the ordinary word
+            "Viktor Petrov, our editor, tested each one.\n"  # a person's name
+            "5. Gumloop\n"                              # a numbered list entry is the name itself
+            "Copilot Studio suits teams already on Microsoft 365.")
+    found = L.names_on_page(page, cos)
+    assert set(found) == {"gumloop", "cs"} and found["cs"]["as_written"] == "Copilot Studio"
+    assert set(L.names_on_page("Dust is an AI agent platform for teams. Built with AgentKit.", cos)) == {"dust", "oab"}
+    # seen live on hostinger.com (2026-12-08): a longer name may be another product, so it is not counted as this one
+    gem = [{"slug": "gemini-enterprise", "name": "Google Gemini Enterprise", "maker": "Google"}]
+    assert L.names_on_page("Gemini Enterprise Agent Platform", gem) == {}
+    assert set(L.names_on_page("Gemini Enterprise suits Google Workspace teams.", gem)) == {"gemini-enterprise"}
+
+
+def test_found_via_pages_are_read_and_a_failed_read_keeps_what_they_said(conn, fake_web):
+    web, fetched = fake_web
+    web["https://list.example/"] = "<html><body><p>The best AI agent builders: Acme Agents leads for small teams.</p></body></html>"
+    s = L.refresh(conn)
+    assert s["found_via_ok"] == 1
+    m = L.matrix(conn)
+    acme = next(c for c in m["companies"] if c["slug"] == "acme")
+    assert acme["found_via"]["quotes"][0]["url"] == "https://list.example/" and acme["found_via"]["category"] == "independent_observation"
+    assert next(c for c in m["companies"] if c["slug"] == "gone")["found_via"]["quotes"] == []
+    assert m["found_via_read"]["pages"] == [{"url": "https://list.example/", "status": "ok", "names": ["acme"]}]
+    del web["https://list.example/"]                       # the roundup cannot be read next time
+    s = L.refresh(conn)
+    assert s["found_via_not_read"] == 1
+    m = L.matrix(conn)
+    assert next(c for c in m["companies"] if c["slug"] == "acme")["found_via"]["quotes"]  # kept, not forgotten
+    assert m["found_via_read"]["pages"][0]["status"] == "error"
+    assert "agent_builders:_found_via" not in {c["key"] for c in L.changes(conn, kinds=L.CHANGE_KINDS)}
+    n = len(fetched)
+    L.refresh(conn, only=["acme"])                         # a partial refresh does not re-read the roundups
+    assert "https://list.example/" not in fetched[n:]

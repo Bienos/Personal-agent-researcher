@@ -474,6 +474,89 @@ def inclusion(pages: list[tuple[str, str]], company: dict | None = None, others:
     return {"tier": None, "words": None, "quotes": []}
 
 
+# "Found via" pages: the roundups and articles the analyst found the names in. They are read only to record which listed
+# companies each page names, with the sentence; they are never evidence of what a product can do. Names are matched as
+# written (case-sensitive), and a one-word name ("Dust", "Relay.app", "Viktor") also needs an AI or automation word nearby,
+# because it can be an ordinary word or a person's name.
+NAME_CONTEXT = _rx(r"\b(ai|agents?|agentic|automat\w*|workflows?|platforms?|builders?|assistants?|tools?|startup|copilot|llms?)\b")
+GENERIC_NAME_FORMS = GENERIC_ALIASES | {"agent builder"}  # roundups write "AI Agent Builder" for many products
+FOUND_VIA_RULES = hashlib.sha256("\x1f".join([NAME_CONTEXT.pattern, json.dumps(sorted(GENERIC_NAME_FORMS)), "forms:v1", "heading:v1", "longer-name:v1"]).encode()).hexdigest()[:12]
+
+
+def name_forms(company: dict) -> list[str]:
+    """How a company's name is written: 'Remy (formerly MindStudio)' gives Remy and MindStudio; 'Microsoft Copilot Studio'
+    with maker Microsoft gives Copilot Studio too. The maker alone is not the product, unless it is the same name."""
+    name, maker = company.get("name", ""), (company.get("maker") or "").strip()
+    base = re.sub(r"\s*\(.*?\)\s*", " ", name).strip()
+    forms = {base, *(re.sub(r"^(formerly|previously|now)\s+", "", x, flags=I) for x in re.findall(r"\((.*?)\)", name))}
+    if maker and base.lower().startswith(maker.lower() + " "):
+        forms.add(base[len(maker) + 1:])
+    return sorted(f for f in forms if len(f) >= 3 and f.lower() not in GENERIC_NAME_FORMS)
+
+
+def names_on_page(text: str, companies: list[dict]) -> dict[str, dict]:
+    """{slug: {quote}}: the first sentence (or, failing that, the line) on a page that names each company as written."""
+    sents = [s for s, _q in _sentences(text)]
+    lines = [re.sub(r"\s+", " ", ln).strip(" -*#>|") for ln in text.splitlines()]
+    out: dict[str, dict] = {}
+    for c in companies:
+        for f in name_forms(c):
+            # "Gemini Enterprise Agent Platform" is a longer name, possibly another product: the name must end where it ends
+            rx = re.compile(r"(?<![\w.])" + re.escape(f) + r"(?!\w)(?!\s+(?-i:[A-Z][a-z]))")
+            one_word = " " not in f
+            heading = re.compile(r"(\d{1,2}[.)]\s*)?" + re.escape(f) + r"\s*[:.]?$")  # "5. Gumloop": a list entry is the name itself
+            hit = next((x for x in sents + lines if len(x) <= 400 and rx.search(x)
+                        and (not one_word or NAME_CONTEXT.search(x) or heading.fullmatch(x))), None)
+            if hit:
+                out[c["slug"]] = {"quote": hit, "as_written": f}
+                break
+    return out
+
+
+def _read_found_via(conn: sqlite3.Connection, landscape: str, companies: list[dict], robots: dict, summary: dict) -> list[dict]:
+    """Read each Found-via page and record, per company, the pages that name it (`<landscape>:_found_via`, with history).
+    A page that cannot be read keeps what it said last time; its status is recorded, and it is never fetched another way."""
+    sd = seed(landscape)
+    pages: list[dict] = []
+    named: dict[str, list[dict]] = {c["slug"]: [] for c in companies}
+    for url in sd.get("discovered_via", []):
+        entry: dict = {"url": url}
+        try:
+            allowed = _robots_allows(conn, url, robots)
+            if allowed is not True:
+                entry["status"] = "robots_unavailable" if allowed is None else "robots_disallowed"
+            else:
+                r = fetch(conn, url, retries=1, timeout=25)
+                final = getattr(r, "final_url", None)
+                if final and reg_domain(urlparse(final).hostname or "") != reg_domain(urlparse(url).hostname or ""):
+                    entry.update(status="offsite_redirect", detail=final[:200])
+                else:
+                    found = names_on_page(page_text(r.text, url), companies)
+                    entry.update(status="ok", names=sorted(found))
+                    for slug, f in found.items():
+                        named[slug].append({"url": url, "text": f["quote"], "as_written": f["as_written"]})
+        except FetchError as e:
+            entry.update(status="error", detail=str(e)[:200])
+        summary["found_via_ok" if entry["status"] == "ok" else "found_via_not_read"] += 1
+        pages.append(entry)
+    not_read = {p["url"] for p in pages if p["status"] != "ok"}
+    at = now_iso()
+    with tx(conn):
+        for c in companies:
+            key = f"{landscape}:_found_via"
+            prev = conn.execute("SELECT value FROM observations WHERE entity_id=? AND key=? AND valid_to IS NULL", (c["id"], key)).fetchone()
+            pv = loads(prev["value"], {}) if prev else {}
+            kept = [q for q in pv.get("quotes", []) if q["url"] in not_read]  # a page not read this time keeps what it said
+            quotes = named[c["slug"]] + kept
+            rules_changed = bool(prev) and (pv.get("method"), pv.get("rules")) != (METHOD, FOUND_VIA_RULES)
+            record_observation(conn, c["id"], f"landscape.{landscape}", key,
+                               {"quotes": quotes, "method": METHOD, "rules": FOUND_VIA_RULES},
+                               category="independent_observation" if quotes else "unknown",
+                               origin=ORIGIN_REASSESSED if rules_changed else ORIGIN, as_of=at[:10], significance=0.05,
+                               source_urls=sorted({q["url"] for q in quotes}) or [p["url"] for p in pages if p["status"] == "ok"])
+    return pages
+
+
 def _category(cell: dict) -> tuple[str, str]:
     if cell["stated"] and cell.get("testimonial_only"):
         return "user_experience", "customer_quote"
@@ -528,7 +611,8 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
     companies = ensure_entities(conn, landscape)
     robots: dict = {}
     summary = {"landscape": landscape, "companies": 0, "pages_ok": 0, "pages_failed": 0, "robots_disallowed": 0, "robots_unavailable": 0,
-               "added": 0, "changed": 0, "unchanged": 0, "reassessed": 0, "alternating": 0, "reworded": 0, "kept_page_failed": 0, "skipped_no_pages": [], "at": now_iso()}
+               "added": 0, "changed": 0, "unchanged": 0, "reassessed": 0, "alternating": 0, "reworded": 0, "kept_page_failed": 0, "skipped_no_pages": [], "at": now_iso(),
+               "found_via_ok": 0, "found_via_not_read": 0}
     state = _read_state(conn, landscape)
     for c in companies:
         if only and c["slug"] not in only:
@@ -621,6 +705,8 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
                     summary["alternating"] += 1
                 if st == "changed" and origin == ORIGIN_REWORDED:
                     summary["reworded"] += 1
+    if not only:  # the Found-via pages are read on a full refresh
+        state["found_via"] = {"at": now_iso(), "pages": _read_found_via(conn, landscape, companies, robots, summary)}
     state["at"] = summary["at"]
     conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                  (f"landscape_read:{landscape}", json.dumps(state)))
@@ -636,13 +722,16 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
     last_change = None
     for c in sd["companies"]:
         eid = entity_id(c, conn)
-        cells, coverage, included = {}, None, None
+        cells, coverage, included, found_via = {}, None, None, None
         for r in conn.execute("""SELECT key, value, category, status, source_urls, as_of, valid_from FROM observations
                                  WHERE entity_id=? AND key LIKE ? AND valid_to IS NULL""", (eid, f"{landscape}:%")):
             dim = r["key"].split(":", 1)[1]
             v = loads(r["value"], {})
             if dim == "_coverage":
                 coverage = v.get("pages")
+                continue
+            if dim == "_found_via":
+                found_via = {"quotes": v.get("quotes", []), "as_of": r["as_of"], "category": r["category"]}
                 continue
             if dim == "_inclusion":
                 included = {k: x for k, x in v.items() if k not in ("method", "rules")}
@@ -659,12 +748,13 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
         n_changes = conn.execute("""SELECT COUNT(*) FROM changes WHERE entity_id=? AND key LIKE ? AND key NOT LIKE ? ESCAPE '\\'
                                     AND change_type='changed' AND origin=?""", (eid, f"{landscape}:%", META_KEYS.format(landscape), ORIGIN)).fetchone()[0]
         companies.append({"id": eid, "slug": c["slug"], "name": c["name"], "maker": c.get("maker"), "maker_source": c.get("maker_source"),
-                          "kind": c.get("kind"), "pages": c["pages"], "coverage": coverage, "inclusion": included, "cells": cells, "changes": n_changes,
+                          "kind": c.get("kind"), "pages": c["pages"], "coverage": coverage, "inclusion": included, "found_via": found_via, "cells": cells, "changes": n_changes,
                           "read_at": (state.get("companies") or {}).get(c["slug"], {}).get("at"),
                           "stated": sum(1 for d in DIM_IDS if (cells.get(d) or {}).get("stated") and not cells[d].get("testimonial_only")),
                           "customer_quoted": sum(1 for d in DIM_IDS if (cells.get(d) or {}).get("testimonial_only")),
                           "in_progress": sum(1 for d in DIM_IDS if (cells.get(d) or {}).get("pending_only"))})
     return {"landscape": landscape, "title": sd["title"], "selection": sd["selection"], "discovered_via": sd["discovered_via"],
+            "found_via_read": state.get("found_via"),
             "kind_note": sd.get("kind_note"), "method": METHOD,
             "dimensions": [{"id": d, "label": lbl, "description": desc} for d, lbl, desc, _ in DIMENSIONS],
             "companies": companies, "last_read": state.get("at"), "last_change": last_change,
@@ -673,7 +763,7 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
 
 
 CHANGE_KINDS = ("vendor_change", "first_recorded", "reassessed", "alternating", "reworded")
-META_KEYS = "{}:\\_%"  # LIKE pattern (ESCAPE '\\') for a landscape's own bookkeeping keys: _coverage, _inclusion
+META_KEYS = "{}:\\_%"  # LIKE pattern (ESCAPE '\\') for a landscape's own bookkeeping keys: _coverage, _inclusion, _found_via
 # (format it with "%" for every landscape, as NOT_A_MARKET_CHANGE_SQL does)
 
 
