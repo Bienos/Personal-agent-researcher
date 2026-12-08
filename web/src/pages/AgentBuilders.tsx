@@ -12,7 +12,7 @@ type Cell = {
   variants?: { stated: boolean; value: any; as_written?: string }[];
 };
 type Page = { url: string; status: string; detail?: string };
-type Inclusion = { tier: "builds_agents" | "is_an_agent" | null; quotes: Quote[]; as_of?: string };
+type Inclusion = { tier: "builds_agents" | "is_an_agent" | null; words?: string | null; quotes: Quote[]; as_of?: string; category?: string; source_urls?: string[] };
 type Company = {
   id: string; slug: string; name: string; maker?: string; maker_source?: string; kind?: string; pages: string[]; coverage?: Page[] | null; inclusion?: Inclusion | null;
   cells: Record<string, Cell>; changes: number; stated: number; customer_quoted: number; in_progress: number; read_at?: string | null;
@@ -152,7 +152,7 @@ export default function AgentBuilders() {
                       <tr key={c.id}>
                         <td className="sticky left-0 bg-panel z-10 min-w-[180px]">
                           <button type="button" onClick={() => setSel({ co: c, dim: null })} aria-label={`${c.name}: why it is listed`}
-                            title="Why it is listed, in the vendor's own words" className="font-medium text-left hover:underline">{c.name}</button>
+                            title="Why it is listed: the analyst's selection, and what the vendor's own pages say" className="font-medium text-left hover:underline">{c.name}</button>
                           <div className="text-[11.5px] text-faint" title="Analyst label, not evidence">{c.kind}{c.changes ? ` · ${c.changes} vendor change${c.changes > 1 ? "s" : ""}` : ""}</div>
                         </td>
                         {d.dimensions.map((x) => {
@@ -216,19 +216,32 @@ function QuoteList({ quotes, testid }: { quotes: Quote[]; testid?: string }) {
 
 function InclusionNote({ co }: { co: Company }) {
   const inc = co.inclusion;
+  const life = co.cells.lifecycle;
   return (
-    <div data-testid="inclusion">
-      <div className="font-medium mb-1">Why it is listed</div>
-      {!inc ? <div className="text-dim">Not read yet.</div> : inc.quotes.length ? (
+    <div data-testid="inclusion" className="space-y-2">
+      <div className="font-medium">Why it is listed</div>
+      <div className="text-dim">It is in the list by the analyst's selection (see “Found via”), which is not evidence.</div>
+      {!inc ? <div className="text-dim">Its pages have not been read yet.</div> : inc.quotes.length ? (
         <>
-          <div className="text-dim mb-2">{inc.tier === "builds_agents" ? "Its own pages say you build AI agents with it:" : "Its own pages describe it as an AI agent or AI employee:"}</div>
+          <div className="flex flex-wrap gap-2 items-center">
+            {inc.category ? <CategoryPill category={inc.category} /> : null}
+            <span className="text-dim">{inc.tier === "builds_agents" ? "Its own pages say you can build agents with it:"
+              : `Its own pages describe it with the words “${inc.words ?? "AI agent"}”:`}</span>
+          </div>
           <QuoteList quotes={inc.quotes} testid="inclusion-quotes" />
-          {inc.as_of ? <div className="text-faint mt-1">as of {inc.as_of}</div> : null}
+          {inc.as_of ? <div className="text-faint">as of {inc.as_of}</div> : null}
         </>
       ) : (
-        <div>None of the pages read has a sentence that names {co.name}, or is a headline in its own voice, saying it builds AI agents or is one.
-          It is listed from the analyst's selection (see “Found via”), which is not evidence.</div>
+        <div>No sentence on the pages read met the quoting rule. The rule needs a sentence that names {co.name} (or is a headline in its own voice)
+          and says you build agents with it or that it is an AI agent, employee, teammate or assistant. This is a narrow pattern, so it does
+          not mean the pages or the product say otherwise.</div>
       )}
+      {life?.stated ? (
+        <div>
+          <div className="font-medium mb-1 text-amber-500">Lifecycle notice on its pages</div>
+          <QuoteList quotes={life.quotes} testid="inclusion-lifecycle" />
+        </div>
+      ) : null}
     </div>
   );
 }

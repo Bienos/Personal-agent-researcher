@@ -132,7 +132,9 @@ PLAN_WORDS = _rx(r"\b(starter|starts?|pro|plus|business|basic|standard|premium|i
                  r"price|priced|plan|plans|license|licence|enterprise|scale|max|ultra|essentials?)\b")
 VOICE = _rx(r"\b(my (app|team|company|business|clients?|workflow|life|day)|I was able|I've been|I have been|I can kick|we've been|"
             r"changed how (I|we)|game[- ]?changer)\b")
-QUOTED = re.compile(r"“[^”]*(?:”|$)|\"[^\"]*(?:\"|$)")
+# A long quotation (27+ characters with its marks) is a testimonial shown on the vendor's page. A sentence that contains one,
+# not only one that starts inside it, is a quotation: relevanceai.com lays testimonials out as "Name Title, Company “...”".
+LONG_QUOTE = re.compile(r"“[^”]{25,}(?:”|$)|\"[^\"]{25,}(?:\"|$)")
 # A bulleted list under a header that denies its items is not a list of capabilities. Seen live on the Gemini Enterprise
 # docs (2026-12-08): "Antigravity in Gemini Enterprise doesn't support the following compliance certifications ...:"
 # followed by "- Service Organization Control (SOC) 1, SOC 2, and SOC 3".
@@ -159,8 +161,13 @@ IS_AN_AGENT = _rx(r"\b(ai|autonomous|personal|virtual)[- ](agent|employee|teamma
 HEADLINE = {"builds_agents": _rx(r"^" + BUILDS_VERB),
             "is_an_agent": _rx(r"^(meet )?your (own )?(personal )?(ai|autonomous|virtual)[- ]")}
 AI_WORD = _rx(r"\b(ai|llms?|gpt|agentic|autonomous)\b")
+HUMAN_AGENTS = _rx(r"\b(support|sales|service|human|live|field|travel|insurance|real[- ]estate|customer[- ]service|"
+                   r"call[- ]cent(er|re)|contact[- ]cent(er|re))\s+agents?\b")  # "makes your support agents more productive"
 GENERIC_ALIASES = {"agent", "agents"}  # "Zapier Agents" minus its maker leaves the bare word
 MAX_INCLUSION = 1  # the first qualifying sentence in page order; a second added nothing in the live dry run
+INCLUSION_RULES = hashlib.sha256("\x1f".join(
+    [BUILDS_AGENTS.pattern, IS_AN_AGENT.pattern, *(h.pattern for h in HEADLINE.values()), AI_WORD.pattern, HUMAN_AGENTS.pattern,
+     json.dumps(sorted(GENERIC_ALIASES)), str(MAX_INCLUSION)]).encode()).hexdigest()[:12]
 # A co-mention of providers counts only when two different providers are named: "using Gemini for your business, Gemini is
 # built on Google Cloud" (cloud.google.com, 2026-12-08) names one provider twice. A model and its maker are one provider.
 PROVIDER = {"openai": "openai", "gpt": "openai", "anthropic": "anthropic", "claude": "anthropic", "google": "google",
@@ -172,7 +179,7 @@ def _rules_fingerprint(did: str) -> str:
     and the guards every dimension shares. METHOD covers the code; this covers the patterns. A cell whose fingerprint
     changed is re-assessed rather than reported as a vendor change, and only that dimension's cells are affected."""
     pat = next(rx for d, _l, _h, rx in DIMENSIONS if d == did)
-    shared = [NEGATION, NOT_NEGATION, HEDGE, QUOTED, BOUNDARY, BULLET, DENYING_HEADER, INTEGRATION_CONTEXT, PLAN_WORDS, VOICE]
+    shared = [NEGATION, NOT_NEGATION, HEDGE, LONG_QUOTE, BOUNDARY, BULLET, DENYING_HEADER, INTEGRATION_CONTEXT, PLAN_WORDS, VOICE]
     parts = [pat.pattern, EXCLUDE[did].pattern if did in EXCLUDE else "", str(did in NO_NEGATION), str(did in NO_HEDGE), CHAT,
              json.dumps(sorted(NOT_A_NEW_NAME))] + [r.pattern for r in shared]
     if did == "model_choice":
@@ -255,8 +262,8 @@ def page_text(body_text: str, url: str) -> str:
 
 
 def _sentences(text: str) -> list[tuple[str, bool]]:
-    """[(sentence, inside_quotation)]. A sentence inside a long quotation (a testimonial shown on the vendor's page), or the
-    closing sentence of one, is marked so it is never taken as the vendor's own statement. The items of a bulleted list
+    """[(sentence, inside_quotation)]. A sentence inside or containing a long quotation (a testimonial shown on the vendor's
+    page), or the closing sentence of one, is marked so it is never taken as the vendor's own statement. The items of a bulleted list
     under a denying header ("X doesn't support the following:", "Limitations:") are left out: they are what it lacks."""
     out = []
     denied = False
@@ -269,7 +276,7 @@ def _sentences(text: str) -> list[tuple[str, bool]]:
             continue
         if not bullet:
             denied = line.endswith(":") and bool(DENYING_HEADER.search(NOT_NEGATION.sub(" ", line)))
-        spans = [(m.start(), m.end()) for m in QUOTED.finditer(line) if m.end() - m.start() >= 27]
+        spans = [(m.start(), m.end()) for m in LONG_QUOTE.finditer(line)]
         start = 0
         for a, b in [(m.start(), m.end()) for m in BOUNDARY.finditer(line)] + [(len(line), len(line))]:
             piece, off, start = line[start:a], start, b
@@ -278,7 +285,7 @@ def _sentences(text: str) -> list[tuple[str, bool]]:
                 continue
             lead = off + len(piece) - len(piece.lstrip())
             marks = s.count('"') + s.count("“") + s.count("”")
-            quoted = any(x <= lead < y for x, y in spans) or (s[-1] in "\"”" and marks % 2 == 1)
+            quoted = any(x < lead + len(s) and y > lead for x, y in spans) or (s[-1] in "\"”" and marks % 2 == 1)
             out.append((s, quoted))
     return out
 
@@ -413,14 +420,30 @@ def assess(pages: list[tuple[str, str]], company: dict | None = None) -> dict[st
     return res
 
 
-def inclusion(pages: list[tuple[str, str]], company: dict | None = None) -> dict:
-    """pages: [(url, text)] → {tier, quotes}: up to MAX_INCLUSION quotes of the best tier, in page order. Questions,
-    testimonials, negated or hedged sentences and lifecycle notices ("winding down the Agent Builder") never count."""
-    prod, makers = _aliases(company or {})
-    base = re.sub(r"\s*\(.*?\)\s*", " ", (company or {}).get("name", "")).strip().lower()
-    names = [n for n in {*prod, *makers, base} if len(n) >= 3 and n not in GENERIC_ALIASES]
+def inclusion_names(company: dict) -> list[str]:
+    """Lower-case names that identify a company in a sentence: product aliases, maker, and the name without its brackets."""
+    prod, makers = _aliases(company)
+    base = re.sub(r"\s*\(.*?\)\s*", " ", company.get("name", "")).strip().lower()
+    return sorted(n for n in {*prod, *makers, base} if len(n) >= 3 and n not in GENERIC_ALIASES)
+
+
+def _names_any(low: str, names) -> bool:
+    return any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", low) for n in names)
+
+
+def inclusion(pages: list[tuple[str, str]], company: dict | None = None, others: list[str] | None = None) -> dict:
+    """pages: [(url, text)] → {tier, words, quotes}: up to MAX_INCLUSION quotes of the best tier, in page order. `words` are
+    the matched words, so the UI can say exactly what the page says ("AI employee") rather than a broader label.
+
+    - builds_agents: a build verb, then agents. The sentence names the product, or is a headline in the vendor's voice that
+      names no other company in the list (`others`). Agents that are people ("support agents") never count.
+    - is_an_agent: the product is the subject ("Lindy is the AI employee ...", "Tasklet agents are persistent AI teammates"),
+      or a headline in the second person ("Your own AI assistant ...").
+    Questions, testimonials, negated or hedged sentences and lifecycle notices ("winding down the Agent Builder") never count."""
+    names = inclusion_names(company or {})
+    others = [n for n in (others or []) if n not in names]
     life = next(rx for d, _l, _h, rx in DIMENSIONS if d == "lifecycle")
-    found: dict[str, list[dict]] = {"builds_agents": [], "is_an_agent": []}
+    found: dict[str, list[tuple[dict, str]]] = {"builds_agents": [], "is_an_agent": []}
     seen: set[str] = set()
     for url, text in pages:
         for s, quoted in _sentences(text):
@@ -428,20 +451,27 @@ def inclusion(pages: list[tuple[str, str]], company: dict | None = None) -> dict
             if low in seen or s.endswith("?") or quoted or VOICE.search(s) or life.search(s):
                 continue
             seen.add(low)
-            named = any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", low) for n in names)
-            subject = any(re.match(r"(meet )?" + re.escape(n) + r"(?!\w)", low) for n in names)
+            named = _names_any(low, names)
             if not (named or AI_WORD.search(s)):
                 continue
             for tier, rx in (("builds_agents", BUILDS_AGENTS), ("is_an_agent", IS_AN_AGENT)):
-                if not [m for m in rx.finditer(s) if not _negated(s, m) and not _hedged(s, m)]:
+                ms = [m for m in rx.finditer(s) if not _negated(s, m) and not _hedged(s, m) and not HUMAN_AGENTS.search(m.group(0))]
+                if not ms:
                     continue
-                if ((subject if tier == "is_an_agent" else named) or HEADLINE[tier].search(s)) and len(found[tier]) < MAX_INCLUSION:
-                    found[tier].append({"text": s, "url": url})
+                headline = bool(HEADLINE[tier].search(s)) and not _names_any(low, others)
+                if tier == "builds_agents":
+                    ok = named or headline
+                else:  # the product is the subject of "is/are ... AI <noun>", within the first clause
+                    pred = [re.match(r"(meet )?" + re.escape(n) + r"( agents?)? (is|are)\b", low) for n in names]
+                    ok = headline or any(p and m.start() - p.end() <= 40 for p in pred for m in ms)
+                if ok and len(found[tier]) < MAX_INCLUSION:
+                    found[tier].append(({"text": s, "url": url}, ms[0].group(0)))
                 break
     for tier in ("builds_agents", "is_an_agent"):
         if found[tier]:
-            return {"tier": tier, "quotes": found[tier]}
-    return {"tier": None, "quotes": []}
+            words = found[tier][0][1]
+            return {"tier": tier, "words": words if tier == "is_an_agent" else None, "quotes": [q for q, _w in found[tier]]}
+    return {"tier": None, "words": None, "quotes": []}
 
 
 def _category(cell: dict) -> tuple[str, str]:
@@ -547,14 +577,18 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
                 continue
             for u in ok_urls:
                 upsert_source(conn, u, kind="primary", origin=ORIGIN)
-            inc = inclusion(pages, c)
+            inc = inclusion(pages, c, [n for o in companies if o["slug"] != c["slug"] for n in inclusion_names(o)])
             prev = conn.execute("SELECT value, source_urls FROM observations WHERE entity_id=? AND key=? AND valid_to IS NULL",
                                 (c["id"], f"{landscape}:_inclusion")).fetchone()
-            if not (prev and loads(prev["value"], {}).get("quotes") and not_read & set(loads(prev["source_urls"], []))):
-                # like coverage: its own key, kept in history, never a market change (see NOT_A_MARKET_CHANGE_SQL)
-                record_observation(conn, c["id"], f"landscape.{landscape}", f"{landscape}:_inclusion", inc,
-                                   category="vendor_claim" if inc["quotes"] else "unknown", origin=ORIGIN, as_of=read_at[:10],
-                                   significance=0.05, source_urls=sorted({q["url"] for q in inc["quotes"]}) or ok_urls)
+            pv = loads(prev["value"], {}) if prev else {}
+            if not (pv.get("quotes") and not_read & set(loads(prev["source_urls"], []))):
+                # like coverage: its own key, kept in history, never a market change (see NOT_A_MARKET_CHANGE_SQL).
+                # A change of method or rules is recorded as a re-assessment, as the cells are.
+                rules_changed = bool(prev) and (pv.get("method"), pv.get("rules")) != (METHOD, INCLUSION_RULES)
+                record_observation(conn, c["id"], f"landscape.{landscape}", f"{landscape}:_inclusion",
+                                   {**inc, "method": METHOD, "rules": INCLUSION_RULES},
+                                   category="vendor_claim" if inc["quotes"] else "unknown", origin=ORIGIN_REASSESSED if rules_changed else ORIGIN,
+                                   as_of=read_at[:10], significance=0.05, source_urls=sorted({q["url"] for q in inc["quotes"]}) or ok_urls)
             for did, cell in assess(pages, c).items():
                 key = f"{landscape}:{did}"
                 prev = conn.execute("SELECT value, source_urls FROM observations WHERE entity_id=? AND key=? AND valid_to IS NULL",
@@ -611,7 +645,8 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
                 coverage = v.get("pages")
                 continue
             if dim == "_inclusion":
-                included = {**v, "as_of": r["as_of"]}
+                included = {k: x for k, x in v.items() if k not in ("method", "rules")}
+                included.update(as_of=r["as_of"], category=r["category"], source_urls=loads(r["source_urls"], []))
                 continue
             v.pop("method", None)
             v.pop("pages_hash", None)
@@ -639,6 +674,7 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
 
 CHANGE_KINDS = ("vendor_change", "first_recorded", "reassessed", "alternating", "reworded")
 META_KEYS = "{}:\\_%"  # LIKE pattern (ESCAPE '\\') for a landscape's own bookkeeping keys: _coverage, _inclusion
+# (format it with "%" for every landscape, as NOT_A_MARKET_CHANGE_SQL does)
 
 
 def changes(conn: sqlite3.Connection, landscape: str = "agent_builders", limit: int = 100,
@@ -666,4 +702,4 @@ def changes(conn: sqlite3.Connection, landscape: str = "agent_builders", limit: 
 # Landscape rows that are not vendor changes (first reads, re-assessments, coverage, inclusion) or that say "not stated" stay out of
 # the global change feed and the briefing, where "not stated" could be read as "lacks it".
 NOT_A_MARKET_CHANGE_SQL = ("NOT (c.origin LIKE 'landscape%' AND (c.origin != 'landscape' OR c.change_type != 'changed' "
-                           "OR c.key LIKE '%:\\_%' ESCAPE '\\' OR c.new_value LIKE '[not\\_stated]%' ESCAPE '\\'))")
+                           f"OR c.key LIKE '{META_KEYS.format('%')}' ESCAPE '\\' OR c.new_value LIKE '[not\\_stated]%' ESCAPE '\\'))")

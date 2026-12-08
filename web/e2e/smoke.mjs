@@ -60,7 +60,7 @@ await page.getByLabel("Filter companies").fill("");
     const box = page.locator('[data-testid="inclusion"]');
     const ok = co.inclusion.quotes.length
       ? (await box.locator('[data-testid="inclusion-quotes"] a[href^="http"]').count()) > 0 && (await box.innerText()).includes(co.inclusion.quotes[0].text.slice(0, 40))
-      : /None of the pages read/.test(await box.innerText());
+      : /No sentence on the pages read met the quoting rule/.test(await box.innerText());
     check(ok, `the company drawer says why ${co.name} is listed (${co.inclusion.quotes.length ? "vendor quote" : "no quote: analyst's selection"})`);
     await page.keyboard.press("Escape");
   }

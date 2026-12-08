@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 176 passed |
+| Backend tests (`pytest -q tests`) | 179 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -62,19 +62,28 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - #84 (rule fingerprints): 40 of 40 pages, 225 cells re-assessed, no vendor changes.
     - #85 (Gemini and Copilot Studio pages, two new rules): 51 of 51 pages, 225 cells re-assessed (the shared guards changed every fingerprint), no vendor changes.
     - #86 (inclusion quotes): 51 of 51 pages, 225 cells unchanged; 15 inclusion rows recorded, none in either change feed.
+    - #87 (evidence-audit fixes): 51 of 51 pages, 225 cells re-assessed (the testimonial rule is a shared guard, so every fingerprint changed), no vendor changes. No cell's stated or customer-quote status changed.
     - Two #73 rows caused by my own seed and regex edits (Viktor, Copilot Studio) were relabelled `reassessed`, with an audit-log entry each.
   - **Why each company is listed (2026-12-08).** Selecting a company's name opens its drawer. The drawer quotes the vendor's own sentence that says you build AI agents with it (`builds_agents`) or that it is itself an AI agent or AI employee (`is_an_agent`). The quote comes from the pages already read. The selection stays the analyst's; the quote only shows whether the vendor's pages support it.
-    - A sentence counts only when it names the product or its maker, or is a headline in the vendor's own voice ("Build AI agents …", "Your AI assistant …"). For "is an agent", the product must be the subject. Questions, testimonials, negated or hedged sentences and lifecycle notices never count.
+    - A sentence counts only when it names the product or its maker, or is a headline in the vendor's own voice ("Build AI agents …", "Your AI assistant …") that names no other company in the list. For "is an agent", the product must be the subject of "is/are … AI <noun>". Agents who are people ("support agents") never count, and neither do questions, testimonials, negated or hedged sentences or lifecycle notices.
+    - The drawer shows the evidence category and repeats that membership is the analyst's selection. For "is an agent" it uses the page's own words ("AI assistant", "AI employee"), not a broader label. With no quote, it says that no sentence met the quoting rule, which is a narrow pattern. It does not say the pages lack such a sentence. A lifecycle notice on the company's pages is shown beside the quote (OpenAI's Agent Builder wind-down).
+    - **Evidence audit (2026-12-08), fixed and tested.** The independent audit found no wrong live row, but these latent problems:
+      - A testimonial laid out as "Name Title, Company “quote”" (relevanceai.com) was not detected. Now any sentence containing a long quotation counts as one, for the cells too.
+      - The labels claimed more than the matcher established.
+      - The no-quote text overstated what the rule can know.
+      - The category was not shown.
+      - A rule change would have looked like a vendor change: inclusion rows now carry the method and a rule fingerprint, and a change of rules is a re-assessment.
+      - The product page's Changes tab listed landscape bookkeeping, first reads and re-assessments. It now applies the global feed's filter, so Lindy's tab went from 107 rows to 37.
     - Each rule came from a live dry run on a copy of the store. Before them, the quotes included a problem statement ("every team builds agents"), a customer-story headline, a webinar title, a docs instruction and OpenAI's wind-down notice.
     - Live (#86): 13 of 15 companies have a quote (11 `builds_agents`, 2 `is_an_agent`). Relevance AI and Relay.app have none on the pages read; the drawer says so and points to "Found via".
-    - Stored as `<landscape>:_inclusion` observations with history. Like `_coverage`, they never count as vendor changes and stay out of the landscape log, the global feed and the briefing (bookkeeping keys are excluded by one `META_KEYS` pattern).
+    - Stored as `<landscape>:_inclusion` observations with history. Like `_coverage`, they never count as vendor changes and stay out of the landscape log, the global feed and the briefing (bookkeeping keys are excluded by the `META_KEYS` pattern, which the global-feed filter is built from).
   - Live signals seen:
     - Relay.app says it shut down in September 2026.
     - OpenAI says it is winding down Agent Builder (gone from 30 Nov 2026).
     - MindStudio says it is now Remy.
     - Viktor states "SOC 2 Type 1" and says its Type II audit is in progress.
     - Lindy's pricing page alternated between $29.99/mo and $49.99/mo across reads.
-  - Tested by `tests/test_landscape.py` (25 tests, including every audit probe, alternation, rewording, rule fingerprints, repeated providers, denying lists and inclusion quotes) and e2e (in-progress cell drawer; vendor-changes-only feed; why a company is listed, with and without a quote). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
+  - Tested by `tests/test_landscape.py` (28 tests, including the evidence-audit probes, including every audit probe, alternation, rewording, rule fingerprints, repeated providers, denying lists and inclusion quotes) and e2e (in-progress cell drawer; vendor-changes-only feed; why a company is listed, with and without a quote). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
 - **Exa ready for a key.** Exa turns on when `EXA_API_KEY` is set, or when a network secret for `api.exa.ai` (header `x-api-key`) reaches it, verified by `python -m doddy_os check-providers`, `POST /api/research/providers/check` or the "Check Exa key" button. Without a key, Exa answers 401 or 402 (an offer to pay per request), and the app records "no key". It never pays. The live check on 2026-12-08 reported `no_key`. Tested.
 - **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.

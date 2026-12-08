@@ -62,7 +62,9 @@ def product_detail(conn: sqlite3.Connection, pid: str) -> dict | None:
                                  (pid, pid)))
     studies = rows(conn.execute("""SELECT id, title, url, published, summary FROM documents WHERE kind='study'
                                    AND EXISTS (SELECT 1 FROM json_each(json_extract(attrs,'$.product_ids')) WHERE value=?)""", (slug,)))
-    changes = rows(conn.execute("SELECT * FROM changes WHERE entity_id=? ORDER BY COALESCE(event_date, detected_at) DESC LIMIT 200", (pid,)), ("source_urls",))
+    from .landscape import NOT_A_MARKET_CHANGE_SQL  # landscape bookkeeping, first reads and re-assessments are not product changes
+    changes = rows(conn.execute(f"""SELECT * FROM changes c WHERE c.entity_id=? AND {NOT_A_MARKET_CHANGE_SQL}
+                                    ORDER BY COALESCE(c.event_date, c.detected_at) DESC LIMIT 200""", (pid,)), ("source_urls",))
     return {"entity": {**dict(e), "attrs": json.loads(e["attrs"])}, "current": current, "history": history, "scores": scores,
             "feedback": fb, "edges": edges, "studies": studies, "changes": changes}
 
