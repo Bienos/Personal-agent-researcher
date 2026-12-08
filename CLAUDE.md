@@ -22,6 +22,7 @@ cd server && uv venv && uv pip install -e '.[dev]'
 cd web && npm install && npm run dev         # dev server proxies /api → :8000
 npx tsc -b --noEmit && npx vite build        # typecheck + build into web/dist
 node e2e/smoke.mjs                           # browser e2e against :8000 (needs built web/dist)
+node e2e/flows.mjs                           # write flows on a throwaway copy of the store (port 8010)
 ```
 
 ## Non-negotiable rules

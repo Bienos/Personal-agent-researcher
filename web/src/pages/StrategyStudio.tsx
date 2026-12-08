@@ -32,7 +32,7 @@ export default function StrategyStudio() {
         { id: "positioning", label: "Positioning" },
         { id: "roadmap", label: "30/60/90 roadmap" },
       ]} />
-      {tab === "questions" && <Questions />}
+      {tab === "questions" && <Questions onLog={(draft) => { setTab("journal"); setEditing({ id: null, draft }); }} />}
       {tab === "journal" && <Journal onEdit={(id, draft) => setEditing({ id, draft })} />}
       {tab === "positioning" && <Positioning />}
       {tab === "roadmap" && <Roadmap onLog={(draft) => { setTab("journal"); setEditing({ id: null, draft }); }} />}
@@ -54,7 +54,7 @@ function QCard({ n, q, to, toLabel, children, loading, error }: { n: number; q: 
   );
 }
 
-function Questions() {
+function Questions({ onLog }: { onLog: (d: Draft) => void }) {
   const recs = useApi<any[]>("/api/doddy/recommendations");
   const doddy = useApi<any>("/api/doddy");
   const fail = useApi<any>("/api/failures");
@@ -179,10 +179,16 @@ function Questions() {
         <QCard n={10} q="Which experiments would reduce uncertainty most?" to="/opportunities" toLabel="Opportunity Radar" loading={opp.isLoading} error={opp.error}>
           <ul className="space-y-1.5 text-[12.5px]">
             {(opp.data?.items ?? []).filter((i: any) => i.status === "hypothesis" && i.experiments?.length).slice(0, 4).map((i: any) => (
-              <li key={i.id}><div className="font-medium">{i.title} <span className="num text-faint text-[11px]">{i.score?.toFixed(2)}</span></div><div className="text-dim">{i.experiments[0]}</div></li>
+              <li key={i.id}><div className="font-medium">{i.title} <span className="num text-faint text-[11px]">{i.score?.toFixed(2)}</span></div>
+                <div className="text-dim">{i.experiments[0]}{" "}
+                  <button className="text-[11.5px] text-accent whitespace-nowrap" data-testid="track-experiment" onClick={() => onLog({
+                    ...EMPTY, title: `Experiment: ${i.experiments[0]}`.slice(0, 300), confidence: "",
+                    context: `Validation experiment for the opportunity "${i.title}". The opportunity stays a hypothesis until an experiment validates it.`,
+                    evidence: `/opportunities (opportunity ${i.id}, score ${i.score?.toFixed(2) ?? "?"})`,
+                  })}>Track as experiment</button></div></li>
             ))}
           </ul>
-          <div className="text-faint text-[11px] mt-1">Top-scored opportunities still at “hypothesis” status, first proposed experiment each.</div>
+          <div className="text-faint text-[11px] mt-1">Top-scored opportunities still at “hypothesis” status, first proposed experiment each. Tracking one opens it in the decision journal: add success criteria and a review date, then record the outcome.</div>
         </QCard>
         <QCard n={11} q="What don't we know yet (research blind spots)?" to="/research-ops" toLabel="Research Ops" loading={met.isLoading} error={met.error}>
           <div className="flex flex-wrap gap-1">

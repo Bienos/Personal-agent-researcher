@@ -5,9 +5,10 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 164 passed |
+| Backend tests (`pytest -q tests`) | 166 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
+| Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
 | Evidence-integrity audit | 4 HIGH fixed and tested; MEDIUM/LOW: see table below |
 
@@ -65,6 +66,12 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
   - The gate (at least 30 reviews and precision of 0.8 or more) reports `insufficient_reviews`, `pass` or `fail`. A failing current extractor becomes an `extraction` improvement proposal, and precision is part of the research metrics.
   - Tested (`tests/test_review.py`, 4 tests) and checked in e2e.
   - The first live sample (job #75, 2026-W50) holds 30 of the 159 `rule:v5` claims, waiting for a person to review.
+- **Scenarios and experiments.**
+  - Unit Economics scenarios are saved views: save, reload, load and (new) delete.
+  - An opportunity's proposed validation experiment can be tracked from Strategy Studio question 10 ("Track as experiment"). It opens a decision journal entry prefilled with the experiment's wording, the opportunity and a link to it, and confidence left unset. Success criteria, review date and outcome are filled in by a person.
+  - `POST /api/decisions` now refuses an unknown status, as `PUT` did, and `PUT` on a missing decision answers 404.
+  - `Button` now passes `aria-label` through, so icon-only buttons get an accessible name.
+  - Tested (`tests/test_api.py`) and by `e2e/flows.mjs`. The flows copy the store with SQLite's online backup and serve the copy on port 8010, so they never write to the live store; after the 2026-12-08 run the live journal and saved views were unchanged.
 - **Provider cache reuse** (migration 8, `research/pipeline.py`).
   - Each live provider call stores what it returned (`provider_results`, up to 20 items per call, pruned after the longest cache TTL).
   - A later cache hit re-surfaces those items for the new question instead of only counting the hit. They go through that question's relevance gate and dedupe like live items, are marked `from_cache`, and are not counted as new.

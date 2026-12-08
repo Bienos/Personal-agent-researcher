@@ -56,3 +56,20 @@ def test_guarded_proposal_needs_human_confirmation(client, seeded):
     assert r.status_code == 409
     r = client.patch(f"/api/research/proposals/{pid}", json={"status": "promoted", "human_confirmed": True})
     assert r.status_code == 200
+
+
+def test_decision_journal_validates_status_and_persists_edits(client):
+    body = {"title": "Experiment: run 10 memory tasks", "status": "proposed", "evidence": ["/opportunities"], "confidence": None}
+    assert client.post("/api/decisions", json={**body, "status": "maybe"}).status_code == 400   # create validated like update
+    did = client.post("/api/decisions", json=body).json()["id"]
+    assert client.put(f"/api/decisions/{did}", json={**body, "status": "accepted", "success_criteria": "≥7 of 10 tasks"}).status_code == 200
+    row = next(d for d in client.get("/api/decisions").json() if d["id"] == did)
+    assert row["status"] == "accepted" and row["success_criteria"] == "≥7 of 10 tasks" and row["confidence"] is None
+    assert client.put("/api/decisions/999999", json=body).status_code == 404
+
+
+def test_saved_scenarios_round_trip_and_delete(client):
+    vid = client.post("/api/views", json={"workspace": "economics", "name": "e2e", "state": {"inputs": {"price": 12}}}).json()["id"]
+    assert any(v["id"] == vid and v["state"]["inputs"]["price"] == 12 for v in client.get("/api/views?workspace=economics").json())
+    assert client.delete(f"/api/views/{vid}").status_code == 200
+    assert all(v["id"] != vid for v in client.get("/api/views?workspace=economics").json())

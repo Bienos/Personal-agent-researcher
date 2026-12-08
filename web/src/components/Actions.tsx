@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, Download, Save } from "lucide-react";
+import { Bookmark, BookmarkCheck, Download, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { download, useApi, useApiMutation } from "../lib/api";
 import { Button } from "./ui";
@@ -39,20 +39,26 @@ export function ExportButton({ dataset }: { dataset: string }) {
 export function SavedViews<T extends object>({ workspace, state, onLoad }: { workspace: string; state: T; onLoad: (s: T) => void }) {
   const views = useApi<any[]>(`/api/views?workspace=${workspace}`);
   const save = useApiMutation("POST", () => "/api/views", ["/api/views"]);
+  const del = useApiMutation("DELETE", (v: { id: number }) => `/api/views/${v.id}`, ["/api/views"]);
   const [name, setName] = useState("");
+  const [loaded, setLoaded] = useState<{ id: number; name: string } | null>(null);
   return (
     <div className="inline-flex items-center gap-1.5">
       <select aria-label="Load saved view" className="bg-panel border border-line rounded-lg px-2 py-1 text-[12px]" value=""
-        onChange={(e) => { const v = views.data?.find((x) => String(x.id) === e.target.value); if (v) onLoad(v.state); }}>
+        onChange={(e) => { const v = views.data?.find((x) => String(x.id) === e.target.value); if (v) { onLoad(v.state); setLoaded({ id: v.id, name: v.name }); } }}>
         <option value="">Saved views ({views.data?.length ?? 0})</option>
         {views.data?.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
       </select>
+      {loaded && (
+        <Button size="sm" variant="ghost" title={`Delete the saved view "${loaded.name}"`} aria-label={`Delete saved view ${loaded.name}`} disabled={del.isPending}
+          onClick={() => del.mutate({ id: loaded.id }, { onSuccess: () => setLoaded(null) })}><Trash2 size={12} /></Button>
+      )}
       <input aria-label="View name" value={name} onChange={(e) => setName(e.target.value)} placeholder="View name"
         className="bg-panel border border-line rounded-lg px-2 py-1 text-[12px] w-28" />
       <Button size="sm" disabled={!name || save.isPending} onClick={() => save.mutate({ workspace, name, state } as any, { onSuccess: () => setName("") })}>
         <Save size={12} />Save
       </Button>
-      {save.error && <span className="text-[11px] text-red-500">{save.error.message}</span>}
+      {(save.error || del.error) && <span className="text-[11px] text-red-500">{(save.error ?? del.error)?.message}</span>}
     </div>
   );
 }

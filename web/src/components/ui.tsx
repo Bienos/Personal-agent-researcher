@@ -68,12 +68,12 @@ export function CategoryPill({ category }: { category?: string | null }) {
   return <Badge color={m.color}>{m.label}</Badge>;
 }
 
-export function Button({ children, onClick, variant = "default", disabled, type = "button", title, className, size = "md" }: {
+export function Button({ children, onClick, variant = "default", disabled, type = "button", title, className, size = "md", "aria-label": ariaLabel }: {
   children: ReactNode; onClick?: () => void; variant?: "default" | "primary" | "ghost" | "danger"; disabled?: boolean;
-  type?: "button" | "submit"; title?: string; className?: string; size?: "sm" | "md";
+  type?: "button" | "submit"; title?: string; className?: string; size?: "sm" | "md"; "aria-label"?: string;
 }) {
   return (
-    <button type={type} title={title} onClick={onClick} disabled={disabled}
+    <button type={type} title={title} aria-label={ariaLabel} onClick={onClick} disabled={disabled}
       className={clsx("inline-flex items-center gap-1.5 rounded-lg border font-medium transition disabled:opacity-50 disabled:cursor-not-allowed",
         size === "sm" ? "px-2 py-1 text-[12px]" : "px-3 py-1.5 text-[13px]",
         variant === "primary" && "bg-accent text-white border-accent hover:opacity-90",

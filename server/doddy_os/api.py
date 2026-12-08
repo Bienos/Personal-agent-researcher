@@ -451,8 +451,13 @@ def decisions(conn=Depends(db)):
     return rows(conn.execute("SELECT * FROM decisions ORDER BY updated_at DESC"), ("alternatives", "evidence", "counter_evidence"))
 
 
+DECISION_STATUSES = ("proposed", "accepted", "rejected", "superseded", "reviewed")
+
+
 @app.post("/api/decisions")
 def decision_create(d: DecisionIn, actor=Depends(writer), conn=Depends(db)):
+    if d.status not in DECISION_STATUSES:
+        raise HTTPException(400, "bad status")
     i = conn.execute("""INSERT INTO decisions(title,context,decision,alternatives,evidence,counter_evidence,risks,expected_value,confidence,
                         success_criteria,status,review_at,outcome,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (d.title, d.context, d.decision, dumps(d.alternatives), dumps(d.evidence), dumps(d.counter_evidence), d.risks,
@@ -463,8 +468,10 @@ def decision_create(d: DecisionIn, actor=Depends(writer), conn=Depends(db)):
 
 @app.put("/api/decisions/{did}")
 def decision_update(did: int, d: DecisionIn, actor=Depends(writer), conn=Depends(db)):
-    if d.status not in ("proposed", "accepted", "rejected", "superseded", "reviewed"):
+    if d.status not in DECISION_STATUSES:
         raise HTTPException(400, "bad status")
+    if not conn.execute("SELECT 1 FROM decisions WHERE id=?", (did,)).fetchone():
+        raise HTTPException(404, "no such decision")
     conn.execute("""UPDATE decisions SET title=?,context=?,decision=?,alternatives=?,evidence=?,counter_evidence=?,risks=?,expected_value=?,
                     confidence=?,success_criteria=?,status=?,review_at=?,outcome=?,updated_at=? WHERE id=?""",
                  (d.title, d.context, d.decision, dumps(d.alternatives), dumps(d.evidence), dumps(d.counter_evidence), d.risks,
