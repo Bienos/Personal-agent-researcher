@@ -12,17 +12,18 @@ type Cell = {
   variants?: { stated: boolean; value: any; as_written?: string }[];
 };
 type Page = { url: string; status: string; detail?: string };
-type NamedIn = { url: string; text: string; as_written: string };
+type NamedIn = { url: string; text: string; as_written: string; first_read?: string; own_site?: boolean; current_rules?: boolean; longer?: string };
+type FoundViaRead = { at: string; pages: FoundViaPage[] };
 type FoundViaPage = { url: string; status: string; names?: string[]; detail?: string };
 type Inclusion = { tier: "builds_agents" | "is_an_agent" | null; words?: string | null; quotes: Quote[]; as_of?: string; category?: string; source_urls?: string[] };
 type Company = {
   id: string; slug: string; name: string; maker?: string; maker_source?: string; kind?: string; pages: string[]; coverage?: Page[] | null; inclusion?: Inclusion | null;
-  found_via?: { quotes: NamedIn[]; as_of?: string; category?: string } | null;
+  found_via?: { quotes: NamedIn[]; near_misses?: NamedIn[]; as_of?: string; since?: string; category?: string } | null;
   cells: Record<string, Cell>; changes: number; stated: number; customer_quoted: number; in_progress: number; read_at?: string | null;
 };
 type Dim = { id: string; label: string; description: string };
 type Matrix = {
-  title: string; selection: string; kind_note?: string; discovered_via: string[]; found_via_read?: { at: string; pages: FoundViaPage[] } | null; dimensions: Dim[]; companies: Company[];
+  title: string; selection: string; kind_note?: string; discovered_via: string[]; found_via_read?: FoundViaRead | null; dimensions: Dim[]; companies: Company[];
   last_read?: string | null; last_change?: string | null; note: string; method: string;
 };
 type Change = {
@@ -194,7 +195,7 @@ export default function AgentBuilders() {
                     </ul>)}
                 </Q>
               </Card>
-              <CellDrawer sel={sel} onClose={() => setSel(null)} />
+              <CellDrawer sel={sel} fv={d.found_via_read ?? null} onClose={() => setSel(null)} />
             </div>
           );
         }}
@@ -223,10 +224,58 @@ function QuoteList({ quotes, testid }: { quotes: Quote[]; testid?: string }) {
 function foundViaText(p: FoundViaPage, total: number): string {
   if (p.status !== "ok") return `not read: ${p.detail ?? p.status.replace(/_/g, " ")}`;
   const n = p.names?.length ?? 0;
-  return n ? `names ${n} of the ${total} listed` : "names none of the listed companies";
+  return n ? `${n} of the ${total} listed matched as written` : "none of the listed matched as written";
 }
 
-function InclusionNote({ co }: { co: Company }) {
+function FoundVia({ co, fv }: { co: Company; fv: FoundViaRead | null }) {
+  const f = co.found_via;
+  const notRead = new Set((fv?.pages ?? []).filter((p) => p.status !== "ok").map((p) => p.url));
+  const anyRead = (fv?.pages ?? []).some((p) => p.status === "ok");
+  const whose = (q: NamedIn) => (q.own_site ? `${co.name}'s own page` : "a third-party page");
+  return (
+    <div data-testid="found-via-named" className="space-y-2">
+      <div className="flex flex-wrap gap-2 items-center">
+        <span className="font-medium">Named on the “Found via” pages</span>
+        {f?.category ? <CategoryPill category={f.category} /> : null}
+      </div>
+      {!f ? (
+        <div className="text-dim">{fv && !anyRead ? `None of the “Found via” pages could be read on the last refresh (${fv.at.slice(0, 10)}).`
+          : "Those pages have not been read yet."}</div>
+      ) : f.quotes.length ? (
+        <>
+          <div className="text-dim">Where the name appears, quoted. These pages show where the name was found, not what the product can do.</div>
+          <div className="space-y-3" data-testid="found-via-quotes">
+            {f.quotes.map((q, i) => (
+              <blockquote key={i} className="border-l-2 border-line pl-3">
+                <div>“{q.text}”</div>
+                <div className="mt-1 text-faint text-[12px]">
+                  <SourceLink url={q.url} label={pageLabel(q.url)} /> · {whose(q)}{q.first_read ? ` · first read ${q.first_read}` : ""}
+                  {notRead.has(q.url) ? " · this page could not be read on the last refresh, so this is what it said before" : ""}
+                  {q.current_rules === false ? " · matched under earlier matching rules" : ""}
+                </div>
+              </blockquote>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div>Not matched as written on the “Found via” pages that could be read. The naming rule is narrow (the name, as written, with a
+          product cue), so a page may still mention it in another way.</div>
+      )}
+      {f?.near_misses?.length ? (
+        <div data-testid="found-via-near-misses" className="space-y-2">
+          {f.near_misses.map((q, i) => (
+            <div key={i} className="text-dim">
+              “{q.as_written}” appears on <SourceLink url={q.url} label={pageLabel(q.url)} /> only as part of “{q.longer}”, which may be
+              another product's name, so it is not counted: “{q.text}”
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function InclusionNote({ co, fv }: { co: Company; fv: FoundViaRead | null }) {
   const inc = co.inclusion;
   const life = co.cells.lifecycle;
   return (
@@ -248,15 +297,7 @@ function InclusionNote({ co }: { co: Company }) {
           and says you build agents with it or that it is an AI agent, employee, teammate or assistant. This is a narrow pattern, so it does
           not mean the pages or the product say otherwise.</div>
       )}
-      <div data-testid="found-via-named">
-        <div className="font-medium mb-1">Named on the “Found via” pages</div>
-        {!co.found_via ? <div className="text-dim">Those pages have not been read yet.</div> : co.found_via.quotes.length ? (
-          <>
-            <div className="text-dim mb-2">Where the name appears, quoted. These pages show where the name was found, not what the product can do.</div>
-            <QuoteList quotes={co.found_via.quotes.map((q) => ({ text: q.text, url: q.url }))} testid="found-via-quotes" />
-          </>
-        ) : <div>Not named, as written, on any “Found via” page that could be read.</div>}
-      </div>
+      <FoundVia co={co} fv={fv} />
       {life?.stated ? (
         <div>
           <div className="font-medium mb-1 text-amber-500">Lifecycle notice on its pages</div>
@@ -267,7 +308,7 @@ function InclusionNote({ co }: { co: Company }) {
   );
 }
 
-function CellDrawer({ sel, onClose }: { sel: { co: Company; dim: Dim | null } | null; onClose: () => void }) {
+function CellDrawer({ sel, fv, onClose }: { sel: { co: Company; dim: Dim | null } | null; fv: FoundViaRead | null; onClose: () => void }) {
   const cell = useMemo(() => (sel?.dim ? sel.co.cells[sel.dim.id] : undefined), [sel]);
   const pages: Page[] = sel ? (sel.co.coverage ?? sel.co.pages.map((u) => ({ url: u, status: "not read yet" }))) : [];
   const nRead = pages.filter((p) => p.status === "ok").length;
@@ -275,7 +316,7 @@ function CellDrawer({ sel, onClose }: { sel: { co: Company; dim: Dim | null } | 
     <Drawer open={!!sel} onClose={onClose} title={sel ? (sel.dim ? `${sel.co.name} · ${sel.dim.label}` : sel.co.name) : ""}>
       {sel && (
         <div className="space-y-4 text-[13px]">
-          {!sel.dim ? <InclusionNote co={sel.co} /> : <div className="text-dim">{sel.dim.description}</div>}
+          {!sel.dim ? <InclusionNote co={sel.co} fv={fv} /> : <div className="text-dim">{sel.dim.description}</div>}
           {!sel.dim ? null : !cell ? <div>Not read yet. Queue a refresh to read {sel.co.name}'s pages.</div> : (
             <>
               <div className="flex flex-wrap gap-2 items-center">

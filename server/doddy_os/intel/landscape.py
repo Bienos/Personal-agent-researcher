@@ -476,49 +476,120 @@ def inclusion(pages: list[tuple[str, str]], company: dict | None = None, others:
 
 # "Found via" pages: the roundups and articles the analyst found the names in. They are read only to record which listed
 # companies each page names, with the sentence; they are never evidence of what a product can do. Names are matched as
-# written (case-sensitive), and a one-word name ("Dust", "Relay.app", "Viktor") also needs an AI or automation word nearby,
-# because it can be an ordinary word or a person's name.
+# written (case-sensitive) and must end where the name ends ("Gemini Enterprise Agent Platform" is a longer name, possibly
+# another product; that is kept as a near miss, not counted). A word directly before the name that is capitalised or
+# possessive ("Coinbase AgentKit", "Inngest's AgentKit") makes it another company's product, unless it is the maker. A
+# one-word name ("Dust", "Lindy", "Viktor", "Remy") can be an ordinary word or a person, so it also needs a product cue right
+# after it: "is a/an … platform", ", an AI … tool", "lets/helps/offers …" in a sentence about AI or automation, a generic
+# suffix ("Gumloop Pricing", "n8n Cloud", "Tasklet Review"), or a list entry or table row that is the name itself.
 NAME_CONTEXT = _rx(r"\b(ai|agents?|agentic|automat\w*|workflows?|platforms?|builders?|assistants?|tools?|startup|copilot|llms?)\b")
 GENERIC_NAME_FORMS = GENERIC_ALIASES | {"agent builder"}  # roundups write "AI Agent Builder" for many products
-FOUND_VIA_RULES = hashlib.sha256("\x1f".join([NAME_CONTEXT.pattern, json.dumps(sorted(GENERIC_NAME_FORMS)), "forms:v1", "heading:v1", "longer-name:v1"]).encode()).hexdigest()[:12]
+NAME_SUFFIX = r"(?:AI|Pricing|Prices?|Reviews?|Plans?|Features?|Overview|Alternatives?|Pros|Cons|Cloud)"
+PRODUCT_NOUN = (r"(platforms?|tools?|builders?|assistants?|agents?|apps?|startups?|frameworks?|copilots?|workspaces?|chatbots?|"
+                r"suites?|sdks?|software|solutions?|automations?|workflows?|integrations?)")
+AI_ROLE = r"(ai|agentic|autonomous|virtual|digital)\s+(employees?|coworkers?|co-workers?|colleagues?|teammates?|workers?|interns?)"
+_MODIFIERS = r"(?:(?!(?:at|of|for|in|on|with|from|by|to|who|which|that|and|or|our|my|his|her|their|your)\b)[\w.-]+\s+){0,4}"
+NOUN_CUE = re.compile(r"^(?:\s*,\s*|\s+(?:is|was|are|remains|became)\s+(?:also\s+)?)(?:a|an|the|one of the)\s+" + _MODIFIERS
+                      + r"(?:" + PRODUCT_NOUN + r"|" + AI_ROLE + r")\b", I)
+VERB_CUE = re.compile(r"^\s+(?:also\s+)?(lets|helps|offers|provides|connects|builds|automates|gives|allows|enables|integrates|"
+                      r"supports|turns|runs|deploys|orchestrates)\b", I)
+RENAME_CUE = re.compile(r"^\s+(?:is now called|is now known as|has been renamed|was renamed|rebranded|\(formerly)\b", I)
+RENAMED_TO = re.compile(r"\b(?:now called|now known as|renamed(?: to| as)?|rebranded(?: to| as)?|formerly)\s+$", I)
+SUFFIX_CUE = re.compile(r"^\s+(?:" + NAME_SUFFIX + r"|products?|" + PRODUCT_NOUN + r")\b")  # "Agentforce product", "Gumloop Pricing"
+LEAD_WORDS = {w.lower() for w in (
+    "the a an and or but with without using use try meet like unlike while both then also only pick choose consider compare best "
+    "top vs versus for in on at by from to of if is was our my your their its this that these those each every some many most "
+    "other another plus not so because although though why how what when where which who here there new see read").split()}
+FOUND_VIA_RULES = hashlib.sha256("\x1f".join([NAME_CONTEXT.pattern, json.dumps(sorted(GENERIC_NAME_FORMS)), NAME_SUFFIX, NOUN_CUE.pattern,
+                                              VERB_CUE.pattern, RENAME_CUE.pattern, RENAMED_TO.pattern, json.dumps(sorted(LEAD_WORDS)), "forms:v2",
+                                              "entry:v2", "near:v1", "after:v1", "unquoted-first:v1", "maker-possessive:v1"]).encode()).hexdigest()[:12]
 
 
-def name_forms(company: dict) -> list[str]:
+def name_forms(company: dict) -> list[dict]:
     """How a company's name is written: 'Remy (formerly MindStudio)' gives Remy and MindStudio; 'Microsoft Copilot Studio'
-    with maker Microsoft gives Copilot Studio too. The maker alone is not the product, unless it is the same name."""
+    with maker Microsoft gives Copilot Studio too. A bracketed alias that is not a former name ('OpenAI Agent Builder
+    (AgentKit)') is only that product when its maker is in the same sentence. The maker alone is not the product."""
     name, maker = company.get("name", ""), (company.get("maker") or "").strip()
     base = re.sub(r"\s*\(.*?\)\s*", " ", name).strip()
-    forms = {base, *(re.sub(r"^(formerly|previously|now)\s+", "", x, flags=I) for x in re.findall(r"\((.*?)\)", name))}
+    forms: dict[str, str | None] = {base: None}
+    for x in re.findall(r"\((.*?)\)", name):
+        former = re.match(r"^(formerly|previously|now)\s+", x, I)
+        forms.setdefault(x[former.end():] if former else x, None if former else maker or None)
     if maker and base.lower().startswith(maker.lower() + " "):
-        forms.add(base[len(maker) + 1:])
-    return sorted(f for f in forms if len(f) >= 3 and f.lower() not in GENERIC_NAME_FORMS)
+        forms.setdefault(base[len(maker) + 1:], None)
+    return [{"form": f, "needs": n} for f, n in sorted(forms.items()) if len(f) >= 3 and f.lower() not in GENERIC_NAME_FORMS]
+
+
+def _maker_words(company: dict) -> set[str]:
+    maker = (company.get("maker") or "").strip()
+    return {maker.lower(), re.sub(r",?\s+(inc|ltd|llc|labs|foundation)\.?$", "", maker, flags=I).lower()} - {""}
 
 
 def names_on_page(text: str, companies: list[dict]) -> dict[str, dict]:
-    """{slug: {quote}}: the first sentence (or, failing that, the line) on a page that names each company as written."""
-    sents = [s for s, _q in _sentences(text)]
+    """{slug: {quote, as_written}} for the first sentence (or, failing that, the line) on a page that names each company,
+    by the rules above; and {slug: {near_miss: {quote, as_written, longer}}} where the name only appears inside a longer
+    capitalised name, so the analyst can see it rather than read 'not named'."""
+    sents = _sentences(text)
     lines = [re.sub(r"\s+", " ", ln).strip(" -*#>|") for ln in text.splitlines()]
+    # the page's own sentences first; a quoted testimonial only when nothing else on the page names the company
+    candidates = [x for x in [s for s, q in sents if not q] + lines + [s for s, q in sents if q] if len(x) <= 400]
     out: dict[str, dict] = {}
     for c in companies:
-        for f in name_forms(c):
-            # "Gemini Enterprise Agent Platform" is a longer name, possibly another product: the name must end where it ends
-            rx = re.compile(r"(?<![\w.])" + re.escape(f) + r"(?!\w)(?!\s+(?-i:[A-Z][a-z]))")
+        makers = _maker_words(c)
+        near = None
+        for nf in name_forms(c):
+            f, needs = nf["form"], nf["needs"]
+            maker = (c.get("maker") or "").strip()
+            pat = re.escape(f)
+            if maker and f.startswith(maker + " "):  # "OpenAI's Agent Builder" is OpenAI Agent Builder
+                pat = re.escape(maker) + r"(?:['’]s)?\s+" + re.escape(f[len(maker) + 1:])
+            rx = re.compile(r"(?<![\w.])" + pat + r"(?!\w)")
+            longer = re.compile(r"^\s+(?!" + NAME_SUFFIX + r"\b)((?-i:[A-Z][\w.-]*)(?:\s+(?-i:[A-Z][\w.-]*)){0,3})")
             one_word = " " not in f
-            heading = re.compile(r"(\d{1,2}[.)]\s*)?" + re.escape(f) + r"\s*[:.]?$")  # "5. Gumloop": a list entry is the name itself
-            hit = next((x for x in sents + lines if len(x) <= 400 and rx.search(x)
-                        and (not one_word or NAME_CONTEXT.search(x) or heading.fullmatch(x))), None)
+            entry = re.compile(r"(\d{1,2}[.)]\s*)?" + re.escape(f) + r"(\s+" + NAME_SUFFIX + r")?\s*([:.]?|\|.*)")
+            hit = None
+            for x in candidates:
+                if needs and needs.lower() not in x.lower():
+                    continue
+                for m in rx.finditer(x):
+                    before, after = x[:m.start()], x[m.end():]
+                    prev = re.search(r"([\w.'’&-]+)\s+$", before)
+                    if prev:
+                        w = prev.group(1)
+                        if (re.search(r"['’]s$", w) or w[0].isupper()) and re.sub(r"['’]s$", "", w).lower() not in makers \
+                                and w.lower() not in LEAD_WORDS:
+                            continue
+                    lm = longer.match(after)
+                    if lm:
+                        if near is None and (not one_word or NAME_CONTEXT.search(x)):
+                            near = {"quote": x, "as_written": f, "longer": f"{f} {lm.group(1)}"}
+                        continue
+                    if one_word and not (entry.fullmatch(x) or NOUN_CUE.match(after) or SUFFIX_CUE.match(after)
+                                         or RENAME_CUE.match(after) or RENAMED_TO.search(before)
+                                         or (VERB_CUE.match(after) and NAME_CONTEXT.search(x))):
+                        continue
+                    hit = x
+                    break
+                if hit:
+                    break
             if hit:
                 out[c["slug"]] = {"quote": hit, "as_written": f}
                 break
+        if c["slug"] not in out and near:
+            out[c["slug"]] = {"near_miss": near}
     return out
 
 
 def _read_found_via(conn: sqlite3.Connection, landscape: str, companies: list[dict], robots: dict, summary: dict) -> list[dict]:
     """Read each Found-via page and record, per company, the pages that name it (`<landscape>:_found_via`, with history).
-    A page that cannot be read keeps what it said last time; its status is recorded, and it is never fetched another way."""
+    A page that cannot be read keeps what it said last time; its status is recorded, and it is never fetched another way.
+    If no page can be read, nothing is written. Quotes are kept in the seed's page order, and each keeps the date and rules
+    it was first read with, so a page that fails or comes back does not churn the history."""
     sd = seed(landscape)
+    order = {u: i for i, u in enumerate(sd.get("discovered_via", []))}
     pages: list[dict] = []
     named: dict[str, list[dict]] = {c["slug"]: [] for c in companies}
+    near: dict[str, list[dict]] = {c["slug"]: [] for c in companies}
     for url in sd.get("discovered_via", []):
         entry: dict = {"url": url}
         try:
@@ -532,28 +603,44 @@ def _read_found_via(conn: sqlite3.Connection, landscape: str, companies: list[di
                     entry.update(status="offsite_redirect", detail=final[:200])
                 else:
                     found = names_on_page(page_text(r.text, url), companies)
-                    entry.update(status="ok", names=sorted(found))
+                    entry.update(status="ok", names=sorted(k for k, v in found.items() if "quote" in v))
                     for slug, f in found.items():
-                        named[slug].append({"url": url, "text": f["quote"], "as_written": f["as_written"]})
+                        if "quote" in f:
+                            named[slug].append({"url": url, "text": f["quote"], "as_written": f["as_written"]})
+                        else:
+                            nm = f["near_miss"]
+                            near[slug].append({"url": url, "text": nm["quote"], "as_written": nm["as_written"], "longer": nm["longer"]})
         except FetchError as e:
             entry.update(status="error", detail=str(e)[:200])
         summary["found_via_ok" if entry["status"] == "ok" else "found_via_not_read"] += 1
         pages.append(entry)
-    not_read = {p["url"] for p in pages if p["status"] != "ok"}
+    read = {p["url"] for p in pages if p["status"] == "ok"}
+    if not read:
+        return pages  # nothing was read: what the pages said last time stands, and no history row is written
     at = now_iso()
     with tx(conn):
         for c in companies:
             key = f"{landscape}:_found_via"
-            prev = conn.execute("SELECT value FROM observations WHERE entity_id=? AND key=? AND valid_to IS NULL", (c["id"], key)).fetchone()
+            prev = conn.execute("SELECT value, valid_from FROM observations WHERE entity_id=? AND key=? AND valid_to IS NULL",
+                                (c["id"], key)).fetchone()
             pv = loads(prev["value"], {}) if prev else {}
-            kept = [q for q in pv.get("quotes", []) if q["url"] in not_read]  # a page not read this time keeps what it said
-            quotes = named[c["slug"]] + kept
+            since = (prev["valid_from"] or at)[:10] if prev else at[:10]
+
+            def merge(fresh: list[dict], old: list[dict]) -> list[dict]:
+                # a quote read again keeps the date it was first read; it is now held by the current rules
+                was = {(q["url"], q["text"]): q.get("first_read") or since for q in old}
+                out = [{**q, "first_read": was.get((q["url"], q["text"]), at[:10]), "rules": FOUND_VIA_RULES} for q in fresh]
+                out += [{**q, "first_read": q.get("first_read") or since} for q in old if q["url"] not in read]  # kept as it was
+                return sorted(out, key=lambda q: (order.get(q["url"], len(order)), q["url"]))
+
+            quotes = merge(named[c["slug"]], pv.get("quotes", []))
+            near_misses = merge(near[c["slug"]], pv.get("near_misses", []))
             rules_changed = bool(prev) and (pv.get("method"), pv.get("rules")) != (METHOD, FOUND_VIA_RULES)
             record_observation(conn, c["id"], f"landscape.{landscape}", key,
-                               {"quotes": quotes, "method": METHOD, "rules": FOUND_VIA_RULES},
+                               {"quotes": quotes, "near_misses": near_misses, "method": METHOD, "rules": FOUND_VIA_RULES},
                                category="independent_observation" if quotes else "unknown",
                                origin=ORIGIN_REASSESSED if rules_changed else ORIGIN, as_of=at[:10], significance=0.05,
-                               source_urls=sorted({q["url"] for q in quotes}) or [p["url"] for p in pages if p["status"] == "ok"])
+                               source_urls=sorted({q["url"] for q in quotes}) or sorted(read))
     return pages
 
 
@@ -731,7 +818,12 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
                 coverage = v.get("pages")
                 continue
             if dim == "_found_via":
-                found_via = {"quotes": v.get("quotes", []), "as_of": r["as_of"], "category": r["category"]}
+                own = {reg_domain(urlparse(pg["url"] if isinstance(pg, dict) else pg).hostname or "") for pg in c["pages"]}
+                mark = lambda qs: [{k: x for k, x in q.items() if k != "rules"}  # noqa: E731
+                                   | {"own_site": reg_domain(urlparse(q["url"]).hostname or "") in own,
+                                      "current_rules": q.get("rules") == FOUND_VIA_RULES} for q in qs]
+                found_via = {"quotes": mark(v.get("quotes", [])), "near_misses": mark(v.get("near_misses", [])),
+                             "as_of": r["as_of"], "since": r["valid_from"], "category": r["category"]}
                 continue
             if dim == "_inclusion":
                 included = {k: x for k, x in v.items() if k not in ("method", "rules")}

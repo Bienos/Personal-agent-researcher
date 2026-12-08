@@ -1,5 +1,6 @@
 """Comparison landscapes: cells are filled only from quoted vendor sentences; history is kept; robots.txt is honoured."""
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -465,11 +466,51 @@ def test_names_on_a_found_via_page_are_matched_as_written_and_in_context():
             "Copilot Studio suits teams already on Microsoft 365.")
     found = L.names_on_page(page, cos)
     assert set(found) == {"gumloop", "cs"} and found["cs"]["as_written"] == "Copilot Studio"
-    assert set(L.names_on_page("Dust is an AI agent platform for teams. Built with AgentKit.", cos)) == {"dust", "oab"}
-    # seen live on hostinger.com (2026-12-08): a longer name may be another product, so it is not counted as this one
+    # a bracketed alias that is not a former name is only this product when its maker is in the sentence
+    assert set(L.names_on_page("Dust is an AI agent platform for teams. Built with AgentKit.", cos)) == {"dust"}
+    assert set(L.names_on_page("OpenAI's AgentKit lets developers build agents.", cos)) == {"oab"}
+    # seen live on hostinger.com (2026-12-08): a longer name may be another product, so it is kept as a near miss, not counted
     gem = [{"slug": "gemini-enterprise", "name": "Google Gemini Enterprise", "maker": "Google"}]
-    assert L.names_on_page("Gemini Enterprise Agent Platform", gem) == {}
+    assert L.names_on_page("Gemini Enterprise Agent Platform", gem) == {"gemini-enterprise": {"near_miss": {
+        "quote": "Gemini Enterprise Agent Platform", "as_written": "Gemini Enterprise", "longer": "Gemini Enterprise Agent Platform"}}}
     assert set(L.names_on_page("Gemini Enterprise suits Google Workspace teams.", gem)) == {"gemini-enterprise"}
+
+
+def test_found_via_names_hold_against_the_second_audit_probes():
+    cos = json.loads((Path(L.__file__).parents[2] / "seed" / "agent_builders.json").read_text())["companies"]
+
+    def hits(text):
+        return {k for k, v in L.names_on_page(text, cos).items() if "quote" in v}
+
+    # another company's product, an ordinary word, an idiom, a person: none is the listed company
+    for text in ("Coinbase AgentKit gives AI agents a crypto wallet.",
+                 "Inngest's AgentKit lets you build multi-agent networks in TypeScript.",
+                 "Dust off your old automation scripts before you migrate.",
+                 "The Lindy effect suggests the AI tools that last are the boring ones.",
+                 "Viktor, our editor, tested each AI tool for two weeks.",
+                 "We asked Remy, a product lead at Acme, which AI agent builder he prefers.",
+                 "Remy, an engineer at an AI startup, said so."):
+        assert hits(text) == set(), text
+    # a generic suffix, a table row, a list entry, a product cue, a rename, the maker's possessive: these are the company
+    for text, slug in (("Gumloop Pricing: plans start at $37 per month for AI workflows.", "gumloop"),
+                       ("Tasklet Review: an AI agent that runs in the cloud", "tasklet"),
+                       ("Dust | $29 per user | 14-day trial", "dust"),
+                       ("n8n Cloud starts at $24 per month for workflow automation.", "n8n"),
+                       ("Relay.app Pricing", "relay-app"),
+                       ("1. Lindy", "lindy"),
+                       ("Try Lindy, an AI assistant for email.", "lindy"),
+                       ("Slack's parent company already has its own Agentforce product.", "agentforce"),
+                       ("Several products later, that partnership has produced Viktor, an AI agent that operates like a virtual coworker.", "viktor"),
+                       ("MindStudio is now called Remy.", "remy"),
+                       ("OpenAI's Agent Builder is a visual canvas for AI agents.", "openai-agent-builder")):
+        assert hits(text) == {slug}, text
+    # a longer capitalised name is shown to the analyst as a near miss, never counted
+    near = L.names_on_page("Agentforce Agent Builder lets admins create AI agents in Salesforce.", cos)
+    assert near == {"agentforce": {"near_miss": {"quote": "Agentforce Agent Builder lets admins create AI agents in Salesforce.",
+                                                 "as_written": "Agentforce", "longer": "Agentforce Agent Builder"}}}
+    # a customer's quoted words are used only when the page's own sentences do not name the company
+    page = "“Viktor is the AI agent builder we stuck with.” — a customer\nViktor is an AI coworker that lives in Slack."
+    assert L.names_on_page(page, cos)["viktor"]["quote"] == "Viktor is an AI coworker that lives in Slack."
 
 
 def test_found_via_pages_are_read_and_a_failed_read_keeps_what_they_said(conn, fake_web):
@@ -492,3 +533,35 @@ def test_found_via_pages_are_read_and_a_failed_read_keeps_what_they_said(conn, f
     n = len(fetched)
     L.refresh(conn, only=["acme"])                         # a partial refresh does not re-read the roundups
     assert "https://list.example/" not in fetched[n:]
+
+
+def test_found_via_writes_nothing_when_no_page_can_be_read(conn, fake_web):
+    s = L.refresh(conn)                                    # the roundup is not on the fake web: it cannot be read
+    assert s["found_via_ok"] == 0 and s["found_via_not_read"] == 1
+    assert conn.execute("SELECT COUNT(*) FROM observations WHERE key='agent_builders:_found_via'").fetchone()[0] == 0
+    m = L.matrix(conn)
+    assert all(c["found_via"] is None for c in m["companies"]) and m["found_via_read"]["pages"][0]["status"] == "error"
+
+
+def test_found_via_history_does_not_churn_when_a_page_fails_and_returns(conn, fake_web):
+    web, _ = fake_web
+    f = L.SEEDS["agent_builders"]
+    sd = json.loads(f.read_text())
+    sd["discovered_via"] = ["https://list.example/", "https://acme.example/blog"]
+    f.write_text(json.dumps(sd))
+    web["https://list.example/"] = "<html><body><p>The best AI agent builders: Acme Agents leads for small teams.</p></body></html>"
+    web["https://acme.example/blog"] = "<html><body><p>Acme Agents is now in beta.</p></body></html>"
+    L.refresh(conn)
+    rows = lambda: conn.execute("SELECT COUNT(*) FROM observations WHERE key='agent_builders:_found_via'").fetchone()[0]  # noqa: E731
+    n = rows()
+    first = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")["found_via"]["quotes"]
+    assert [q["url"] for q in first] == ["https://list.example/", "https://acme.example/blog"]  # the seed's order
+    assert [q["own_site"] for q in first] == [False, True] and all(q["current_rules"] and q["first_read"] for q in first)
+    saved = web.pop("https://list.example/")              # the first page fails: what it said is kept, in its place
+    L.refresh(conn)
+    assert rows() == n
+    web["https://list.example/"] = saved                  # and comes back unchanged: still no new history row
+    L.refresh(conn)
+    assert rows() == n
+    assert next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")["found_via"]["quotes"] == first
+

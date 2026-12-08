@@ -21,6 +21,16 @@ def test_director_plans_bounded_jobs(seeded):
     assert gaps and all(g.get("q") and g.get("area") for g in gaps)
 
 
+def test_director_reads_complaint_growth_stored_as_real(seeded):
+    # clusters.growth is REAL: a growth of 0 comes back as 0.0 (seen live 2026-12-08, it stopped the scheduled plan)
+    for label, growth in (("chat · forget", 0.0), ("weekly · allowance", 2.0)):
+        seeded.execute("""INSERT INTO clusters(run_at,kind,label,terms,size,products,failure_modes,examples,sources,doddy_relevance,growth,members)
+                          VALUES('2999-01-01T00:00:00+00:00','complaint',?,'[]',4,'[]','[]','[]','[]','[]',?,'[]')""", (label, growth))
+    why = {g["signal"]: g["why"] for g in director.detect_gaps(seeded)}
+    assert why["cluster:chat · forget"].endswith("(growth +0 since previous run)")
+    assert why["cluster:weekly · allowance"].endswith("(growth +2 since previous run)")
+
+
 def test_opportunity_scoring_is_transparent(seeded):
     opportunities.generate(seeded)
     base = opportunities.list_scored(seeded)

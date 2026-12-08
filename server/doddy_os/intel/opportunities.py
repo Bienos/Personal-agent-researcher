@@ -106,7 +106,7 @@ def generate(conn: sqlite3.Connection) -> dict:
         })
     # geographic opportunity: Poland
     pl = [p for p in ps if (p["region"] or "").upper() in ("PL", "POLAND")]
-    pl_mentions = conn.execute("SELECT COUNT(*) FROM observations WHERE valid_to IS NULL AND (value LIKE '%Poland%' OR value LIKE '%Polish%')").fetchone()[0]
+    pl_mentions = conn.execute("SELECT COUNT(*) FROM observations WHERE valid_to IS NULL AND attribute LIKE 'capability:%' AND (value LIKE '%Poland%' OR value LIKE '%Polish%')").fetchone()[0]
     opps.append({
         "id": "geo:poland", "title": "Poland-first personal agent (language, local services, BLIK, KSeF)", "kind": "geographic",
         "domain": "access", "description": "Few tracked agents are built for Polish users or integrate Polish services.",

@@ -91,7 +91,7 @@ def detect_gaps(conn: sqlite3.Connection) -> list[dict]:
     for r in conn.execute("""SELECT label, size, growth, failure_modes FROM clusters WHERE kind='complaint'
                              AND run_at=(SELECT MAX(run_at) FROM clusters WHERE kind='complaint') AND size >= 3 ORDER BY size DESC LIMIT 4"""):
         cands.append({"q": f"Why do users complain about '{r['label']}' in AI assistants, and what fixes it?", "area": "reliability",
-                      "why": f"complaint cluster of {r['size']} statements" + (f" (growth {r['growth']:+d} since previous run)" if r["growth"] is not None else ""),
+                      "why": f"complaint cluster of {r['size']} statements" + (f" (growth {int(r['growth']):+d} since previous run)" if r["growth"] is not None else ""),
                       "signal": f"cluster:{r['label']}", "uncertainty": 0.6, "weight": 1.0 + min(0.5, max(0, r["growth"] or 0) / 10)})
     # 8. standing area questions (every area gets investigated periodically)
     for aid, a in AREAS.items():

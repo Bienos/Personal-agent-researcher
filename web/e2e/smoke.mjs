@@ -66,8 +66,26 @@ await page.getByLabel("Filter companies").fill("");
       const fv = page.locator('[data-testid="found-via-named"]');
       const fvOk = co.found_via.quotes.length
         ? (await fv.locator('[data-testid="found-via-quotes"] a[href^="http"]').count()) === co.found_via.quotes.length
-        : /Not named, as written/.test(await fv.innerText());
+        : /Not matched as written/.test(await fv.innerText());
       check(fvOk, `the drawer shows where ${co.name} was named on the Found-via pages (${co.found_via.quotes.length})`);
+    }
+    await page.keyboard.press("Escape");
+  }
+  // a Found-via quote says whose page it is and when it was first read; a longer name is shown as a near miss, never counted
+  const withQuote = lmi.companies.find((c) => c.found_via?.quotes?.length);
+  const withNear = lmi.companies.find((c) => c.found_via?.near_misses?.length);
+  for (const co of [withQuote, withNear].filter(Boolean)) {
+    await page.getByRole("button", { name: `${co.name}: why it is listed` }).click();
+    await page.waitForTimeout(300);
+    const txt = await page.locator('[data-testid="found-via-named"]').innerText();
+    if (co === withQuote) {
+      const q = co.found_via.quotes[0];
+      check(txt.includes(q.own_site ? `${co.name}'s own page` : "a third-party page") && txt.includes(`first read ${q.first_read}`),
+        `a Found-via quote for ${co.name} says whose page it is and when it was first read`);
+    } else {
+      const nm = co.found_via.near_misses[0];
+      check(txt.includes(`only as part of “${nm.longer}”`) && !co.found_via.quotes.some((q) => q.url === nm.url),
+        `a near miss for ${co.name} (“${nm.longer}”) is shown and not counted`);
     }
     await page.keyboard.press("Escape");
   }
