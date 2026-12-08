@@ -236,6 +236,31 @@ const staleApi = await page.evaluate(async () => (await (await fetch("/api/findi
 const staleUi = await page.getByText("stale citation").count();
 check(staleApi === 0 || staleUi > 0, `stale findings are badged (${staleUi} badge(s), ${staleApi} stale in API)`);
 
+// model status: the sidebar and Research Operations say whether the model works and, if not, why.
+// The real backend here has no key, so that state is the real one; the other states are served by the browser
+// (the backend side of each state is pinned by pytest) to check the page words and the failure reason.
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+const realModel = await page.evaluate(async () => (await (await fetch("/api/model/status")).json()).state);
+check(await page.getByText("Model: off (no key)").first().isVisible().catch(() => false) === (realModel === "no_key"),
+  `sidebar shows the real model state (${realModel})`);
+const ms = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const failing = { state: "failing", configured: true, message: "The last model call failed: HTTP 401 authentication_error: invalid x-api-key.",
+  budget: { daily_usd: 5, spent_today_usd: 0.12, remaining_usd: 4.88 }, last_success_at: null, routing: {},
+  last_call: { created_at: new Date().toISOString(), purpose: "chat", model: "claude-sonnet-5-5", ok: 0, error: "HTTP 401 authentication_error: invalid x-api-key" },
+  last_error: { created_at: new Date().toISOString(), purpose: "chat", model: "claude-sonnet-5-5", error: "HTTP 401 authentication_error: invalid x-api-key" },
+  last_24h: { calls: 3, ok: 0, failed: 3, cache_hits: 1, cost_usd: 0 } };
+await ms.route("**/api/model/status", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(failing) }));
+await ms.route("**/api/research/metrics", async (r) => { const resp = await r.fetch(); const j = await resp.json(); j.llm = { ...j.llm, status: failing }; await r.fulfill({ response: resp, json: j }); });
+await ms.goto(BASE + "/research-ops", { waitUntil: "networkidle" });
+const side = ms.getByRole("link", { name: /Model: last call failed/ });
+check(await side.isVisible().catch(() => false), "sidebar says the last model call failed");
+check((await side.getAttribute("title"))?.includes("authentication_error"), "sidebar tooltip carries the reason");
+await ms.getByRole("tab", { name: "Metrics" }).click();
+await ms.waitForTimeout(600);
+check(await ms.getByText(/The last model call failed: HTTP 401 authentication_error/).first().isVisible().catch(() => false), "Research Operations shows the failure and its reason");
+check(await ms.getByText("Last success").first().isVisible().catch(() => false), "Research Operations shows when the model last worked (never, here)");
+await ms.close();
+
 // a deployment with DOS_API_TOKEN answers 401: the app asks for the token instead of showing broken pages
 const t = await browser.newPage();
 await t.route("**/api/products**", (r) => r.fulfill({ status: 401, contentType: "application/json", body: '{"detail":"this deployment requires an access token"}' }));

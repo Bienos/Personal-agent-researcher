@@ -414,7 +414,18 @@ function Metrics() {
             </div>
             <div className="grid lg:grid-cols-3 gap-4">
               <Card title={<span className="flex items-center gap-1.5"><Cpu size={13} />LLM usage & routing</span>}>
-                {!llm.available && <div className="mb-2"><Note>No model provider configured — the system runs in deterministic mode (no synthesis). Set a model API key on the server to enable it.</Note></div>}
+                {llm.status && (
+                  <div className="mb-2 space-y-1.5">
+                    <Note>{llm.status.message}</Note>
+                    <KV k="Last success">{llm.status.last_success_at ? fmtAgo(llm.status.last_success_at) : "never"}</KV>
+                    {llm.status.last_error && (
+                      <KV k="Last error">
+                        <span className="text-[12px]">{fmtAgo(llm.status.last_error.created_at)} · {llm.status.last_error.purpose} · {llm.status.last_error.error ?? "no reason was recorded"}</span>
+                      </KV>
+                    )}
+                    <KV k="Last 24 h">{llm.status.last_24h.calls} calls · {llm.status.last_24h.ok} ok · {llm.status.last_24h.failed} failed · {llm.status.last_24h.cache_hits} from cache</KV>
+                  </div>
+                )}
                 <KV k="Calls">{llm.calls ?? 0} · {llm.cache_hits ?? 0} cache hits</KV>
                 <KV k="Tokens">{(llm.input_tokens ?? 0).toLocaleString()} in · {(llm.output_tokens ?? 0).toLocaleString()} out</KV>
                 <KV k="Cost">${(llm.cost_usd ?? 0).toFixed(3)} total · ${(llm.spent_today ?? 0).toFixed(3)} today / ${(llm.daily_budget ?? 0).toFixed(2)} budget</KV>

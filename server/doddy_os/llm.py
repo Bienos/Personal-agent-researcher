@@ -17,7 +17,7 @@ import json
 import re
 import sqlite3
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -115,6 +115,25 @@ def plain_text(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", t).strip()
 
 
+_KEY_RX = re.compile(r"sk-ant-[A-Za-z0-9_\-]+")
+
+
+def describe_failure(e: Exception) -> str:
+    """Why a model call failed, in one short line that is safe to store and show: the HTTP status and the API's own
+    error type and message, or the exception class. Never a header, and anything shaped like a key is masked."""
+    if isinstance(e, httpx.HTTPStatusError):
+        detail = ""
+        try:
+            err = (e.response.json() or {}).get("error") or {}
+            detail = f"{err.get('type', '')}: {err.get('message', '')}".strip(": ")
+        except (ValueError, AttributeError):
+            pass
+        text = f"HTTP {e.response.status_code}" + (f" {detail}" if detail else "")
+    else:
+        text = type(e).__name__ + (f": {e}" if str(e) else "")
+    return _KEY_RX.sub("[key]", text)[:240]
+
+
 def complete(conn: sqlite3.Connection, prompt: str, *, purpose: str, tier: str = "default", system: str | None = None,
              max_tokens: int = 1500, job_id: int | None = None, use_cache: bool = True, json_mode: bool = False) -> str:
     if not available():
@@ -144,8 +163,8 @@ def complete(conn: sqlite3.Connection, prompt: str, *, purpose: str, tier: str =
         )
         resp.raise_for_status()
     except httpx.HTTPError as e:
-        conn.execute("INSERT INTO llm_calls(job_id,provider,model,purpose,ok,latency_ms,created_at) VALUES(?,?,?,?,0,?,?)",
-                     (job_id, "anthropic", model, purpose, int((time.monotonic() - t0) * 1000), now_iso()))
+        conn.execute("INSERT INTO llm_calls(job_id,provider,model,purpose,ok,latency_ms,error,created_at) VALUES(?,?,?,?,0,?,?,?)",
+                     (job_id, "anthropic", model, purpose, int((time.monotonic() - t0) * 1000), describe_failure(e), now_iso()))
         raise LLMUnavailable(str(e)) from e
     data = resp.json()
     # only text blocks are the answer; thinking blocks (empty by default) are skipped
@@ -158,10 +177,11 @@ def complete(conn: sqlite3.Connection, prompt: str, *, purpose: str, tier: str =
     stop = data.get("stop_reason")
     complete_answer = stop in ("end_turn", "stop_sequence") and bool(text.strip())
     conn.execute(
-        """INSERT INTO llm_calls(job_id,provider,model,purpose,input_tokens,output_tokens,cost_usd,cache_key,latency_ms,ok,created_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO llm_calls(job_id,provider,model,purpose,input_tokens,output_tokens,cost_usd,cache_key,latency_ms,ok,error,created_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
         (job_id, "anthropic", model, purpose, u.get("input_tokens", 0), u.get("output_tokens", 0), cost, key,
-         int((time.monotonic() - t0) * 1000), int(complete_answer), now_iso()),
+         int((time.monotonic() - t0) * 1000), int(complete_answer),
+         None if complete_answer else f"stopped without a complete answer (stop_reason={stop})", now_iso()),
     )
     if not complete_answer:
         # a refusal, a cut-off answer or an empty one is billed and recorded, but never cached or used as an answer
@@ -183,6 +203,38 @@ def complete_json(conn: sqlite3.Connection, prompt: str, **kw):
         return json.loads(s[start:])
 
 
+def status(conn: sqlite3.Connection) -> dict:
+    """What the model is doing right now, read from the call log: is a key set, did the last real call work, why not,
+    and how much of today's budget is left. A cache hit is not a call, so it never counts as working. The key itself
+    is never read into the result."""
+    budget = settings.daily_llm_budget_usd
+    spent = spent_today(conn)
+    last = conn.execute("SELECT created_at, purpose, model, ok, error FROM llm_calls WHERE cache_hit=0 ORDER BY id DESC LIMIT 1").fetchone()
+    last_ok = conn.execute("SELECT created_at FROM llm_calls WHERE cache_hit=0 AND ok=1 ORDER BY id DESC LIMIT 1").fetchone()
+    last_err = conn.execute("SELECT created_at, purpose, model, error FROM llm_calls WHERE cache_hit=0 AND ok=0 ORDER BY id DESC LIMIT 1").fetchone()
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).replace(microsecond=0).isoformat()
+    d = conn.execute("""SELECT COUNT(*), COALESCE(SUM(ok),0), COALESCE(SUM(cost_usd),0) FROM llm_calls
+                        WHERE cache_hit=0 AND created_at >= ?""", (since,)).fetchone()
+    hits = conn.execute("SELECT COUNT(*) FROM llm_calls WHERE cache_hit=1 AND created_at >= ?", (since,)).fetchone()[0]
+    if not available():
+        state, message = "no_key", "No model key is set, so answers come from the stored evidence only (deterministic mode)."
+    elif spent >= budget:
+        state, message = "budget_reached", (f"Today's budget (${budget:.2f}) is used up. Model calls resume after 00:00 UTC; "
+                                            "until then answers come from the stored evidence only.")
+    elif last is None:
+        state, message = "untested", "A key is set, but no model call has been made yet, so it has not been tried."
+    elif not last["ok"]:
+        state, message = "failing", f"The last model call failed: {last['error'] or 'no reason was recorded'}."
+    else:
+        state, message = "ok", "The last model call worked."
+    return {"state": state, "message": message, "configured": available(),
+            "budget": {"daily_usd": budget, "spent_today_usd": round(spent, 4), "remaining_usd": round(max(0.0, budget - spent), 4)},
+            "last_call": dict(last) if last else None, "last_success_at": last_ok["created_at"] if last_ok else None,
+            "last_error": dict(last_err) if last_err else None,
+            "last_24h": {"calls": d[0], "ok": d[1], "failed": d[0] - d[1], "cache_hits": hits, "cost_usd": round(d[2], 4)},
+            "routing": {k: v() for k, v in TIERS.items()}}
+
+
 def usage_summary(conn: sqlite3.Connection) -> dict:
     r = conn.execute("""SELECT COUNT(*), COALESCE(SUM(cost_usd),0), COALESCE(SUM(cache_hit),0), COALESCE(SUM(input_tokens),0),
                         COALESCE(SUM(output_tokens),0) FROM llm_calls""").fetchone()
@@ -190,7 +242,7 @@ def usage_summary(conn: sqlite3.Connection) -> dict:
         "SELECT model, purpose, COUNT(*) calls, SUM(cost_usd) cost, SUM(cache_hit) cache_hits FROM llm_calls GROUP BY 1,2 ORDER BY cost DESC")]
     return {"available": available(), "calls": r[0], "cost_usd": round(r[1], 4), "cache_hits": r[2], "input_tokens": r[3],
             "output_tokens": r[4], "spent_today": round(spent_today(conn), 4), "daily_budget": settings.daily_llm_budget_usd,
-            "by_model": by_model, "routing": {k: v() for k, v in TIERS.items()}}
+            "by_model": by_model, "routing": {k: v() for k, v in TIERS.items()}, "status": status(conn)}
 
 
 _ = dumps  # re-export guard for linters

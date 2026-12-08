@@ -530,6 +530,88 @@ def test_model_calls_set_effort_leave_room_to_think_and_never_cache_an_incomplet
     assert conn.execute("SELECT COUNT(*) FROM llm_calls WHERE ok=0 AND cost_usd>0").fetchone()[0] == 2
 
 
+# --- model status: say whether the model works, and why not -----------------------------------------------------
+
+def _anthropic_error(status, etype, message):
+    import httpx
+    return httpx.Response(status, json={"type": "error", "error": {"type": etype, "message": message}},
+                          request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+
+
+def test_model_status_tells_a_missing_key_a_new_key_a_wrong_key_and_a_working_one_apart(conn, monkeypatch):
+    from dataclasses import replace
+    import httpx
+    from doddy_os import llm
+    assert llm.status(conn)["state"] == "no_key" and llm.status(conn)["configured"] is False
+    monkeypatch.setattr(llm, "settings", replace(llm.settings, anthropic_api_key="test-key"))
+    st = llm.status(conn)
+    assert st["state"] == "untested" and st["last_call"] is None and st["last_success_at"] is None
+    outcome = []
+
+    def post(url, headers, json, timeout):
+        r = outcome.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+    monkeypatch.setattr(llm.httpx, "post", post)
+    ok = {"content": [{"type": "text", "text": "fine"}], "stop_reason": "end_turn", "usage": {"input_tokens": 100, "output_tokens": 50}}
+    # a rejected key: the status says so, with the API's own words, and the key never reaches the log
+    leaked = "sk-ant-api03-SECRETSECRET-abc_123"
+    outcome.append(_anthropic_error(401, "authentication_error", f"invalid x-api-key {leaked}"))
+    with pytest.raises(llm.LLMUnavailable):
+        llm.complete(conn, "q1", purpose="chat", tier="fast")
+    st = llm.status(conn)
+    assert st["state"] == "failing" and "HTTP 401" in st["message"] and "authentication_error" in st["message"]
+    assert "SECRETSECRET" not in str(st) and "[key]" in st["last_error"]["error"] and "test-key" not in str(st)
+    assert st["last_success_at"] is None and st["last_24h"] == {"calls": 1, "ok": 0, "failed": 1, "cache_hits": 0, "cost_usd": 0.0}
+    # a network failure with no message still names what happened
+    outcome.append(httpx.ReadTimeout(""))
+    with pytest.raises(llm.LLMUnavailable):
+        llm.complete(conn, "q2", purpose="chat", tier="fast")
+    assert llm.status(conn)["last_error"]["error"] == "ReadTimeout"
+    # a cut-off answer is a failure with its reason
+    outcome.append(_Resp(200, {"content": [], "stop_reason": "refusal", "usage": {"input_tokens": 1, "output_tokens": 1}}))
+    with pytest.raises(llm.LLMUnavailable):
+        llm.complete(conn, "q3", purpose="chat", tier="fast")
+    assert "stop_reason=refusal" in llm.status(conn)["message"]
+    # the next good call turns it around; the earlier failure stays visible as history
+    outcome.append(_Resp(200, ok))
+    assert llm.complete(conn, "q4", purpose="chat", tier="fast") == "fine"
+    st = llm.status(conn)
+    assert st["state"] == "ok" and st["last_success_at"] and st["last_error"]["error"].startswith("stopped without")
+    assert (st["last_24h"]["calls"], st["last_24h"]["ok"], st["last_24h"]["failed"]) == (4, 1, 3)
+    # a cached answer is not a call: it must not make a failing model look healthy
+    outcome.append(httpx.ConnectError("down"))
+    with pytest.raises(llm.LLMUnavailable):
+        llm.complete(conn, "q5", purpose="chat", tier="fast")
+    assert llm.status(conn)["state"] == "failing"
+    assert llm.complete(conn, "q4", purpose="chat", tier="fast") == "fine"          # served from the cache
+    st = llm.status(conn)
+    assert st["state"] == "failing" and st["last_24h"]["cache_hits"] == 1
+
+
+def test_model_status_reports_a_spent_budget_before_anything_else(conn, monkeypatch):
+    from dataclasses import replace
+    from doddy_os import llm
+    monkeypatch.setattr(llm, "settings", replace(llm.settings, anthropic_api_key="test-key", daily_llm_budget_usd=0.001))
+    monkeypatch.setattr(llm.httpx, "post", lambda url, headers, json, timeout: _Resp(
+        200, {"content": [{"type": "text", "text": "x"}], "stop_reason": "end_turn", "usage": {"input_tokens": 10_000, "output_tokens": 1000}}))
+    llm.complete(conn, "q", purpose="chat", tier="default")
+    st = llm.status(conn)
+    assert st["state"] == "budget_reached" and "00:00 UTC" in st["message"]
+    assert st["budget"]["remaining_usd"] == 0 and st["budget"]["spent_today_usd"] > st["budget"]["daily_usd"]
+    with pytest.raises(llm.BudgetExceeded):
+        llm.complete(conn, "another", purpose="chat", tier="default")
+
+
+def test_model_status_endpoint_is_behind_the_token_unlike_health(token_client):
+    assert token_client.get("/api/model/status").status_code == 401
+    r = token_client.get("/api/model/status", headers={"Authorization": "Bearer s3cret"})
+    assert r.status_code == 200 and r.json()["state"] == "no_key" and set(r.json()["budget"]) == {"daily_usd", "spent_today_usd", "remaining_usd"}
+    health = token_client.get("/api/health").json()
+    assert health["llm"] is False and "error" not in str(health)        # the open route stays a yes/no
+
+
 # --- how the model sounds: plain, conversational, in the asker's language, evidence rules intact ------------------
 
 def test_plain_text_removes_markdown_the_page_would_show_literally():

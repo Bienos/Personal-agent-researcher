@@ -5,15 +5,15 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 201 passed |
+| Backend tests (`pytest -q tests`) | 204 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
-| Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed, where its name was found (whose page, first-matched date, near misses) |
+| Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, the model status in the sidebar and Research Operations, why each agent builder is listed, where its name was found (whose page, first-matched date, near misses) |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
 | Evidence-integrity audit | 4 HIGH fixed and tested; MEDIUM/LOW: see table below |
 
 ## Done (verified)
-- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (8 so far) with FK-checked table rebuilds.
+- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (9 so far) with FK-checked table rebuilds.
 - **PAEval ingestion and history crawl.** Read-only; fingerprints skip unchanged content.
 - **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v6`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
 - **Monitors.** 183 durable monitors across 7 kinds, with adaptive intervals, backoff and auto-disable. Exercised live this session against real sources (see Monitor status).
@@ -28,6 +28,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 - **Finding confidence.** Derived from how a claim was checked plus a step per agreeing independent domain (`pipeline.finding_confidence`). An uncorroborated vendor statement (0.55) now ranks below a third-party claim that independent domains confirm (0.68 with one, 0.76 with two). Tested; live research run #70 stored findings on the new scale.
 - **Hosting on Render** (ADR 0009). Live at https://doddy-intelligence-os-jgsx.onrender.com since 2026-12-08: one Docker service (starter, 0.5 CPU / 512 MB), a 5 GB disk at `/var/data`, Frankfurt, blueprint `render.yaml` on this branch, redeployed on every push.
   - **Verified live.** `/api/health` answers; every other `/api` read answers 401 without the token. A browser sees the token prompt, and a wrong token is rejected with no page errors. On the empty disk, the worker read PAEval first (job 1).
+  - **Model status** (`llm.status`, `GET /api/model/status`, behind the token; sidebar footer and Research Operations → Metrics). Says whether the model works and why not: `no_key`, `untested` (key set, no call yet), `failing` (the last real call failed, with the HTTP status and the API's own error type and message), `budget_reached`, or `ok`. A cache hit never counts as working. Migration 9 adds `llm_calls.error`; before it, a failed call recorded only `ok=0`, so a wrong key and a rate limit looked the same. The error text is one line, capped, and anything shaped like a key is masked (tested). `/api/health` stays a yes/no. **Verified:** 3 backend tests (each state, key masking, cache hit, budget, token), the migration on a copy of the development store (8 → 9, integrity check ok), and the browser e2e. The e2e serves the failing and other states from the browser, so it checks the wording and the reason on the page, not the backend side. **Not yet seen live:** the real state of the deployed service.
   - **Verified in the same image locally**, under `--memory 512m --cpus 0.5`:
     - healthy 1.5 s after start;
     - over the first 77 jobs on a fresh disk (including the 51-page agent-builder refresh), memory peaked at 442 MiB of 512 with no limit hits, no OOM and no failed job;

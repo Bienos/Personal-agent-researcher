@@ -788,6 +788,11 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (query_id, rank)
     );
     """,
+    # 9 — why a model call failed (HTTP status plus the API's own error type and message, a key never included), so the
+    #     model status can tell a wrong key from a rate limit instead of only counting failures
+    """
+    ALTER TABLE llm_calls ADD COLUMN error TEXT;
+    """,
 ]
 
 

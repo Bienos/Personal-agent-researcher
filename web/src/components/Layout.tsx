@@ -5,7 +5,7 @@ import {
   GitPullRequest, TestTube, Bot,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { AUTH_EVENT, setToken, token, useApi } from "../lib/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChatPanel } from "./ChatPanel";
@@ -65,12 +65,23 @@ function ThemeToggle() {
   );
 }
 
+// How the model's state reads in the sidebar. The words carry the meaning; the dot only repeats it.
+const MODEL_STATE: Record<string, { label: string; dot: string }> = {
+  ok: { label: "working", dot: "bg-emerald-500" },
+  untested: { label: "key set, not tried yet", dot: "bg-amber-500" },
+  failing: { label: "last call failed", dot: "bg-red-500" },
+  budget_reached: { label: "daily budget used up", dot: "bg-amber-500" },
+  no_key: { label: "off (no key)", dot: "bg-slate-400" },
+};
+
 export function Layout({ children }: { children: ReactNode }) {
   const [paletteOpen, setPalette] = useState(false);
   const [chatOpen, setChat] = useState(false);
   const [navOpen, setNav] = useState(false);
   const loc = useLocation();
   const health = useApi<any>("/api/health", { refetchInterval: 60_000 });
+  const model = useApi<any>("/api/model/status", { refetchInterval: 60_000, retry: false });
+  const modelMeta = model.data ? MODEL_STATE[model.data.state] : undefined;
   const [authOpen, setAuth] = useState(false);
   useEffect(() => {
     const h = () => setAuth(true);
@@ -115,7 +126,14 @@ export function Layout({ children }: { children: ReactNode }) {
         </nav>
         <div className="px-4 py-2.5 border-t border-line text-[11px] text-faint">
           <div>PAEval snapshot: <span className="num">{health.data?.paeval_as_of ?? "…"}</span></div>
-          <div>Model: {health.data ? (health.data.llm ? "configured" : "not configured (deterministic mode)") : "…"}</div>
+          {modelMeta ? (
+            <Link to="/research-ops" title={model.data.message} className="flex items-center gap-1.5 hover:text-ink">
+              <span className={clsx("inline-block h-2 w-2 rounded-full shrink-0", modelMeta.dot)} aria-hidden />
+              Model: {modelMeta.label}
+            </Link>
+          ) : (
+            <div>Model: {health.data ? (health.data.llm ? "key set" : "off (no key)") : "…"}</div>
+          )}
         </div>
       </aside>
       <div className="flex-1 min-w-0 flex flex-col">

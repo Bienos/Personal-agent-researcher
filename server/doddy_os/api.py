@@ -101,6 +101,12 @@ def health(conn=Depends(db)):
             "llm": llm.available(), "time": now_iso(), "timezone": settings.timezone}
 
 
+@app.get("/api/model/status")
+def model_status(conn=Depends(db)):
+    """Behind the token like every other route: it carries error text, which /api/health must not."""
+    return llm.status(conn)
+
+
 @app.get("/api/overview")
 def overview(conn=Depends(db)):
     c = lambda q, *a: conn.execute(q, a).fetchone()[0]  # noqa: E731
