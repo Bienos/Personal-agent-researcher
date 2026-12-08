@@ -153,13 +153,13 @@ type Ctx = { inp: EconInputs; set: (key: keyof EconInputs, v: number | boolean) 
 
 function NumIn({ c, id, label, unit, step = 1, min = 0, max, isMoney, isPct01 }: { c: Ctx; id: NumKey; label: string; unit?: string; step?: number; min?: number; max?: number; isMoney?: boolean; isPct01?: boolean }) {
   const { inp, set, k, cur } = c;
-    const raw = inp[id] as number;
-    const shown = isMoney ? +(raw * k).toFixed(4) : isPct01 ? +(raw * 100).toFixed(2) : raw;
-    return (
-      <label className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-2 text-[12px]">
-        <span className="text-dim">{label}{unit && <span className="text-faint"> ({isMoney ? (cur === "PLN" ? "PLN" : "USD") + unit : unit})</span>}</span>
-        <Input type="number" step={step} min={min} max={max} value={Number.isFinite(shown) ? shown : 0} className="num text-right w-full"
-          onChange={(e) => { const n = Number(e.target.value); if (!Number.isFinite(n)) return; set(id, isMoney ? n / k : isPct01 ? n / 100 : n); }} />
-      </label>
-    );
-  }
+  const raw = inp[id] as number;
+  const shown = isMoney ? +(raw * k).toFixed(4) : isPct01 ? +(raw * 100).toFixed(2) : raw;
+  return (
+    <label className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-2 text-[12px]">
+      <span className="text-dim">{label}{unit && <span className="text-faint"> ({isMoney ? (cur === "PLN" ? "PLN" : "USD") + unit : unit})</span>}</span>
+      <Input type="number" step={step} min={min} max={max} value={Number.isFinite(shown) ? shown : 0} className="num text-right w-full"
+        onChange={(e) => { const n = Number(e.target.value); if (!Number.isFinite(n)) return; set(id, isMoney ? n / k : isPct01 ? n / 100 : n); }} />
+    </label>
+  );
+}
