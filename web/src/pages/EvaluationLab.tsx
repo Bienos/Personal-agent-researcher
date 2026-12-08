@@ -36,7 +36,7 @@ export default function EvaluationLab() {
           return (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
               <Stat label="Suites" value={d.suites.length} />
-              <Stat label="Tasks" value={tasks} hint={`catalogue ${d.catalogue_version ?? ""}`.trim()} />
+              <Stat label="Tasks" value={tasks} hint={d.catalogue_version ? `catalogue ${d.catalogue_version}` : undefined} />
               <Stat label="Recorded runs" value={runs} hint={runs ? undefined : "no metric values yet"} />
               <Stat label="Metrics defined" value={d.metrics.length} />
             </div>

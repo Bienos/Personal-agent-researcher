@@ -21,6 +21,8 @@ def compute(conn: sqlite3.Connection, persist: bool = True) -> dict:
     srcs = sum(r.get("metrics", {}).get("sources", 0) for r in res)
     new = sum(r.get("metrics", {}).get("new_sources", 0) for r in res)
     dup = sum(r.get("metrics", {}).get("duplicates", 0) for r in res)
+    # runs recorded before raw_results existed fall back to their source count (the ratio is then a source-level novelty)
+    raw = sum(r.get("metrics", {}).get("raw_results") or r.get("metrics", {}).get("sources", 0) for r in res)
     by_area: dict[str, dict] = {}
     for r in res:
         a = by_area.setdefault(r.get("area", "?"), {"runs": 0, "new_sources": 0, "sources": 0})
@@ -38,11 +40,15 @@ def compute(conn: sqlite3.Connection, persist: bool = True) -> dict:
     m = {
         "research_runs": jobs[0], "research_succeeded": jobs[1] or 0, "research_failed": jobs[2] or 0, "research_cost_usd": round(jobs[3], 4),
         "sources_collected": srcs, "unique_new_sources": new, "duplicate_discoveries": dup,
-        "information_gain": round(new / srcs, 3) if srcs else None, "duplicate_rate": round(dup / (srcs + dup), 3) if (srcs + dup) else None,
+        # same definition as each run's metrics.information_gain: new relevant sources per raw provider result
+        "information_gain": round(new / raw, 3) if raw else None, "source_novelty": round(new / srcs, 3) if srcs else None,
+        "duplicate_rate": round(dup / (srcs + dup), 3) if (srcs + dup) else None,
         "findings": f[0], "unsupported_claim_rate": round((f[1] or 0) / f[0], 3) if f[0] else None,
         "contradictions_found": f[2] or 0, "mean_finding_confidence": round(f[3], 3) if f[3] else None,
         "mean_source_quality": round(q[0], 3), "sources_total": q[1], "fresh_sources_30d": fresh,
-        "prediction_accuracy": round((pred[1] or 0) / pred[0], 3) if pred[0] else None, "predictions_resolved": pred[0],
+        # hit rate is the share of resolved predictions that came true (depends on how bold they were);
+        # forecast skill is the Brier score per method, reported by /api/forecasts — never one blended number
+        "prediction_hit_rate": round((pred[1] or 0) / pred[0], 3) if pred[0] else None, "predictions_resolved": pred[0],
         "decisions": dec[0], "decisions_reviewed": dec[1] or 0,
         "cost_per_new_source": round(jobs[3] / new, 4) if new else None,
         "by_area": by_area, "blind_spots": sorted(set(AREAS) - covered - {"research_gaps"}),

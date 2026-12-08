@@ -1,0 +1,78 @@
+# Development state
+
+Last verified: 2026-12-08 (this session). "Done" means verified by an automated test or seen working in the browser e2e run. Counts below are a dated snapshot of the live store; the product itself never hard-codes them.
+
+## Verification at a glance
+| Check | Result |
+|---|---|
+| Backend tests (`pytest -q tests`) | 135 passed |
+| Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
+| Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
+| Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
+| Evidence-integrity audit | 4 HIGH fixed and tested; MEDIUM/LOW: see table below |
+
+## Done (verified)
+- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (5 so far) with FK-checked table rebuilds.
+- **PAEval ingestion and history crawl.** Read-only; fingerprints skip unchanged content.
+- **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v4`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
+- **Monitors.** 183 durable monitors across 7 kinds, with adaptive intervals, backoff and auto-disable. Exercised live this session against real sources (see Monitor status).
+- **Evidence integrity** (ADR 0007):
+  - Permanent claim ids.
+  - Non-destructive rebuild: `python -m doddy_os rebuild-claims`.
+  - Claim archive and stale-finding flags.
+  - Independent-domain corroboration.
+  - Tier-aware price contradictions; dated status changes count as supersession.
+  - PAEval absence write-ups are no longer typed as capabilities.
+- **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
+- **Consumer intelligence.** Complaint and demand clustering with growth matched on members.
+- **Security** (ADR 0007): token-gated API, loopback default bind, CSP, SSRF guard, defused untrusted wrapper, approval-gated model follow-ups, http(s)-only links, keyed pseudonyms, bounded inputs, audited writes.
+- **Dashboard.** 21 workspaces plus product detail. Founder-questions home; research ops (jobs, questions with approve/reject, monitors, claims, contradictions, providers, schedules, metrics, proposals, findings); predictions; consumer clusters; token dialog; authenticated exports.
+- **Briefings.** Bounded window; regeneration keeps previous versions; stale findings excluded.
+- **DODDY engineering intelligence and evaluation lab v2** (`api_engineering.py`, `intel/engineering.py`, `evaltasks.py`, `evallab.py`, `arch_compare.py`, `proposals.py`; pages `/eval-lab` and `/engineering`).
+  - Verified by `tests/test_engineering.py` (16 tests), curl checks of every `/api/engineering/*` endpoint, and a 31-check Playwright run against a scratch copy of the DB. The Playwright run opened all 56 proposals, hit the guarded-accept 409, recorded a run from the form, and checked that a dry run records nothing.
+  - Real scan of DODDY at commit `9ffdbb25`: stored as snapshot #2 in `data/intel.db`. Maturity 81.3 (tests 83.1, CI 100, docs 60.9, dependency hygiene 99.4, modularity 92.2, observability 52.3).
+  - 56 proposals generated: 21 build, 28 improve, 5 simplify, 1 remove, 1 investigate.
+  - The seed inventory's test counts were corrected from the repo, with evidence paths, in a `verification` block (`server/seed/doddy_inventory.json`).
+  - No DODDY run has been recorded, so the lab shows no DODDY metric values (see BACKLOG).
+
+## Monitor status (live batch run, 2026-12-08)
+A mixed batch was made due and drained through the job queue (`run-jobs 40 --monitors`) against real sources:
+
+| Kind | OK | Error | Notes |
+|---|---|---|---|
+| hn_mentions | 10 | 0 | daily mention counts accumulate per day |
+| voice | 5 | 0 | the complaint clusters re-ran into 4 clusters with growth matched on members |
+| science | 5 | 0 | relevance gate dropped 7, 7, 1 and 4 off-topic papers in the runs that reported it |
+| package | 4 | 0 | weekly downloads recorded |
+| github_repo | 5 | 0 | `All-Hands-AI/OpenHands` moved to `OpenHands/OpenHands` (verified via GitHub search); the old monitor is disabled with the reason, and a new one is live |
+| vendor_feed | 2 | 9 | most vendor sites publish no RSS/Atom feed; these back off and auto-disable after 3 permanent failures |
+| app_store | 0 | 7 | iTunes Search returns 403 from this environment (blocked), or no app by the vendor exists |
+
+Forecasts after the run: `cadence:v2` made 6 predictions (p 0.36–0.95, each with its basis). 43 products were skipped for fewer than 4 event-days or a window under 60 days. A re-run made no duplicates.
+
+## Partial
+- **Security finding "prompt injection".** The wrapper is defused, model text is wrapped, and follow-ups are gated. A model is still told the content is untrusted rather than being structurally isolated (no separate tool-less model call for extraction). This is acceptable while no model key is configured; revisit when one is.
+- **Evidence-audit MEDIUM/LOW items**
+
+  | # | Item | State |
+  |---|---|---|
+  | 5 | PAEval backfill typing | fixed (absence → `other`, "without" no longer negative, neutral reports → `other`) |
+  | 6 | primary verification on cosine only | fixed (own type, polarity and numbers must match; platform hosts removed from official domains); not exercised live (network-bound) |
+  | 7 | price tiers / dated status | fixed and tested |
+  | 8 | cadence overconfidence | fixed (`cadence:v2`) |
+  | 9 | `information_gain` misnamed | fixed (new relevant sources per raw result; `discovery_novelty` kept); cache hits are still counted, not re-used (internal retrieval covers reuse) |
+  | 10 | resume skipped verification | fixed (verifies all claims of the run's documents); no heartbeat during long extraction yet |
+  | 11 | stuck cancelled jobs, endless lease loops | fixed and tested; `heartbeat`/`complete` still don't check `worker_id` |
+  | 12 | cluster growth matching | fixed (member overlap) |
+  | 13 | live claim precision | improved (`rule:v4`); vendor feeds of multi-product vendors attribute to the maker unless the product is named |
+  | low | calibration bin overlap, KeyError permanence, HN daily count, briefing window/overwrite, Poland "no data = no competition", forecast origin, `prediction_accuracy` naming | fixed |
+  | low | director reopening answered questions blindly | fixed (only when the gap is re-detected; priority × 0.7) |
+  | low | vendor "primary" (0.75) outranks independent corroboration (0.7) in finding confidence | open |
+
+## Blocked (needs a person, credentials or a policy change)
+- **No model key.** All synthesis, briefings and chat run in labelled deterministic mode. An Anthropic key can only be set as an environment variable in the environment settings, by the user (see the session report).
+- **Exa search.** The key request was declined, so Exa stays disabled.
+- **App Store reviews.** The iTunes Search/RSS endpoints return 403 from this environment. App Store monitors back off and report the error.
+- **GitHub web pages and `/repos` REST** are refused by the environment proxy; the search API works. GitHub-repo monitors use what is reachable.
+- **Reddit and Google Play** are disabled by their terms (ADR 0005).
+- **DODDY repository** is read-only by policy. Nothing is written to it, and issue output stays as drafts.

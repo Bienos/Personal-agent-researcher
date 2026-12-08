@@ -45,7 +45,7 @@ function Body({ p }: { p: any }) {
             <ul className="space-y-1">
               {p.success_metrics.map((m: any, i: number) => (
                 <li key={i}>
-                  <b>{label(m.metric)}</b>: {m.target} <span className="text-faint">(baseline: {m.baseline})</span>
+                  <b>{label(m.metric)}</b>: {m.target} <span className="text-faint">(baseline: {fmtBaseline(m.baseline)})</span>
                   <div className="flex flex-wrap gap-1.5 mt-0.5">
                     {(m.tasks ?? []).map((t: string) => <Link key={t} to={`/eval-lab?task=${encodeURIComponent(t)}`} className="font-mono text-[11.5px]">{t}</Link>)}
                   </div>
@@ -212,6 +212,9 @@ function RepoItem({ r }: { r: any }) {
     </div>
   );
   if (r.inventory_gap) return <div><b>Inventory gap</b> {r.title} <span className="text-faint">({r.inventory_gap})</span></div>;
+  if (!r.path && r.major_version_conflicts) return (
+    <div className="text-amber-500">Major-version conflicts: {(r.major_version_conflicts ?? []).map((c: any) => `${c.name} ${(c.majors ?? []).join("/")} (${(c.manifests ?? []).join(", ")})`).join("; ") || "none"}</div>
+  );
   if (r.path) return (
     <div className="flex flex-wrap gap-1.5 items-baseline">
       <Path p={String(r.path)} />
@@ -220,4 +223,13 @@ function RepoItem({ r }: { r: any }) {
     </div>
   );
   return <pre className="text-[11.5px] font-mono whitespace-pre-wrap">{JSON.stringify(r, null, 2)}</pre>;
+}
+
+/** Baselines are text, or the measured repository indicators the next scan is compared against. */
+function fmtBaseline(b: any): string {
+  if (b === null || b === undefined) return "—";
+  if (typeof b !== "object") return String(b);
+  const items = Array.isArray(b) ? b : [b];
+  return items.map((x: any) => x?.path ? `${x.path}${x.loc ? ` ${x.loc} LOC` : ""}${x.exists === false ? " (missing)" : ""}`
+    : x?.major_version_conflicts ? `${(x.major_version_conflicts ?? []).length} major-version conflicts` : JSON.stringify(x)).join("; ");
 }

@@ -115,12 +115,15 @@ def generate(conn: sqlite3.Connection) -> dict:
             "severity": {"value": 0.5, "basis": "unknown (assumption)", "assumption": True},
             "frequency": {"value": 0.5, "basis": "unknown (assumption)", "assumption": True},
             "alternatives_gap": {"value": round(max(0.0, 1 - len(pl) / 5), 3), "basis": f"{len(pl)} tracked products from Poland (5+ would mean no gap)"},
-            "competitive_pressure": {"value": round(min(1, pl_mentions / 40), 3), "basis": f"{pl_mentions} capability records mention Poland/Polish"},
-            "feasibility": {"value": 0.8, "basis": "DODDY is Polish-first per inventory (BLIK drafts, KSeF modelled, Polish voice)"},
+            # no record mentioning Poland is missing data, not proof of no competition: neutral prior, flagged
+            "competitive_pressure": ({"value": round(min(1, pl_mentions / 40), 3), "basis": f"{pl_mentions} capability records mention Poland/Polish"}
+                                     if pl_mentions else {"value": 0.5, "assumption": True,
+                                                          "basis": "no tracked record mentions Poland/Polish: unknown, scored neutral (assumption)"}),
+            "feasibility": {"value": 0.8, "basis": "DODDY is Polish-first per inventory (BLIK drafts, KSeF modelled, Polish voice); analyst estimate", "assumption": True},
             "commercial": {"value": 0.55, "basis": "smaller market than US; lower willingness to pay (assumption)", "assumption": True},
             "strategic_fit": {"value": 0.95, "basis": "core positioning", "assumption": True},
             "effort": {"value": 0.4, "basis": "existing Polish integrations reduce effort (assumption)", "assumption": True},
-            "confidence": {"value": 0.3, "basis": "limited evidence"},
+            "confidence": {"value": 0.3, "basis": "limited evidence (analyst estimate)", "assumption": True},
         },
         "evidence": [{"type": "competitor_coverage", "text": f"Polish products tracked: {', '.join(p['name'] for p in pl) or 'none'}"}],
         "counter_evidence": ["Global agents (Muse, dots, Gemini) may localise quickly; check regional launch velocity."],

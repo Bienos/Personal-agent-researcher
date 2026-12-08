@@ -42,7 +42,7 @@ VOICE_QUERIES = {  # first-person complaint and demand streams across all assist
     "demand:assistant_would": "I want an assistant that", "demand:automate_life": "automate my life admin",
 }
 OSS_REPOS = ["openai/openai-agents-python", "langchain-ai/langgraph", "microsoft/autogen", "crewAIInc/crewAI", "mem0ai/mem0",
-             "letta-ai/letta", "getzep/graphiti", "browser-use/browser-use", "All-Hands-AI/OpenHands", "modelcontextprotocol/servers"]
+             "letta-ai/letta", "getzep/graphiti", "browser-use/browser-use", "OpenHands/OpenHands", "modelcontextprotocol/servers"]
 PACKAGES = [("pypi", "openai-agents"), ("pypi", "langgraph"), ("pypi", "mem0ai"), ("pypi", "letta"), ("pypi", "crewai"),
             ("pypi", "browser-use"), ("npm", "@openai/agents"), ("npm", "@modelcontextprotocol/sdk"), ("npm", "ai")]
 
@@ -125,6 +125,23 @@ def _store_items(conn, items, *, monitor_id: str, entity_id: str | None, kind_ov
                                 document_id=did, mentions=ents, subject_id=entity_id, official=official)
     ids = X.store(conn, claim_objs, monitor_id=monitor_id)
     return new_docs, ids
+
+
+SCIENCE_TERMS = re.compile(r"\b(agents?|agentic|assistants?|llms?|language models?|chatbots?|tool[- ]use|function calling|"
+                           r"conversational|dialog(ue)?|personali[sz]\w+|prompt injection|computer[- ]use|gui agent|web agent)\b", re.I)
+SCIENCE_MIN_SIM = 0.35
+
+
+def science_gate(topic: str, items: list) -> tuple[list, int]:
+    """Keep papers that are about agents/assistants AND semantically close to the monitor topic.
+    Search APIs return keyword neighbours ("render", "world model") that are not about personal agents."""
+    from .. import embed
+    keep = [it for it in items if SCIENCE_TERMS.search(f"{it.title} {it.text[:1500]}")]
+    if keep and embed.available():
+        vecs = embed.encode([topic] + [f"{it.title}. {it.text[:800]}" for it in keep])
+        if vecs is not None:
+            keep = [it for it, v in zip(keep, vecs[1:]) if float(v @ vecs[0]) >= SCIENCE_MIN_SIM]
+    return keep, len(items) - len(keep)
 
 
 def feed_subject(conn: sqlite3.Connection, eid: str, text: str) -> str | None:
@@ -252,6 +269,7 @@ def run_monitor(conn: sqlite3.Connection, monitor_id: str) -> dict:
             elif kind == "science":
                 items = PROVIDERS["arxiv"].search(conn, cfg["topic"], limit=10) + PROVIDERS["openalex"].search(conn, cfg["topic"], limit=10)
                 items_total = len(items)
+                items, res["off_topic_dropped"] = science_gate(cfg["topic"], items)
                 new_items, claim_ids = _store_items(conn, items, monitor_id=monitor_id, entity_id=None, official=official)
             elif kind == "voice":
                 items = PROVIDERS["hn_comments"].search(conn, cfg["query"], limit=25)

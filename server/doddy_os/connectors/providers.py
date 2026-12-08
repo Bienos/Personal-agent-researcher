@@ -291,10 +291,15 @@ def repo_stats(conn, repo: str) -> dict:
         except FetchError:
             r = None
     if r is None:
-        items = json.loads(fetch(conn, f"https://api.github.com/search/repositories?q=repo:{quote_plus(repo)}",
-                                 headers=GitHub()._headers(), use_conditional=False).body).get("items", [])
+        try:
+            items = json.loads(fetch(conn, f"https://api.github.com/search/repositories?q=repo:{quote_plus(repo)}",
+                                     headers=GitHub()._headers(), use_conditional=False).body).get("items", [])
+        except FetchError as e:
+            if "HTTP 422" in str(e):  # GitHub: "cannot be searched" = renamed, moved, deleted or private
+                raise LookupError(f"repository {repo} cannot be found (renamed, moved, deleted or private)") from e
+            raise
         if not items:
-            raise FetchError(f"repository {repo} not found")
+            raise LookupError(f"repository {repo} not found")
         r = items[0]
     return {"stars": r.get("stargazers_count"), "forks": r.get("forks_count"), "open_issues": r.get("open_issues_count"),
             "pushed_at": r.get("pushed_at"), "archived": r.get("archived"), "license": (r.get("license") or {}).get("spdx_id"),

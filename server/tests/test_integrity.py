@@ -254,3 +254,21 @@ def test_calibration_bins_are_disjoint(seeded):
 def test_claim_typing_precision_v4(text, kind, expected):
     c = X.classify(text, kind)
     assert (c[0] if c else None) == expected
+
+
+def test_science_monitor_drops_off_topic_papers(monkeypatch):
+    from types import SimpleNamespace as N
+    from doddy_os import embed
+    from doddy_os.research.monitors import science_gate
+    monkeypatch.setattr(embed, "available", lambda: False)
+    items = [N(title="WorldRender: photorealistic world-model rendering", text="Diffusion for 3D scenes."),
+             N(title="Long-term memory for personal LLM agents", text="Agents that remember users across sessions.")]
+    keep, dropped = science_gate("personal agent long-term memory", items)
+    assert [i.title for i in keep] == ["Long-term memory for personal LLM agents"] and dropped == 1
+
+
+def test_briefing_regeneration_keeps_history(seeded):
+    from doddy_os.intel import briefing
+    briefing.build(seeded, "2026-03-01", use_model=False)
+    second = briefing.build(seeded, "2026-03-01", use_model=False)
+    assert len(second["previous_versions"]) == 1 and second["window_end_utc"] > second["window_start_utc"]

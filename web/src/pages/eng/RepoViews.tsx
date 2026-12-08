@@ -205,7 +205,7 @@ export function Patterns() {
                   return (
                     <button key={a.id} onClick={() => setArea(a.id)} className={`w-full text-left rounded-lg px-3 py-2 border ${cur?.id === a.id ? "border-accent bg-accent-soft" : "border-line bg-panel hover:bg-panel2"}`}>
                       <div className="text-[13px] font-medium">{a.name}</div>
-                      <div className="text-[11px] text-faint">{label(a.domain)} · {a.patterns.length} patterns · {verified}/{a.oss_options.length} OSS verified</div>
+                      <div className="text-[11px] text-faint">{label(a.domain)} · {a.patterns.length} pattern{a.patterns.length === 1 ? "" : "s"} · {verified}/{a.oss_options.length} OSS verified</div>
                     </button>
                   );
                 })}

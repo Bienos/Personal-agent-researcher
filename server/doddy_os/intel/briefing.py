@@ -23,21 +23,26 @@ def build(conn: sqlite3.Connection, day: str | None = None, tz: str | None = Non
     d = datetime.fromisoformat(day).date() if day else local_now.date()
     start_local = datetime(d.year, d.month, d.day, tzinfo=z) - timedelta(days=1)
     start_utc = start_local.astimezone(ZoneInfo("UTC")).replace(microsecond=0).isoformat()
+    # bounded window (yesterday 00:00 → end of the briefing day), so rebuilding a past day never pulls in later items
+    end_utc = (start_local + timedelta(days=2)).astimezone(ZoneInfo("UTC")).replace(microsecond=0).isoformat()
     week_ago = (d - timedelta(days=7)).isoformat()
     baseline_runs = [r[0] for r in conn.execute("SELECT id FROM ingest_runs WHERE json_extract(stats,'$.baseline')=1")]
     bl = ",".join(str(x) for x in baseline_runs) or "-1"
     changes = rows(conn.execute(f"""SELECT c.*, e.name FROM changes c LEFT JOIN entities e ON e.id=c.entity_id
-                                    WHERE c.detected_at >= ? AND (c.run_id IS NULL OR c.run_id NOT IN ({bl}))
+                                    WHERE c.detected_at >= ? AND c.detected_at < ? AND (c.run_id IS NULL OR c.run_id NOT IN ({bl}))
                                     AND c.change_type IN ('changed','removed','added') AND c.attribute NOT LIKE 'event:%'
-                                    ORDER BY c.significance DESC, c.detected_at DESC LIMIT 40""", (start_utc,)), ("source_urls",))
+                                    ORDER BY c.significance DESC, c.detected_at DESC LIMIT 40""", (start_utc, end_utc)), ("source_urls",))
     events = rows(conn.execute("""SELECT o.entity_id, e.name, o.attribute, o.as_of, o.value, o.source_urls FROM observations o
                                   JOIN entities e ON e.id=o.entity_id WHERE o.attribute LIKE 'event:%' AND o.valid_to IS NULL
-                                  AND o.as_of >= ? ORDER BY o.as_of DESC LIMIT 30""", (week_ago,)), ("source_urls",))
+                                  AND o.as_of >= ? AND o.as_of <= ? ORDER BY o.as_of DESC LIMIT 30""", (week_ago, d.isoformat())), ("source_urls",))
+    events_total = conn.execute("""SELECT COUNT(*) FROM observations o JOIN entities e ON e.id=o.entity_id WHERE o.attribute LIKE 'event:%'
+                                   AND o.valid_to IS NULL AND o.as_of >= ? AND o.as_of <= ?""", (week_ago, d.isoformat())).fetchone()[0]
     for e in events:
         e["value"] = json.loads(e["value"])
-    findings = rows(conn.execute("SELECT * FROM findings WHERE created_at >= ? ORDER BY confidence DESC LIMIT 15", (start_utc,)), ("source_urls",))
+    findings = rows(conn.execute("""SELECT * FROM findings WHERE created_at >= ? AND created_at < ? AND stale_reason IS NULL
+                                    ORDER BY confidence DESC LIMIT 15""", (start_utc, end_utc)), ("source_urls",))
     jobs = conn.execute("""SELECT SUM(status='succeeded'), SUM(status='failed'), SUM(status='queued'), SUM(status='running'),
-                           COALESCE(SUM(cost_usd),0) FROM jobs WHERE created_at >= ?""", (start_utc,)).fetchone()
+                           COALESCE(SUM(cost_usd),0) FROM jobs WHERE created_at >= ? AND created_at < ?""", (start_utc, end_utc)).fetchone()
     opps = opportunities.list_scored(conn)[:5]
     snap = conn.execute("SELECT inventory FROM doddy_snapshots ORDER BY analysed_at DESC LIMIT 1").fetchone()
     gaps = {m["domain"] for m in json.loads(snap[0]).get("missing_capabilities", [])} if snap else set()
@@ -51,8 +56,8 @@ def build(conn: sqlite3.Connection, day: str | None = None, tz: str | None = Non
                             "sources": e["source_urls"][:3]})
     open_q = rows(conn.execute("SELECT id, question, area, priority FROM research_questions WHERE status='open' ORDER BY priority DESC LIMIT 6"))
     content = {
-        "date": d.isoformat(), "timezone": tzname, "window_start_utc": start_utc,
-        "headline_counts": {"changes": len(changes), "events_7d": len(events), "findings": len(findings),
+        "date": d.isoformat(), "timezone": tzname, "window_start_utc": start_utc, "window_end_utc": end_utc,
+        "headline_counts": {"changes": len(changes), "events_7d": events_total, "findings": len(findings),
                             "jobs_succeeded": jobs[0] or 0, "jobs_failed": jobs[1] or 0, "jobs_queued": jobs[2] or 0,
                             "research_cost_usd": round(jobs[4] or 0, 4)},
         "significant_changes": changes[:15], "market_events": events[:15], "threats": threats[:8],
@@ -71,6 +76,13 @@ def build(conn: sqlite3.Connection, day: str | None = None, tz: str | None = Non
             content["summary_mode"] = "model (grounded in listed items)"
         except (llm.LLMUnavailable, llm.BudgetExceeded) as e:
             content["summary_error"] = str(e)
+    # regenerating a day keeps what was said before (history is stored, never overwritten)
+    prev = conn.execute("SELECT content, generated_at, generator FROM briefings WHERE date=?", (d.isoformat(),)).fetchone()
+    if prev:
+        old = json.loads(prev["content"])
+        content["previous_versions"] = ([{k: v for k, v in old.items() if k != "previous_versions"}
+                                         | {"generated_at": prev["generated_at"], "generator": prev["generator"]}]
+                                        + old.get("previous_versions", []))[:5]
     conn.execute("""INSERT INTO briefings(date,timezone,content,generated_at,generator) VALUES(?,?,?,?,?)
                     ON CONFLICT(date) DO UPDATE SET content=excluded.content, generated_at=excluded.generated_at, generator=excluded.generator""",
                  (d.isoformat(), tzname, dumps(content), now_iso(), content["summary_mode"]))

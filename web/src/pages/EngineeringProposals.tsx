@@ -77,7 +77,7 @@ function Proposals({ selected, onSelect }: { selected: string | null; onSelect: 
           const cur = selected && items.some((p: any) => p.id === selected) ? selected : items[0]?.id;
           return (
             <div className="grid xl:grid-cols-[minmax(22rem,30rem)_1fr] gap-4 items-start">
-              <Card pad={false} title={`${items.length} proposals`} subtitle="Ordered by evidence score (analyst-weighted; not a forecast)">
+              <Card pad={false} className="xl:sticky xl:top-0" title={`${items.length} proposals`} subtitle="Ordered by evidence score (analyst-weighted; not a forecast)">
                 <ul className="divide-y divide-line max-h-[75vh] overflow-y-auto scroll-thin">
                   {items.map((p: any) => (
                     <li key={p.id}>

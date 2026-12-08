@@ -517,7 +517,12 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
                         "claims": len(claims), "claims_by_type": by_type, "verification": ver,
                         "contradictions": contra["contradictions"], "primary_confirmed": prim.get("confirmed", 0),
                         "findings_stored": stored, "children": len(children),
-                        "information_gain": round(stats["new"] / max(1, stats["results"]), 3),
+                        # information gain = share of raw provider results that became NEW, relevant, non-duplicate
+                        # sources of this run (after the relevance gate and dedupe); discovery_novelty is the raw
+                        # new-URL ratio before those filters (kept for comparison with older runs)
+                        "information_gain": round(sum(f["new"] for f in findings) / max(1, stats["results"]), 3),
+                        "discovery_novelty": round(stats["new"] / max(1, stats["results"]), 3),
+                        "raw_results": stats["results"],
                         "wall_s": round(time.monotonic() - t_start, 1)},
             "trace": trace,
         }
