@@ -1,0 +1,35 @@
+# Render blueprint (not yet deployed; review before applying).
+# A single service runs API + SPA + in-process worker, because a Render disk
+# cannot be shared between services and the store is SQLite.
+services:
+  - type: web
+    name: doddy-intelligence-os
+    runtime: python
+    plan: starter
+    buildCommand: |
+      pip install ./server && cd web && npm ci && npx vite build
+    startCommand: python -m doddy_os serve   # binds 0.0.0.0:$PORT
+    healthCheckPath: /api/health
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.0"
+      - key: DOS_DB_PATH
+        value: /var/data/intel.db
+      - key: DOS_RAW_DIR
+        value: /var/data/raw
+      - key: DOS_WEB_DIST
+        value: /opt/render/project/src/web/dist
+      - key: DOS_INPROCESS_WORKER
+        value: "1"
+      - key: DOS_API_TOKEN
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: EXA_API_KEY
+        sync: false
+      - key: DOS_GITHUB_TOKEN
+        sync: false

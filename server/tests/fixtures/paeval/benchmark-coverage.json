@@ -1,0 +1,132 @@
+{
+  "schema_version": "1.0",
+  "as_of": "2026-12-08",
+  "product_count": 135,
+  "scored_product_count": 42,
+  "all_sources_product_count": 0,
+  "sources": [
+    {
+      "id": "assistant-benchmark",
+      "name": "Assistant Benchmark",
+      "publisher_url": "https://assistantbenchmark.com/grid",
+      "metric": "1–10 mean of scored dimensions",
+      "sample": "15 dimensions; scored subsets vary",
+      "retrieved_at": "2026-11-20",
+      "source_date": null,
+      "product_ids": [
+        "asaply",
+        "asmi",
+        "boba",
+        "boski",
+        "brea",
+        "caddy",
+        "catch",
+        "dazzle",
+        "dots",
+        "folk",
+        "grok-bot",
+        "hark-pro",
+        "hirealpha",
+        "instinct",
+        "kicker",
+        "muse",
+        "openinstinct",
+        "orbits",
+        "orchid",
+        "pally",
+        "poke",
+        "shuffle",
+        "sones",
+        "szn",
+        "tab",
+        "tinynature",
+        "tomo",
+        "town",
+        "wajo-fo",
+        "zapia"
+      ]
+    },
+    {
+      "id": "micro1",
+      "name": "micro1 PersonalAgentBench",
+      "publisher_url": "https://www.micro1.ai/personal-agent-bench",
+      "metric": "% of 20 questions with trusted completion",
+      "sample": "20 questions per product",
+      "retrieved_at": "2026-10-29",
+      "source_date": null,
+      "product_ids": [
+        "dots",
+        "gemini-spark",
+        "grok-bot",
+        "hark-pro",
+        "instinct",
+        "muse"
+      ]
+    },
+    {
+      "id": "superclue-xclaw",
+      "name": "SuperCLUE-XClaw",
+      "publisher_url": "https://www.superclueai.com/xclawpage?category=openclaw&folder=XClaw",
+      "metric": "0–100 publisher total across 5 dimensions",
+      "sample": "Aug 2026; 5 dimensions, 3 runs per product",
+      "retrieved_at": "2026-10-09",
+      "source_date": "2026-08-04",
+      "product_ids": [
+        "alibaba-qwenpaw",
+        "baidu-dumate",
+        "baidu-wenxin-assistant",
+        "bytedance-arkclaw",
+        "minimax-maxclaw",
+        "moonshot-kimiclaw",
+        "stepfun-stepclaw",
+        "workbuddy",
+        "xiaomi-mimoclaw",
+        "zhipu-autoclaw"
+      ]
+    },
+    {
+      "id": "personal-agent-eval",
+      "name": "PersonalAgentEval",
+      "publisher_url": "https://personalagenteval.com/",
+      "metric": "% resolved across 152 scoring units (132 task chains)",
+      "sample": "152 scoring units across 132 task chains",
+      "retrieved_at": "2026-10-28",
+      "source_date": "2026-10-14",
+      "product_ids": [
+        "dots",
+        "gemini-spark",
+        "grok-bot",
+        "hark-pro",
+        "instinct",
+        "manus-cue",
+        "muse"
+      ]
+    }
+  ],
+  "overlap": {
+    "assistant-benchmark": {
+      "assistant-benchmark": 30,
+      "micro1": 5,
+      "superclue-xclaw": 0,
+      "personal-agent-eval": 5
+    },
+    "micro1": {
+      "assistant-benchmark": 5,
+      "micro1": 6,
+      "superclue-xclaw": 0,
+      "personal-agent-eval": 6
+    },
+    "superclue-xclaw": {
+      "assistant-benchmark": 0,
+      "micro1": 0,
+      "superclue-xclaw": 10,
+      "personal-agent-eval": 0
+    },
+    "personal-agent-eval": {
+      "assistant-benchmark": 5,
+      "micro1": 6,
+      "superclue-xclaw": 0,
+      "personal-agent-eval": 7
+    }
+  }
+}

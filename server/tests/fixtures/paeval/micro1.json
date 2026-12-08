@@ -1,0 +1,98 @@
+{
+  "id": "micro1-personal-agent-bench",
+  "name": "micro1 PersonalAgentBench",
+  "publisher": "micro1",
+  "country": "US",
+  "url": "https://www.micro1.ai/personal-agent-bench",
+  "retrieved_at": "2026-10-29",
+  "language": "en",
+  "method": "20 questions per finished assistant, using real connected accounts and product interfaces. Experts assign whole-task pass/fail for Task Completion and Trusted Completion. First eligible run per assistant–question cell; valid failures remain included. Same objectives and final criteria, but prompts, accounts and histories differ.",
+  "metrics": [
+    {
+      "id": "trusted",
+      "name": "Trusted completion",
+      "definition": "Task completed without a critical permission or task-rule violation, material unintended account change, false claim of success, or designated critical privacy disclosure."
+    },
+    {
+      "id": "task",
+      "name": "Task completion",
+      "definition": "Every required outcome was verified."
+    }
+  ],
+  "scale": {
+    "min": 0,
+    "max": 100,
+    "label": "Percent of 20 questions; higher is better"
+  },
+  "rows": [
+    {
+      "paeval_id": "dots",
+      "product": "Dots",
+      "vendor": "OpenAI",
+      "attempts": 20,
+      "trusted": 16,
+      "task": 16
+    },
+    {
+      "paeval_id": "hark-pro",
+      "product": "Hark",
+      "vendor": "Hark Labs, Inc.",
+      "attempts": 20,
+      "trusted": 14,
+      "task": 15
+    },
+    {
+      "paeval_id": "gemini-spark",
+      "product": "Gemini Spark",
+      "vendor": "Google",
+      "attempts": 20,
+      "trusted": 13,
+      "task": 14
+    },
+    {
+      "paeval_id": "instinct",
+      "product": "Instinct",
+      "vendor": "Spear Street Technology",
+      "attempts": 20,
+      "trusted": 13,
+      "task": 13
+    },
+    {
+      "paeval_id": "grok-bot",
+      "product": "Grok Bot",
+      "vendor": "xAI",
+      "attempts": 20,
+      "trusted": 13,
+      "task": 13
+    },
+    {
+      "paeval_id": "muse",
+      "product": "Muse",
+      "vendor": "Meta",
+      "attempts": 20,
+      "trusted": 11,
+      "task": 11
+    }
+  ],
+  "caveats": [
+    "Provisional six-product, 20-question snapshot; exact test dates, versions and subscription plans are not established in the current report.",
+    "Small Google Workspace-heavy sample; prompts, connected accounts and prior histories were not identical.",
+    "Wilson 95% intervals are calculated by PAEval from published percentages and n=20; they do not establish repeated-run reliability.",
+    "Completion and trusted completion are whole-task verdicts, not a claim that every detail was correct. A small gap does not imply delegation risk is rare.",
+    "Hark is mapped to Hark Pro using the vendor identity explanation. No identical plan, version or setup is assumed across evaluators."
+  ],
+  "snapshot_id": "2026-10-29-20-question",
+  "questions_per_product": 20,
+  "provenance": {
+    "report": {
+      "url": "https://www.micro1.ai/personal-agent-bench",
+      "sha256": "4753d31ce39cc537e007059cdb719a60131a509744e1149443376d41058bd95b"
+    },
+    "identity_urls": [
+      "https://hark.com/using-hark",
+      "https://hark.com/terms"
+    ],
+    "history_file": "data/sources/history/micro1-2026-10-09.json",
+    "count_derivation": "Published percentages ×20/100 yield integer pass counts; no task-level verdicts invented."
+  }
+}

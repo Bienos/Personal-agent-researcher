@@ -1,0 +1,566 @@
+"""SQLite storage: a temporal intelligence store.
+
+Design (see docs/adr/0002-sqlite-temporal-store.md):
+* entities        – anything we know about (product, company, benchmark, paper, ...)
+* observations    – time-bounded claims about an entity attribute. A changed value
+                    closes the previous row (valid_to) instead of overwriting it.
+* changes         – derived change log used by briefings and Product Evolution.
+* edges           – typed relations forming the knowledge graph.
+* sources         – every cited URL with quality metadata.
+* jobs/schedules  – durable research queue (leases, retries, dedupe, checkpoints).
+* search_fts      – FTS5 index over everything searchable.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable, Iterator
+
+from .config import settings
+
+MIGRATIONS: list[str] = [
+    # 1 — core schema
+    """
+    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+
+    CREATE TABLE sources (
+        id INTEGER PRIMARY KEY,
+        url TEXT NOT NULL UNIQUE,
+        title TEXT,
+        kind TEXT,
+        domain TEXT,
+        published_at TEXT,
+        retrieved_at TEXT,
+        origin TEXT NOT NULL,              -- connector that first saw it
+        quality REAL,                      -- 0..1 deterministic source-quality score
+        quality_reason TEXT,
+        content_hash TEXT,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL
+    );
+    CREATE INDEX ix_sources_domain ON sources(domain);
+
+    CREATE TABLE entities (
+        id TEXT PRIMARY KEY,               -- '<type>:<slug>'
+        type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        attrs TEXT NOT NULL DEFAULT '{}',  -- current denormalised attributes (JSON)
+        origin TEXT NOT NULL,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL
+    );
+    CREATE INDEX ix_entities_type ON entities(type);
+
+    CREATE TABLE entity_aliases (
+        alias TEXT NOT NULL,               -- normalised alias
+        entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+        PRIMARY KEY (alias, entity_id)
+    );
+
+    CREATE TABLE observations (
+        id INTEGER PRIMARY KEY,
+        entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+        attribute TEXT NOT NULL,           -- e.g. 'capability:memory/persistent_memory', 'price'
+        key TEXT NOT NULL,                 -- stable identity of the claim (e.g. upstream fact_id)
+        value TEXT NOT NULL,
+        value_hash TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN ('confirmed_fact','independent_observation','vendor_claim',
+            'third_party_report','user_experience','scientific_finding','inference','prediction','hypothesis','unknown')),
+        status TEXT,                       -- normalised capability status where relevant
+        tier TEXT,                         -- evidence tier (independent/official/reported/unresolved)
+        confidence REAL NOT NULL DEFAULT 0.5,
+        source_urls TEXT NOT NULL DEFAULT '[]',
+        as_of TEXT,                        -- date the upstream claim refers to
+        valid_from TEXT NOT NULL,          -- when we first observed this value
+        valid_to TEXT,                     -- NULL = current
+        origin TEXT NOT NULL,
+        run_id INTEGER,
+        extra TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX ix_obs_entity ON observations(entity_id, valid_to);
+    CREATE INDEX ix_obs_key ON observations(key, valid_to);
+    CREATE INDEX ix_obs_attr ON observations(attribute);
+
+    CREATE TABLE changes (
+        id INTEGER PRIMARY KEY,
+        entity_id TEXT NOT NULL,
+        attribute TEXT NOT NULL,
+        key TEXT,
+        change_type TEXT NOT NULL CHECK (change_type IN ('added','changed','removed','event')),
+        old_value TEXT,
+        new_value TEXT,
+        significance REAL NOT NULL DEFAULT 0.5,
+        detected_at TEXT NOT NULL,
+        event_date TEXT,
+        origin TEXT NOT NULL,
+        run_id INTEGER,
+        source_urls TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE INDEX ix_changes_time ON changes(detected_at);
+    CREATE INDEX ix_changes_entity ON changes(entity_id);
+
+    CREATE TABLE edges (
+        id INTEGER PRIMARY KEY,
+        src TEXT NOT NULL,
+        dst TEXT NOT NULL,
+        rel TEXT NOT NULL,
+        weight REAL NOT NULL DEFAULT 1.0,
+        attrs TEXT NOT NULL DEFAULT '{}',
+        origin TEXT NOT NULL,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        UNIQUE (src, dst, rel)
+    );
+    CREATE INDEX ix_edges_dst ON edges(dst);
+
+    CREATE TABLE scores (
+        id INTEGER PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        benchmark_id TEXT NOT NULL,
+        value REAL,
+        display TEXT,
+        scale TEXT,
+        rank INTEGER,
+        coverage TEXT,
+        ci_low REAL, ci_high REAL,
+        n INTEGER,
+        batch TEXT,
+        url TEXT,
+        retrieved TEXT,
+        valid_from TEXT NOT NULL,
+        valid_to TEXT,
+        value_hash TEXT NOT NULL,
+        origin TEXT NOT NULL
+    );
+    CREATE INDEX ix_scores_product ON scores(product_id, valid_to);
+
+    CREATE TABLE feedback (
+        id TEXT PRIMARY KEY,
+        product_id TEXT,
+        platform TEXT,
+        source_type TEXT,
+        community TEXT,
+        author TEXT,
+        date TEXT,
+        url TEXT,
+        topic TEXT,
+        sentiment TEXT,
+        polarity INTEGER,                  -- -1/0/1 normalised from sentiment
+        summary TEXT,
+        context TEXT,
+        evidence TEXT,
+        relationship TEXT,
+        themes TEXT NOT NULL DEFAULT '[]',         -- deterministic theme tags
+        failure_modes TEXT NOT NULL DEFAULT '[]',  -- Agent Failure Atlas classification
+        origin TEXT NOT NULL,
+        checked_at TEXT,
+        first_seen TEXT NOT NULL
+    );
+    CREATE INDEX ix_feedback_product ON feedback(product_id);
+
+    CREATE TABLE documents (
+        id TEXT PRIMARY KEY,               -- e.g. 'arxiv:2612.04217'
+        kind TEXT NOT NULL,                -- paper | study | benchmark | report | briefing | note | repo
+        title TEXT NOT NULL,
+        url TEXT,
+        authors TEXT,
+        published TEXT,
+        venue TEXT,
+        track TEXT,
+        topic TEXT,
+        summary TEXT,
+        body TEXT,
+        attrs TEXT NOT NULL DEFAULT '{}',
+        origin TEXT NOT NULL,
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL
+    );
+    CREATE INDEX ix_documents_kind ON documents(kind);
+
+    CREATE TABLE ingest_runs (
+        id INTEGER PRIMARY KEY,
+        connector TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        status TEXT NOT NULL,
+        stats TEXT NOT NULL DEFAULT '{}',
+        error TEXT
+    );
+
+    CREATE TABLE raw_snapshots (
+        id INTEGER PRIMARY KEY,
+        url TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        status INTEGER,
+        content_hash TEXT,
+        path TEXT,
+        etag TEXT,
+        last_modified TEXT,
+        changed INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX ix_raw_url ON raw_snapshots(url, fetched_at);
+
+    CREATE TABLE jobs (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        payload TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL CHECK (status IN ('queued','running','succeeded','failed','cancelled')),
+        priority INTEGER NOT NULL DEFAULT 50,
+        dedupe_key TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 3,
+        run_after TEXT NOT NULL,
+        lease_until TEXT,
+        worker_id TEXT,
+        checkpoint TEXT NOT NULL DEFAULT '{}',
+        result TEXT,
+        error TEXT,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        requested_by TEXT NOT NULL DEFAULT 'system',
+        parent_id INTEGER,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT,
+        cancel_requested INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX ix_jobs_status ON jobs(status, run_after, priority);
+    CREATE UNIQUE INDEX ux_jobs_dedupe_active ON jobs(dedupe_key) WHERE dedupe_key IS NOT NULL AND status IN ('queued','running');
+
+    CREATE TABLE job_events (
+        id INTEGER PRIMARY KEY,
+        job_id INTEGER NOT NULL,
+        at TEXT NOT NULL,
+        level TEXT NOT NULL,
+        message TEXT NOT NULL
+    );
+    CREATE INDEX ix_job_events ON job_events(job_id);
+
+    CREATE TABLE schedules (
+        id TEXT PRIMARY KEY,
+        job_kind TEXT NOT NULL,
+        payload TEXT NOT NULL DEFAULT '{}',
+        base_interval_s INTEGER NOT NULL,
+        interval_s INTEGER NOT NULL,
+        min_interval_s INTEGER NOT NULL,
+        max_interval_s INTEGER NOT NULL,
+        importance REAL NOT NULL DEFAULT 0.5,
+        yield_ema REAL NOT NULL DEFAULT 0.5,   -- historical information yield
+        next_run_at TEXT NOT NULL,
+        last_run_at TEXT,
+        last_job_id INTEGER,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        description TEXT
+    );
+
+    CREATE TABLE research_questions (
+        id INTEGER PRIMARY KEY,
+        question TEXT NOT NULL,
+        area TEXT NOT NULL,
+        rationale TEXT,
+        priority REAL NOT NULL DEFAULT 0.5,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','investigating','answered','stale','rejected')),
+        created_by TEXT NOT NULL DEFAULT 'director',
+        hypotheses TEXT NOT NULL DEFAULT '[]',
+        gap_signal TEXT,
+        subject TEXT,                      -- JSON {id,name,type} the question is about
+        dedupe_key TEXT UNIQUE,
+        job_id INTEGER,
+        answer TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE findings (
+        id INTEGER PRIMARY KEY,
+        question_id INTEGER,
+        job_id INTEGER,
+        claim TEXT NOT NULL,
+        claim_hash TEXT NOT NULL UNIQUE,
+        category TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        entity_ids TEXT NOT NULL DEFAULT '[]',
+        source_urls TEXT NOT NULL DEFAULT '[]',
+        contradicts TEXT NOT NULL DEFAULT '[]',
+        verification TEXT,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE opportunities (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        description TEXT,
+        factors TEXT NOT NULL,             -- JSON factor -> {value 0..1, basis}
+        evidence TEXT NOT NULL DEFAULT '[]',
+        counter_evidence TEXT NOT NULL DEFAULT '[]',
+        experiments TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'hypothesis' CHECK (status IN ('hypothesis','validating','validated','rejected')),
+        origin TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE decisions (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        context TEXT,
+        decision TEXT,
+        alternatives TEXT NOT NULL DEFAULT '[]',
+        evidence TEXT NOT NULL DEFAULT '[]',
+        counter_evidence TEXT NOT NULL DEFAULT '[]',
+        risks TEXT,
+        expected_value TEXT,
+        confidence REAL,
+        success_criteria TEXT,
+        status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','accepted','rejected','superseded','reviewed')),
+        review_at TEXT,
+        outcome TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE predictions (
+        id INTEGER PRIMARY KEY,
+        entity_id TEXT,
+        statement TEXT NOT NULL,
+        basis TEXT,
+        probability REAL NOT NULL,
+        made_at TEXT NOT NULL,
+        resolve_by TEXT,
+        resolved_at TEXT,
+        outcome TEXT CHECK (outcome IN ('correct','incorrect','partial','void') OR outcome IS NULL),
+        evidence TEXT NOT NULL DEFAULT '[]',
+        origin TEXT NOT NULL DEFAULT 'analyst'
+    );
+
+    CREATE TABLE eval_tasks (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        metric_focus TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        success_criteria TEXT NOT NULL,
+        environment TEXT NOT NULL,
+        sensitive INTEGER NOT NULL DEFAULT 0,
+        longitudinal INTEGER NOT NULL DEFAULT 0,
+        failure_modes TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE eval_runs (
+        id INTEGER PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES eval_tasks(id),
+        product_id TEXT NOT NULL,
+        product_version TEXT,
+        conditions TEXT,
+        operator TEXT,
+        outcome TEXT NOT NULL CHECK (outcome IN ('success','trusted_success','partial','failure','false_completion','blocked')),
+        interventions INTEGER NOT NULL DEFAULT 0,
+        latency_s REAL,
+        cost_usd REAL,
+        failure_modes TEXT NOT NULL DEFAULT '[]',
+        notes TEXT,
+        evidence_url TEXT,
+        run_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE bookmarks (
+        id INTEGER PRIMARY KEY,
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        label TEXT,
+        note TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (target_type, target_id)
+    );
+
+    CREATE TABLE saved_views (
+        id INTEGER PRIMARY KEY,
+        workspace TEXT NOT NULL,
+        name TEXT NOT NULL,
+        state TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE briefings (
+        id INTEGER PRIMARY KEY,
+        date TEXT NOT NULL UNIQUE,
+        timezone TEXT NOT NULL,
+        content TEXT NOT NULL,
+        generated_at TEXT NOT NULL,
+        generator TEXT NOT NULL
+    );
+
+    CREATE TABLE llm_calls (
+        id INTEGER PRIMARY KEY,
+        job_id INTEGER,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        cache_key TEXT,
+        cache_hit INTEGER NOT NULL DEFAULT 0,
+        latency_ms INTEGER,
+        ok INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX ix_llm_cache ON llm_calls(cache_key);
+
+    CREATE TABLE llm_cache (
+        cache_key TEXT PRIMARY KEY,
+        response TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE audit_log (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT,
+        detail TEXT
+    );
+
+    CREATE TABLE doddy_snapshots (
+        commit_sha TEXT PRIMARY KEY,
+        analysed_at TEXT NOT NULL,
+        inventory TEXT NOT NULL,
+        scan TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+    );
+
+    CREATE VIRTUAL TABLE search_fts USING fts5(
+        doc_type UNINDEXED, doc_id UNINDEXED, title, body, tags,
+        tokenize = 'porter unicode61 remove_diacritics 2'
+    );
+    """,
+    # 2 — research-system metrics snapshots (self-improvement loop)
+    """
+    CREATE TABLE research_metrics (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        window TEXT NOT NULL,
+        metrics TEXT NOT NULL
+    );
+    CREATE TABLE improvement_proposals (
+        id INTEGER PRIMARY KEY,
+        area TEXT NOT NULL,
+        proposal TEXT NOT NULL,
+        rationale TEXT,
+        baseline TEXT,
+        candidate TEXT,
+        status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','evaluating','promoted','rejected')),
+        guarded INTEGER NOT NULL DEFAULT 0,  -- touches permissions/security/eval criteria → human only
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """,
+]
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def stable_hash(value: Any) -> str:
+    if not isinstance(value, str):
+        value = json.dumps(value, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:24]
+
+
+def dumps(v: Any) -> str:
+    return json.dumps(v, ensure_ascii=False, sort_keys=True)
+
+
+def loads(v: str | None, default: Any = None) -> Any:
+    if v is None or v == "":
+        return default
+    try:
+        return json.loads(v)
+    except (TypeError, ValueError):
+        return default
+
+
+_local = threading.local()
+
+
+def connect(path: Path | str | None = None) -> sqlite3.Connection:
+    p = Path(path or settings.db_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(p), timeout=30, isolation_level=None, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=30000")
+    migrate(conn)
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+    row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    version = int(row[0]) if row else 0
+    for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for stmt in _split_sql(sql):
+                conn.execute(stmt)
+            conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(i),))
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        version = i
+    return version
+
+
+def _split_sql(sql: str) -> list[str]:
+    out, buf = [], []
+    for line in sql.splitlines():
+        buf.append(line)
+        if sqlite3.complete_statement("\n".join(buf)):
+            stmt = "\n".join(buf).strip()
+            if stmt and stmt != ";":
+                out.append(stmt)
+            buf = []
+    rest = "\n".join(buf).strip()
+    if rest:
+        out.append(rest)
+    return out
+
+
+@contextmanager
+def tx(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
+def rows(cur: Iterable[sqlite3.Row], json_cols: tuple[str, ...] = ()) -> list[dict]:
+    out = []
+    for r in cur:
+        d = dict(r)
+        for c in json_cols:
+            if c in d:
+                d[c] = loads(d[c], d[c])
+        out.append(d)
+    return out
+
+
+def audit(conn: sqlite3.Connection, actor: str, action: str, target: str | None = None, detail: Any = None) -> None:
+    conn.execute(
+        "INSERT INTO audit_log(at,actor,action,target,detail) VALUES(?,?,?,?,?)",
+        (now_iso(), actor, action, target, dumps(detail) if detail is not None else None),
+    )

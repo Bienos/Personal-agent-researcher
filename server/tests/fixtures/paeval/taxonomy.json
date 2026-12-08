@@ -1,0 +1,199 @@
+{
+ "statuses": [
+  [
+   "verified",
+   "Independently observed",
+   "A third party observed or tested the behaviour."
+  ],
+  [
+   "documented",
+   "Documented",
+   "The vendor documents the capability or condition."
+  ],
+  [
+   "partial",
+   "Partly disclosed / partly tested",
+   "Some of the scope is documented or tested; the rest is not."
+  ],
+  [
+   "limited",
+   "Limited or conditional",
+   "Available only in some regions, plans, betas, waitlists or demos."
+  ],
+  [
+   "planned",
+   "Planned",
+   "Announced or in development; not available."
+  ],
+  [
+   "stale",
+   "Historical or unconfirmed",
+   "Older observation, or a media report not yet confirmed by the vendor."
+  ],
+  [
+   "unsupported",
+   "Not supported",
+   "A source explicitly states it is not supported."
+  ],
+  [
+   "undisclosed",
+   "Not disclosed",
+   "Sources were reviewed; the vendor does not say."
+  ],
+  [
+   "unknown",
+   "Unknown",
+   "Not established from the reviewed sources. Unknown is not unsupported."
+  ]
+ ],
+ "raw_status": {
+  "available": "documented",
+  "documented": "documented",
+  "cached_official": "documented",
+  "observed": "verified",
+  "tested": "verified",
+  "third_party_observed": "verified",
+  "partial_disclosure": "partial",
+  "partial_test_coverage": "partial",
+  "limited": "limited",
+  "conditional": "limited",
+  "limited_access": "limited",
+  "beta": "limited",
+  "public_beta": "limited",
+  "official_demo": "limited",
+  "in_development": "planned",
+  "historical": "stale",
+  "historical_observation": "stale",
+  "historical_research": "stale",
+  "reported": "stale",
+  "unavailable": "unsupported",
+  "not_disclosed": "undisclosed",
+  "unknown": "unknown"
+ },
+ "tiers": [
+  [
+   "independent",
+   "Independent"
+  ],
+  [
+   "official",
+   "Vendor"
+  ],
+  [
+   "reported",
+   "Third-party report"
+  ],
+  [
+   "unresolved",
+   "Not established"
+  ]
+ ],
+ "raw_evidence": {
+  "independent_test": "independent",
+  "third_party_hands_on": "independent",
+  "independent_observation": "independent",
+  "independent_user_report_with_reproduction_steps": "independent",
+  "independent_hands_on_anecdote": "independent",
+  "independent_surface_audit_and_llm_rating": "independent",
+  "independent_unlabelled": "independent",
+  "third_party_research": "independent",
+  "official_claim": "official",
+  "official_documentation": "official",
+  "official_documented_capability": "official",
+  "official_policy": "official",
+  "official_marketing": "official",
+  "official_release_notes": "official",
+  "official_announcement": "official",
+  "official_listing": "official",
+  "developer_store_listing": "official",
+  "official_incident_or_migration_notice": "official",
+  "official_work_in_progress": "official",
+  "official_partner_documentation": "official",
+  "vendor_internal_measurement_claim": "official",
+  "third_party_reporting": "reported",
+  "third_party_report": "reported",
+  "third_party_directory": "reported",
+  "third_party_comparison": "reported",
+  "mixed_official_and_third_party": "reported",
+  "unknown": "unresolved",
+  "unknown_after_review": "unresolved",
+  "unknown_after_public_source_review": "unresolved",
+  "not_established": "unresolved",
+  "not_verified_in_reviewed_sources": "unresolved"
+ },
+ "capability_domains": [
+  [
+   "autonomy",
+   "Autonomy & background work",
+   "Background execution, schedules, triggers, proactive follow-up."
+  ],
+  [
+   "execution",
+   "Execution environments",
+   "Cloud browser/computer, cloud phone, user devices."
+  ],
+  [
+   "communication",
+   "Calls, messages & identity",
+   "Voice calls, outbound contact, messaging, independent identity."
+  ],
+  [
+   "integrations",
+   "Connectors & tools",
+   "App connectors (read/write), custom tools, logged-in sessions."
+  ],
+  [
+   "memory",
+   "Memory & personalization",
+   "Long-term memory, cross-channel continuity, memory controls."
+  ],
+  [
+   "interaction",
+   "Channels & interfaces",
+   "Apps, chat channels, voice, desktop and mobile entry points."
+  ],
+  [
+   "work",
+   "Research & deliverables",
+   "Sourced research, documents, media, code."
+  ],
+  [
+   "transactions",
+   "Transactions & bookings",
+   "Shopping, reservations, payments, errands."
+  ],
+  [
+   "collaboration",
+   "Collaboration & parallelism",
+   "Multi-agent, group use, shared tasks."
+  ],
+  [
+   "reliability",
+   "Reliability & recovery",
+   "Error recovery, idempotence, waiting and resuming."
+  ],
+  [
+   "privacy_security",
+   "Permissions, security & data",
+   "Authorization, takeover, audit logs, data controls."
+  ]
+ ],
+ "info_domains": [
+  [
+   "positioning",
+   "Positioning & scope"
+  ],
+  [
+   "access",
+   "Regions, eligibility & access"
+  ],
+  [
+   "pricing",
+   "Pricing & quotas"
+  ],
+  [
+   "evaluation",
+   "External evaluations & observations"
+  ]
+ ]
+}

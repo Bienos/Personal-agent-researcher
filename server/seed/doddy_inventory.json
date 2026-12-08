@@ -1,0 +1,2237 @@
+{
+  "repo": "Bienos/doddy.2",
+  "commit": "9ffdbb25184bbdfc4c0bf742e65d0fedeade4a7f",
+  "analysed_at": "2026-12-08",
+  "method": "Static, read-only review of the clone at the pinned commit (single squashed commit dated 2026-12-06). Read README.md, READ_ME_FIRST.md, STATUS.md (last refreshed 15 Nov 2026), DODDY_*.md audit/design docs (18 Nov), render.yaml, recent docs/decisions (to 2026-12-05) and changes/ notes; then inspected source trees (DoddyApp, Packages/DoddyCore, backend, server/messaging, server/voice-token, web, voice-agent, gateway, site) with find/grep/head, package manifests and Config/Package.resolved, and test directories. No code was built, run or deployed; live service and device behaviour come only from the repo's own status notes. Every cited path was checked to exist.",
+  "summary": "DODDY is a Polish-first, voice-first personal AI companion for iPhone/iPad (SwiftUI) whose conversational layer is a hosted ElevenLabs Conversational AI agent (gpt-6-luna on the fast tier, ~169 tools in the repo spec, mostly executed on the phone through typed tool gates and confirmation cards). Personal memory, notes and lists live in an on-device SQLite/GRDB database with FTS5 search and optional on-device embeddings; calendar, reminders, contacts, alarms, Health and HomeKit are reached through iOS frameworks. Two Node/TypeScript services on Render back it: 'doddy' (backend/: accounts, Composio-connected Gmail/Outlook/Google Calendar/Drive/Notion/Todoist, Monid/Exa web search, Kiwi/Duffel flights, Claude-made documents and decks, x402 USDC test payments, and the Doddy Web React app) and 'doddy-messaging' (server/messaging/: Postgres-backed worker for background research errands with an optional Playwright browser, Twilio+ElevenLabs phone calls to businesses and the user, SMS, APNs push, news radar, leaflet deals, price/fare watches, Studio research reports, and a rules-based proactivity gate with a daily brief). A Vercel function mints voice tokens. Much of the newer server functionality is merged but feature-flagged off, and the repo itself records that most changes since 20 Oct 2026 have no recorded on-device verification and no real end-to-end call or text has been observed.",
+  "architecture": [
+    {
+      "id": "ios-app",
+      "component": "iPhone/iPad app (DoddyApp)",
+      "description": "SwiftUI app with ~65 feature folders (Voice, Memories, Lists, Calls, Errands, Shopping, Trips, Messages, Studio, Settings, Translator, etc.). VoiceSessionController (~6,700 lines) drives the ElevenLabs conversation, client-tool dispatch and confirmation cards.",
+      "tech": [
+        "Swift 6",
+        "SwiftUI",
+        "ElevenLabs Swift SDK 3.3.1",
+        "LiveKit/WebRTC",
+        "EventKit",
+        "AlarmKit",
+        "ActivityKit",
+        "App Intents",
+        "HealthKit",
+        "HomeKit",
+        "XcodeGen"
+      ],
+      "paths": [
+        "DoddyApp/Features",
+        "DoddyApp/Features/Voice/VoiceSessionController.swift",
+        "DoddyApp/Infrastructure",
+        "project.yml"
+      ]
+    },
+    {
+      "id": "doddycore",
+      "component": "DoddyCore Swift package",
+      "description": "Platform-agnostic domain rules (AskFirst, ConfirmationTier, ToolGate, Learning, HybridRecall, ProtectedDataPolicy, RequestedWork) plus DoddyPersistence (GRDB SQLite, frozen migrations) and design tokens; tested on Linux and macOS.",
+      "tech": [
+        "Swift 6",
+        "GRDB 7.12.0",
+        "SQLite FTS5",
+        "swift-crypto (Linux only)"
+      ],
+      "paths": [
+        "Packages/DoddyCore/Package.swift",
+        "Packages/DoddyCore/Sources/DoddyCore",
+        "Packages/DoddyCore/Sources/DoddyPersistence"
+      ]
+    },
+    {
+      "id": "app-extensions",
+      "component": "iOS extensions",
+      "description": "Home/Lock Screen widgets and Live Activity, Share extension ('Save to Doddy'), screen broadcast extension for 'look at my screen', rich notification content, Siri/Shortcuts intents.",
+      "tech": [
+        "WidgetKit",
+        "ActivityKit",
+        "ReplayKit broadcast",
+        "App Intents"
+      ],
+      "paths": [
+        "DoddyWidgets",
+        "DoddyShare",
+        "DoddyScreen",
+        "DoddyNotificationContent",
+        "DoddyApp/Intents",
+        "Shared"
+      ]
+    },
+    {
+      "id": "voice-agent-spec",
+      "component": "Voice agent specifications",
+      "description": "Prompts, tool JSON and session settings for the ElevenLabs agents: main agent (169 tools in tools.json, 165 run on phone, 4 provider/web), phone-line agent, task-call inquiry/booking/order/tell agents and a tool-less translator; checked by voice_agent_spec.py; live agent synced only on owner instruction.",
+      "tech": [
+        "ElevenLabs Conversational AI",
+        "gpt-6-luna",
+        "eleven_v4_turbo TTS",
+        "Scribe realtime ASR",
+        "Python spec checker"
+      ],
+      "paths": [
+        "voice-agent/tools.json",
+        "voice-agent/instructions.md",
+        "voice-agent/session.json",
+        "voice-agent/phone",
+        "voice-agent/task-call",
+        "voice-agent/task-call-book",
+        "voice-agent/task-call-order",
+        "voice-agent/translator",
+        "scripts/voice_agent_spec.py"
+      ]
+    },
+    {
+      "id": "backend-doddy",
+      "component": "Backend service 'doddy' (backend/)",
+      "description": "Plain node:http TypeScript server on Render (free plan): Doddy accounts/sessions (Supabase or signed tokens), device registry, cloud tools (web search, places, flights, evening/trip planning), Composio-connected apps, Claude assist/documents/decks, payments, memory/messages sync for the web, owner admin, usage ledger; numbered SQL migrations since 5 Dec.",
+      "tech": [
+        "Node 22",
+        "TypeScript 5.9",
+        "Postgres / PGlite 0.5.8",
+        "@composio/core 0.22.0",
+        "zod 3",
+        "Anthropic API"
+      ],
+      "paths": [
+        "backend/src/app.ts",
+        "backend/src/server.ts",
+        "backend/src/tools/service.ts",
+        "backend/src/migrate.ts",
+        "backend/migrations/001_initial_schema.sql",
+        "render.yaml"
+      ]
+    },
+    {
+      "id": "connected-apps",
+      "component": "Connected apps layer (Composio)",
+      "description": "OAuth-linked Gmail, Outlook, Google Calendar, Google Drive, Notion and Todoist via Composio toolkits with a completion verifier mode; read tools run at once, writes need a card.",
+      "tech": [
+        "Composio",
+        "OAuth"
+      ],
+      "paths": [
+        "backend/src/providers/composio.ts",
+        "backend/src/providers/composioShared.ts",
+        "backend/src/tools/composio.ts",
+        "backend/src/setupComposio.ts"
+      ]
+    },
+    {
+      "id": "documents-decks",
+      "component": "Document and deck pipeline",
+      "description": "Claude-driven research, layout and rendering of decks (.pptx with real font metrics), Word/Excel/PDF documents; files encrypted at rest with 24h signed links.",
+      "tech": [
+        "Anthropic Claude",
+        "custom PPTX/zip writer"
+      ],
+      "paths": [
+        "backend/src/decks/maker.ts",
+        "backend/src/decks/render.ts",
+        "backend/src/decks/research.ts",
+        "backend/src/documents.ts",
+        "backend/src/tools/claude.ts"
+      ]
+    },
+    {
+      "id": "messaging-server",
+      "component": "Messaging server 'doddy-messaging' (server/messaging/)",
+      "description": "Fastify + Postgres service with 49 numbered SQL migrations (001-051, gaps): device tokens, APNs push, Twilio SMS/voice webhooks, assistant chat, errands, task calls, deals, news, watches, Studio, daily brief, reach-out settings; refuses to start without MEMORY_ENCRYPTION_KEY.",
+      "tech": [
+        "Node 22",
+        "Fastify 5",
+        "pg 8",
+        "zod 4",
+        "@anthropic-ai/sdk 0.128.0",
+        "Postgres 16"
+      ],
+      "paths": [
+        "server/messaging/src/app.ts",
+        "server/messaging/src/index.ts",
+        "server/messaging/src/routes",
+        "server/messaging/migrations",
+        "server/messaging/src/deployment.ts"
+      ]
+    },
+    {
+      "id": "worker-outbox",
+      "component": "Background worker and outbox",
+      "description": "Worker loop (separate process or inside the web process) that claims Postgres rows with FOR UPDATE SKIP LOCKED, runs errands, calls, watches, radar and Studio jobs, and delivers notifications through an idempotent outbox.",
+      "tech": [
+        "Postgres row claims",
+        "advisory locks"
+      ],
+      "paths": [
+        "server/messaging/src/worker.ts",
+        "server/messaging/src/workerLoop.ts",
+        "server/messaging/src/outbox.ts"
+      ]
+    },
+    {
+      "id": "errands",
+      "component": "Errands (background research tasks)",
+      "description": "Encrypted, account-scoped long-running research tasks: constrained Claude web_search/web_fetch loop, optional server Playwright browser, budgets, cancellation, durable content-free progress stages, results pushed to the phone.",
+      "tech": [
+        "Anthropic tool use",
+        "Playwright (optional, dynamic import)"
+      ],
+      "paths": [
+        "server/messaging/src/errands/researcher.ts",
+        "server/messaging/src/errands/worker.ts",
+        "server/messaging/src/errands/browser.ts",
+        "server/messaging/src/errands/progress.ts",
+        "server/messaging/src/errands/budget.ts"
+      ]
+    },
+    {
+      "id": "telephony",
+      "component": "Telephony: phone line and task calls",
+      "description": "Twilio numbers bridged to ElevenLabs agents: call-me-now/later, morning calls, inbound calls to Doddy's number with PIN-gated recaps, and outbound task calls to businesses (inquiry, table booking, food order, tell-by-phone) with hours checks, takeover, booking audits and evidence-checked call reports.",
+      "tech": [
+        "Twilio Voice/SMS/Verify",
+        "ElevenLabs agents",
+        "TwiML"
+      ],
+      "paths": [
+        "server/messaging/src/calls.ts",
+        "server/messaging/src/scheduledCalls.ts",
+        "server/messaging/src/morningCalls.ts",
+        "server/messaging/src/taskCalls/worker.ts",
+        "server/messaging/src/taskCalls/report.ts",
+        "server/messaging/src/providers/twilio.ts",
+        "server/messaging/src/providers/elevenlabs.ts"
+      ]
+    },
+    {
+      "id": "proactivity",
+      "component": "Proactivity gate, reach-out and daily brief",
+      "description": "Rules-based (no model) scoring of every unasked item into now/brief/silent with daily budgets, quiet hours, push-then-SMS fallback rules and a once-a-day brief; decisions logged as codes only.",
+      "tech": [
+        "TypeScript rules",
+        "Postgres"
+      ],
+      "paths": [
+        "server/messaging/src/proactiveGate.ts",
+        "server/messaging/src/reachOut.ts",
+        "server/messaging/src/dailyBrief.ts",
+        "server/messaging/src/quietHours.ts"
+      ]
+    },
+    {
+      "id": "content-feeds",
+      "component": "News radar, leaflet deals, watches",
+      "description": "78 publisher RSS feeds with dedupe/ranking and AI summaries; Polish grocery-chain leaflet catalog with vision reading and deal watches; shop-page price watches, file watches and Kiwi fare watches.",
+      "tech": [
+        "RSS",
+        "Claude Haiku summaries",
+        "safe fetch"
+      ],
+      "paths": [
+        "server/messaging/src/news/radar.ts",
+        "server/messaging/src/news/feeds.ts",
+        "server/messaging/src/deals/catalog.ts",
+        "server/messaging/src/watches/worker.ts",
+        "server/messaging/src/fares/fareWatches.ts"
+      ]
+    },
+    {
+      "id": "studio",
+      "component": "Studio (research briefs and infographics)",
+      "description": "Multi-step Claude pipeline (plan, research, write, make, pack) producing checked files with per-job dollar ceilings, using uploaded Anthropic skills; off by default.",
+      "tech": [
+        "Anthropic skills/files API",
+        "reportlab",
+        "matplotlib"
+      ],
+      "paths": [
+        "server/messaging/src/studio/pipeline.ts",
+        "server/messaging/src/studio/budget.ts",
+        "studio-skills"
+      ]
+    },
+    {
+      "id": "voice-token",
+      "component": "Voice token server (Vercel)",
+      "description": "Serverless function that issues short-lived ElevenLabs conversation tokens per account with fair-share pools and limits; optional Redis-backed limits; deletes voice conversations on account deletion.",
+      "tech": [
+        "Vercel Functions",
+        "Node 22",
+        "Redis (optional)"
+      ],
+      "paths": [
+        "server/voice-token/api",
+        "server/voice-token/src/voice-auth.js",
+        "server/voice-token/vercel.json"
+      ]
+    },
+    {
+      "id": "web",
+      "component": "Doddy Web",
+      "description": "React 19 + Vite SPA served by the 'doddy' backend: Apple/Google sign-in, documents, connected apps, Logbook, chat, memory/messages copy, owner admin.",
+      "tech": [
+        "React 19",
+        "React Router 7",
+        "Vite 7",
+        "Vitest",
+        "Playwright e2e"
+      ],
+      "paths": [
+        "web/src",
+        "web/e2e",
+        "backend/src/web/routes.ts"
+      ]
+    },
+    {
+      "id": "site",
+      "component": "Marketing site www.doddy.lol",
+      "description": "Static multilingual site (10 languages) with blog and waitlist Vercel functions storing to Vercel Blob; consent-gated analytics.",
+      "tech": [
+        "Static HTML/CSS/JS",
+        "Vercel Functions",
+        "@vercel/blob"
+      ],
+      "paths": [
+        "site/index.html",
+        "site/api/waitlist.js",
+        "blog"
+      ]
+    },
+    {
+      "id": "gateway-legacy",
+      "component": "Legacy assistant gateway",
+      "description": "Older model-proxy gateway (M2); no longer used by the app (ADR-587) but still in the repo and on Vercel/Render.",
+      "tech": [
+        "Node",
+        "Vercel"
+      ],
+      "paths": [
+        "gateway/README.md",
+        "gateway/src"
+      ]
+    },
+    {
+      "id": "ci-guards",
+      "component": "CI, guard scripts and release",
+      "description": "GitHub Actions (Linux checks, DoddyCore, servers; hosted Mac ios-build with smoke UI tests; nightly full UI suite), sensitive-path guard, privacy-manifest and spec checks, Xcode Cloud to TestFlight.",
+      "tech": [
+        "GitHub Actions",
+        "Xcode Cloud",
+        "bash/python checks"
+      ],
+      "paths": [
+        ".github/workflows/ios.yml",
+        ".github/workflows/pr-guard.yml",
+        "scripts/ci.sh",
+        "scripts/check_sensitive_paths.sh",
+        "Makefile",
+        "ci_scripts"
+      ]
+    },
+    {
+      "id": "paused-platforms",
+      "component": "Apple Watch and Mac apps (paused)",
+      "description": "Watch app/complications and Mac menu-bar prototype exist in source but are paused (ADR-572); the Mac app was never compiled.",
+      "tech": [
+        "watchOS",
+        "macOS SwiftUI"
+      ],
+      "paths": [
+        "DoddyWatch",
+        "DoddyWatchWidgets",
+        "DoddyMac",
+        "DoddyMacWidgets",
+        "project-watch.yml",
+        "project-mac.yml"
+      ]
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "voice-conversation",
+      "name": "Realtime voice conversation",
+      "domain": "interaction",
+      "status": "implemented",
+      "description": "Tap/Action Button/Siri starts an ElevenLabs realtime conversation with the main agent; Polish default plus 6 language presets, speculative turn-taking, interruption handling, silence hang-up.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "DoddyApp/Features/Voice/VoiceSessionController.swift",
+        "voice-agent/session.json",
+        "Packages/DoddyCore/Sources/DoddyCore/VoiceQuietWatch.swift",
+        "Packages/DoddyCore/Tests"
+      ],
+      "notes": "Median ~2.2s user-silence-to-first-sound per decision 2026-11-30-faster-replies."
+    },
+    {
+      "id": "ask-first-confirmation",
+      "name": "Tiered approval / ask-first cards with spoken yes",
+      "domain": "privacy_security",
+      "status": "implemented",
+      "description": "Typed tiers decide which tools run at once, which run with Undo, and which need a card answered by tap or a spoken yes bound to the exact payload; money/bookings/calls to others need a phrase naming the action.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/AskFirst.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/ConfirmationTier.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/ToolGate.swift",
+        "docs/decisions/2026-11-29-doddy-does-more-on-his-own.md",
+        "docs/trust/ASK_FIRST.md"
+      ],
+      "notes": "Policy has shifted rapidly toward fewer confirmations (decisions of 14, 25, 27, 29 Nov)."
+    },
+    {
+      "id": "requested-work-grant",
+      "name": "Scoped direct-request authorization",
+      "domain": "autonomy",
+      "status": "implemented",
+      "description": "RequestedWorkSession lets an exact, recent user instruction authorize one bounded research handoff or single inquiry call without a second yes; expires after two minutes and is single-use.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/RequestedWork.swift",
+        "Packages/DoddyCore/Tests/DoddyCoreTests/RequestedWorkTests.swift",
+        "docs/decisions/2026-11-18-scoped-requested-work.md"
+      ],
+      "notes": "Native wiring not compiled at time of the 18 Nov audit."
+    },
+    {
+      "id": "on-device-memory",
+      "name": "On-device notes and memory",
+      "domain": "memory",
+      "status": "implemented",
+      "description": "Notes, lists and conversation recaps in an on-device GRDB SQLite database with FTS5 word search, edit/delete/export, encrypted backup and erase-everything with read-back.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyPersistence/DoddyDatabase.swift",
+        "DoddyApp/Infrastructure/MemoryStore.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/EncryptedBackup.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/DeviceErasure"
+      ],
+      "notes": "Memory deliberately not stored server-side unless the user turns a copy on."
+    },
+    {
+      "id": "semantic-recall",
+      "name": "Hybrid semantic recall (on-device embeddings)",
+      "domain": "memory",
+      "status": "experimental",
+      "description": "Word search fused with on-device vector similarity via reciprocal-rank fusion, recency ordering and 'close in meaning' labelling; vectors never leave the phone.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/HybridRecall.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/MemoryVectors.swift",
+        "DoddyApp/Features/Meaning/OnDeviceEmbedder.swift",
+        "docs/quality/RECALL_BENCHMARK_V2.md"
+      ],
+      "notes": "Off by default behind HybridRecallFlag."
+    },
+    {
+      "id": "learned-facts",
+      "name": "Learned facts and quiet memory",
+      "domain": "memory",
+      "status": "partial",
+      "description": "LearningService proposes facts/routines after conversations (card) and can keep self-described facts quietly with caps and retirement of superseded facts; learned context injected into the voice agent when enabled.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/Learning/LearningService.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/Learning/LearningPolicy.swift",
+        "docs/decisions/2026-11-14-quiet-memory.md"
+      ],
+      "notes": "STATUS (15 Nov) said quiet path was not called; by this commit LearningService branches to it but the settings place/consent step status is unclear."
+    },
+    {
+      "id": "cloud-memory-copy",
+      "name": "Optional server copy of memory and messages",
+      "domain": "memory",
+      "status": "partial",
+      "description": "Encrypted copy of memory and Messages on the backend for Doddy Web, only when the user opts in.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "backend/src/memory/service.ts",
+        "backend/src/memory/crypto.ts",
+        "docs/product/CLOUD_MEMORY.md"
+      ],
+      "notes": "Requires DODDY_MEMORY_KEY on the server."
+    },
+    {
+      "id": "calendar-reminders",
+      "name": "Calendar and reminders (device)",
+      "domain": "work",
+      "status": "implemented",
+      "description": "Read/create/change/delete EventKit events and reminders, bulk changes on one card with undo, find free time; grouped 'calendar' tool proposed to reduce tool count.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/CalendarChanges.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/ReminderAction.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/FreeTime.swift",
+        "docs/decisions/2026-11-30-fewer-voice-tools.md"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "timers-alarms",
+      "name": "Timers, alarms, stopwatch, focus",
+      "domain": "execution",
+      "status": "implemented",
+      "description": "Timers and AlarmKit alarms run at once with Undo in 'What Doddy did'; stopwatch, focus and wind-down sessions.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/TimerAlarmActions.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/ActivityUndo.swift",
+        "DoddyApp/Features/Alarms",
+        "changes/undo-for-timers-and-alarms.md"
+      ],
+      "notes": "Alarms require iOS 26."
+    },
+    {
+      "id": "lists-shopping",
+      "name": "Lists and shared lists",
+      "domain": "work",
+      "status": "implemented",
+      "description": "Shopping and other lists by voice, list templates, ingredients from dishes, iCloud-shared lists.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/Lists.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/SharedLists.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/Ingredients.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "contacts-drafts",
+      "name": "Contacts, message and email drafts",
+      "domain": "communication",
+      "status": "implemented",
+      "description": "Contact lookup and birthdays; drafts of SMS/iMessage and emails handed to iOS composers for the user to send.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/ContactChoice.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/DraftText.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/Birthdays.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "connected-email",
+      "name": "Gmail and Outlook read/send",
+      "domain": "integrations",
+      "status": "implemented",
+      "description": "Check, read, draft, send, reply, forward, label/move/trash email through Composio; writes go through approval cards.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "backend/src/tools/composio.ts",
+        "backend/src/providers/composio.ts",
+        "voice-agent/tools.json"
+      ],
+      "notes": "Needs per-toolkit Composio auth config on the server."
+    },
+    {
+      "id": "connected-productivity",
+      "name": "Google Calendar, Drive, Notion, Todoist",
+      "domain": "integrations",
+      "status": "implemented",
+      "description": "Online calendar events and invites, Drive file search/doc creation, Notion search/read/create/append, Todoist tasks via Composio.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "backend/src/tools/composio.ts",
+        "backend/src/tools/catalog.ts",
+        "render.yaml"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "any-app-connections",
+      "name": "User-added online apps",
+      "domain": "integrations",
+      "status": "partial",
+      "description": "Users can add further Composio-supported apps beyond the curated set.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "backend/src/tools/apps.ts",
+        "docs/architecture/ANY_APP_CONNECTIONS_PROPOSAL.md"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "web-search",
+      "name": "Web, news, places, Wikipedia, weather search",
+      "domain": "integrations",
+      "status": "implemented",
+      "description": "web_search via Exa through Monid (fallback Search1API), news_search, find_places, research_now (reads 2-3 pages), Wikipedia and weather provider tools.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "backend/src/tools/websearch.ts",
+        "backend/src/tools/service.ts",
+        "docs/decisions/2026-11-14-web-search-exa.md"
+      ],
+      "notes": "Paid per call from Doddy's Monid wallet."
+    },
+    {
+      "id": "background-errands",
+      "name": "Background research errands",
+      "domain": "execution",
+      "status": "implemented",
+      "description": "hand_over_errand creates an encrypted server task that keeps running after the conversation, with budgets, cancellation, stage progress and push of results to Messages.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/errands/service.ts",
+        "server/messaging/src/errands/worker.ts",
+        "server/messaging/test/errands.test.ts",
+        "Packages/DoddyCore/Sources/DoddyCore/Errand.swift"
+      ],
+      "notes": "ERRANDS_ENABLED flag; worker crash ends a task as interrupted (no checkpoint resume)."
+    },
+    {
+      "id": "server-browser",
+      "name": "Autonomous web browsing for errands",
+      "domain": "execution",
+      "status": "experimental",
+      "description": "Playwright Chromium on the server lets errands open, click, type in search boxes and scroll public pages; refuses sign-in, payment and send buttons/fields.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "server/messaging/src/errands/browser.ts",
+        "docs/decisions/2026-11-29-doddy-does-more-on-his-own.md"
+      ],
+      "notes": "Off unless ERRAND_BROWSER_ENABLED=1 and Playwright installed; Playwright is not in package.json."
+    },
+    {
+      "id": "task-calls",
+      "name": "Phone calls to businesses on the user's behalf",
+      "domain": "communication",
+      "status": "partial",
+      "description": "call_places: inquiry, table booking and food order calls to up to three places via Twilio + dedicated ElevenLabs agents, with hours checks, booking audit, takeover and evidence-checked structured reports.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/taskCalls/service.ts",
+        "server/messaging/src/taskCalls/booking.ts",
+        "server/messaging/src/taskCalls/order.ts",
+        "server/messaging/src/taskCalls/report.ts",
+        "server/messaging/test/callTasks.test.ts",
+        "voice-agent/task-call-book"
+      ],
+      "notes": "Repo states no real call has been observed end to end; Polish-only call payloads."
+    },
+    {
+      "id": "calls-to-user",
+      "name": "Doddy calls the user (now, later, every morning)",
+      "domain": "communication",
+      "status": "partial",
+      "description": "call_me_now / call_me_later / morning briefing calls to the user's verified number via the phone agent; quiet hours and caps.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/scheduledCalls.ts",
+        "server/messaging/src/morningCalls.ts",
+        "server/messaging/migrations/041_morning_calls.sql",
+        "voice-agent/phone/instructions.md"
+      ],
+      "notes": "Morning calls switched on 15 Nov per change note; device verification not recorded."
+    },
+    {
+      "id": "inbound-phone-line",
+      "name": "Doddy's own phone number (inbound calls and texts)",
+      "domain": "communication",
+      "status": "partial",
+      "description": "Users can call or text Doddy's number; PIN-gated phone recaps; SMS chat.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "server/messaging/src/routes/twilioVoice.ts",
+        "server/messaging/src/phoneRecaps.ts",
+        "server/messaging/src/smsChat.ts",
+        "server/messaging/src/textsIn.ts"
+      ],
+      "notes": "Merged but off per STATUS."
+    },
+    {
+      "id": "texts-to-user",
+      "name": "Texts to the user's own number",
+      "domain": "communication",
+      "status": "implemented",
+      "description": "text_me and fallback texts when a push can't reach the user, with consent, STOP, quiet hours and 3/day unasked cap.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/sms.ts",
+        "server/messaging/src/reachOut.ts",
+        "server/messaging/migrations/044_reach_out.sql"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "texts-to-contacts",
+      "name": "Texts to the user's contacts",
+      "domain": "communication",
+      "status": "partial",
+      "description": "Server route sending one approved text to a contact via Twilio, 50/day, STOP honoured.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/contactTexts.ts",
+        "Packages/DoddyCore/Sources/DoddyCore/ContactText.swift",
+        "server/messaging/migrations/039_contact_texts.sql"
+      ],
+      "notes": "CONTACT_TEXTS_ENABLED off."
+    },
+    {
+      "id": "push-notifications",
+      "name": "Push notifications via APNs",
+      "domain": "communication",
+      "status": "implemented",
+      "description": "APNs provider with outbox, file-ready, errand, watch and radar pushes; 'Less like this' feedback.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "server/messaging/src/providers/apns.ts",
+        "server/messaging/src/outbox.ts",
+        "Packages/DoddyCore/Sources/DoddyCore/PushLessLikeThis.swift"
+      ],
+      "notes": "STATUS notes APNs setup as an owner-queue item."
+    },
+    {
+      "id": "proactive-gate",
+      "name": "Rules-based proactive notifications and daily brief",
+      "domain": "autonomy",
+      "status": "implemented",
+      "description": "Every unasked item is scored now/brief/silent with daily budgets; held items are summarised in one daily brief at the user's time; feedback logged.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/proactiveGate.ts",
+        "server/messaging/src/dailyBrief.ts",
+        "server/messaging/migrations/048_proactive_decisions.sql",
+        "server/messaging/migrations/049_daily_brief.sql"
+      ],
+      "notes": "No model-based proactivity; deploy status after 30 Nov not recorded in STATUS."
+    },
+    {
+      "id": "morning-evening-checkins",
+      "name": "Morning check-in, evening wrap-up, weekly plan/look-back",
+      "domain": "autonomy",
+      "status": "implemented",
+      "description": "On-device scheduled check-ins summarising reminders and lists, weekly plan and look-back screens.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/MorningCheckIn.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/EveningWrapUp.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/WeeklyPlan.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/WeeklyLookBack.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "news-radar",
+      "name": "News radar and AI story summaries",
+      "domain": "autonomy",
+      "status": "implemented",
+      "description": "Follow topics across 78 feeds, radar alerts pushed when new matching stories appear, per-story Claude Haiku summary.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/news/radar.ts",
+        "server/messaging/src/news/summary.ts",
+        "Packages/DoddyCore/Sources/DoddyCore/Radar.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "price-deal-fare-watches",
+      "name": "Price, deal and fare watches",
+      "domain": "transactions",
+      "status": "implemented",
+      "description": "Watches on shop pages (4x/day for 30 days), leaflet deal watches and Kiwi fare watches notify when conditions trigger.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/watches/service.ts",
+        "server/messaging/src/deals/dealWatches.ts",
+        "server/messaging/src/fares/fareWatches.ts",
+        "server/messaging/migrations/045_fare_watches.sql"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "leaflet-deals",
+      "name": "Grocery leaflet catalog search",
+      "domain": "transactions",
+      "status": "implemented",
+      "description": "Background-scanned leaflets of Polish chains with vision reading, brand/model matching and ~0.35s catalog search.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "server/messaging/src/deals/catalog.ts",
+        "server/messaging/src/deals/vision.ts",
+        "server/messaging/src/deals/chains"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "shopping-search",
+      "name": "Product search and comparison",
+      "domain": "transactions",
+      "status": "partial",
+      "description": "One-field shopping: Serper Google Shopping offers, page price checks, Shopify catalog/cart via Shop MCP (UCP), Allegro listing (off until verified app), side-by-side comparison; never pays.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "server/messaging/src/shopping/offers.ts",
+        "server/messaging/src/shopping/pagecheck.ts",
+        "backend/src/shopify/ucp.ts",
+        "backend/src/products/allegro.ts",
+        "Packages/DoddyCore/Sources/DoddyCore/ShoppingComparison.swift"
+      ],
+      "notes": "Live test read prices from only 42% of 80 shop pages."
+    },
+    {
+      "id": "flights-travel",
+      "name": "Flight search, trip planning and test bookings",
+      "domain": "transactions",
+      "status": "partial",
+      "description": "Kiwi.com search and plan_trip by voice; Duffel booking in test mode only; trips extracted from booking emails.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "backend/src/flights/kiwi.ts",
+        "backend/src/flights/duffel.ts",
+        "backend/src/flights/planTrip.ts",
+        "backend/src/travel/plan.ts"
+      ],
+      "notes": "FLIGHT_BOOKING_ENABLED off; server refuses live Duffel key."
+    },
+    {
+      "id": "payments-x402",
+      "name": "Pay-for-page payments (USDC via x402)",
+      "domain": "transactions",
+      "status": "experimental",
+      "description": "x402 buyer flow paying for web resources in USDC via a Coinbase wallet, approval-bound.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "backend/src/payments/x402.ts",
+        "backend/src/payments/coinbase.ts",
+        "backend/src/payments/service.ts",
+        "Packages/DoddyCore/Sources/DoddyCore/Payments/VoicePayments.swift"
+      ],
+      "notes": "Base Sepolia test network only; off by default."
+    },
+    {
+      "id": "blik-invoices",
+      "name": "BLIK transfer drafts and invoice drafts",
+      "domain": "transactions",
+      "status": "partial",
+      "description": "Drafts a BLIK transfer for the user to send from their bank app and drafts invoices; inFakt/KSeF submission modelled but not live.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/BlikTransfer.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/Invoices/InFaktWire.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/Invoices/KsefStatus.swift"
+      ],
+      "notes": "README: invoices can't be sent to inFakt or KSeF."
+    },
+    {
+      "id": "food-delivery",
+      "name": "Food ordering",
+      "domain": "transactions",
+      "status": "partial",
+      "description": "Opens delivery apps with search prefilled, nearby restaurants via Apple Maps, order-by-phone agent (cash on delivery); Uber Direct server adapter off.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/FoodHandoff.swift",
+        "server/messaging/src/taskCalls/order.ts",
+        "server/messaging/src/delivery/uberDirect.ts"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "documents-decks",
+      "name": "Documents and presentations",
+      "domain": "work",
+      "status": "implemented",
+      "description": "make_document / make_presentation produce researched PPTX decks and Word/Excel/PDF files via Claude, encrypted at rest, delivered to Messages.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "backend/src/decks/maker.ts",
+        "backend/src/documents.ts",
+        "backend/test"
+      ],
+      "notes": "Decks observed completing in the live pipeline per STATUS."
+    },
+    {
+      "id": "studio-reports",
+      "name": "Studio research briefs and infographics",
+      "domain": "work",
+      "status": "experimental",
+      "description": "Multi-stage research-and-make pipeline with per-job dollar limits and file checks.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/studio/pipeline.ts",
+        "server/messaging/src/studio/service.ts",
+        "scripts/check_studio_crosscheck.sh"
+      ],
+      "notes": "STUDIO_ENABLED off on the server."
+    },
+    {
+      "id": "screen-look",
+      "name": "Look at my screen (vision)",
+      "domain": "interaction",
+      "status": "implemented",
+      "description": "User broadcasts the screen; one frame plus question sent to Claude vision; answer spoken; frame never stored.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "server/messaging/src/screen/look.ts",
+        "DoddyScreen",
+        "Packages/DoddyCore/Sources/DoddyCore/ScreenLook"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "translator",
+      "name": "Live interpreter mode",
+      "domain": "interaction",
+      "status": "implemented",
+      "description": "Separate tool-less ElevenLabs agent translating across 89 languages; memory withheld during translation.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "voice-agent/translator/instructions.md",
+        "Packages/DoddyCore/Sources/DoddyCore/Translator.swift",
+        "DoddyApp/Features/Translator"
+      ],
+      "notes": "Logs showed 9 errors in 19 start_translator calls in November."
+    },
+    {
+      "id": "typed-chat",
+      "name": "Typed assistant chat (Messages) and Doddy Web chat",
+      "domain": "interaction",
+      "status": "implemented",
+      "description": "Typed conversation answered by Claude on the messaging server with local actions; browser chat on Doddy Web.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "server/messaging/src/assistant/responder.ts",
+        "server/messaging/src/assistant/localActions.ts",
+        "web/src/chat"
+      ],
+      "notes": "ASSISTANT_ENABLED flag."
+    },
+    {
+      "id": "apple-surfaces",
+      "name": "Widgets, Live Activity, Siri/Shortcuts, Action Button, Share",
+      "domain": "interaction",
+      "status": "implemented",
+      "description": "Home/Lock Screen widgets, Dynamic Island Live Activity while talking, App Intents (save/find/ask), Action Button control, Share extension, run_shortcut.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "DoddyWidgets",
+        "DoddyApp/Intents/DoddyShortcuts.swift",
+        "DoddyShare",
+        "DoddyApp/Features/Voice/VoiceLiveActivity.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "voice-app-control",
+      "name": "Whole-app control by voice",
+      "domain": "interaction",
+      "status": "partial",
+      "description": "open_screen, change_setting, note edits, cancel/delete task etc. per a voice coverage table.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/AppControlVoice.swift",
+        "docs/product/VOICE_COVERAGE.md",
+        "docs/decisions/2026-11-27-voice-first-doddy.md"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "health-home-parking",
+      "name": "Health, HomeKit, parking, leave-by, parcels, Poland Pack",
+      "domain": "integrations",
+      "status": "implemented",
+      "description": "Steps/Health week, HomeKit control, remembered parking spot, leave-by reminders, parcel tracking, and Polish public data (IMGW weather, GIOŚ air, NBP rates, InPost, Jakdojade off).",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "DoddyApp/Infrastructure/Health/HealthReader.swift",
+        "DoddyApp/Infrastructure/Connections/HomeKitClient.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/Parking.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/LeaveBy.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/Parcels/ParcelTracker.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/PolandPack.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "meeting-recordings",
+      "name": "Meeting recordings and voice memos",
+      "domain": "work",
+      "status": "implemented",
+      "description": "On-device transcription of recordings and memos with extracted to-dos.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "DoddyApp/Features/Recordings",
+        "Packages/DoddyCore/Sources/DoddyCore/VoiceMemos.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/MemoTodos.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "activity-log-undo",
+      "name": "Truthful activity log and undo",
+      "domain": "reliability",
+      "status": "implemented",
+      "description": "'What Doddy did' logs done/notSure/notDone outcomes, recovers in-progress entries after crashes as 'Not sure', and offers Undo for reversible actions.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/ActivityLog.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/ActivityUndo.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/ActionStatus.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "idempotency-unknown-outcome",
+      "name": "Idempotency and unknown-outcome handling",
+      "domain": "reliability",
+      "status": "implemented",
+      "description": "Repeated writes answer 'not sure yet', Ask Doddy dedup, outbox keys, no blind retries, task-call unknown outcomes preserved.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "backend/src/idempotency.ts",
+        "server/messaging/src/outbox.ts",
+        "server/messaging/src/taskCalls/result.ts"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "accounts-auth",
+      "name": "Accounts, sessions and device management",
+      "domain": "privacy_security",
+      "status": "implemented",
+      "description": "Sign in with Apple/Google via Supabase, per-purpose signing keys with rotation, 30-day backend sessions, device registry/revoke, device-token expiry, truthful account deletion across services.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "backend/src/auth.ts",
+        "backend/src/accountSession.ts",
+        "backend/src/signingKeys.ts",
+        "backend/src/devices.ts",
+        "server/messaging/src/deviceTokens.ts"
+      ],
+      "notes": "Google sign-in noted broken pending OAuth redirect registration (STATUS 15 Nov)."
+    },
+    {
+      "id": "encryption-privacy",
+      "name": "Encryption at rest and privacy controls",
+      "domain": "privacy_security",
+      "status": "implemented",
+      "description": "Messaging data encrypted with MEMORY_ENCRYPTION_KEY (rotation supported), documents encrypted, Face ID app lock with protected-data policy, 'What leaves this iPhone', privacy manifest checks, content-free logs.",
+      "evidence_type": "tests",
+      "evidence_paths": [
+        "server/messaging/src/crypto.ts",
+        "server/messaging/src/reencrypt.ts",
+        "Packages/DoddyCore/Sources/DoddyCore/ProtectedDataPolicy.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/DataFlow.swift",
+        "scripts/check_privacy_manifest.sh"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "prompt-injection-defence",
+      "name": "Untrusted-content handling",
+      "domain": "privacy_security",
+      "status": "partial",
+      "description": "Outside text (email, pages, screen) marked as data; phrase-bound confirmations; ElevenLabs guardrail; untrustedWords filtering on server.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/OutsideContent.swift",
+        "server/messaging/src/untrustedWords.ts",
+        "docs/decisions/2026-11-14-untrusted-content-needs-a-tap.md"
+      ],
+      "notes": "Tap-only gate after outside text was relaxed to spoken phrase on 29 Nov."
+    },
+    {
+      "id": "cost-limits",
+      "name": "Usage caps and cost ledgers",
+      "domain": "reliability",
+      "status": "implemented",
+      "description": "Per-user/server daily caps (Ask, search, calls, texts, summaries), Studio job dollar ceilings, content-free Claude usage ledger.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "backend/src/usageLedger.ts",
+        "backend/src/policy.ts",
+        "server/messaging/src/dailyCounters.ts",
+        "server/messaging/src/studio/budget.ts",
+        "server/messaging/src/errands/budget.ts"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "quality-telemetry",
+      "name": "Conversation scoring, Logbook and owner reports",
+      "domain": "reliability",
+      "status": "implemented",
+      "description": "ElevenLabs post-call evaluation verdicts stored as codes, phone Logbook usage counts, owner weekly report and admin growth view.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "server/messaging/src/voiceVerdicts.ts",
+        "server/messaging/src/ownerWeekly.ts",
+        "voice-agent/evaluation.json",
+        "backend/src/web/logbook.ts"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "workflow-builder",
+      "name": "Natural-language recurring workflows",
+      "domain": "autonomy",
+      "status": "planned",
+      "description": "Stored grant + trigger model for arbitrary scheduled automations (e.g. 'every Friday summarise unfinished tasks').",
+      "evidence_type": "docs_only",
+      "evidence_paths": [
+        "DODDY_WORKFLOW_BUILDER.md",
+        "DODDY_AUTONOMY_DESIGN.md"
+      ],
+      "notes": "Explicitly NOT IMPLEMENTED per DODDY_AGENT_TEST_RESULTS.md scenario 7."
+    },
+    {
+      "id": "unified-task-index",
+      "name": "Unified tasks view ('Sprawy') and server-driven Live Activities",
+      "domain": "work",
+      "status": "planned",
+      "description": "Single durable task projection across errands, calls, Studio and documents; ActivityKit push-driven progress.",
+      "evidence_type": "docs_only",
+      "evidence_paths": [
+        "DODDY_SPRAWY_UX.md",
+        "DODDY_BACKGROUND_ARCHITECTURE.md"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "collaboration-shared",
+      "name": "Shared lists and multi-person collaboration",
+      "domain": "collaboration",
+      "status": "partial",
+      "description": "iCloud-shared lists only; no shared agent workspace, delegation to other people's Doddy, or group threads.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/SharedLists.swift"
+      ],
+      "notes": ""
+    },
+    {
+      "id": "watch-mac",
+      "name": "Apple Watch and Mac clients",
+      "domain": "interaction",
+      "status": "experimental",
+      "description": "Source exists but platforms are paused and not built.",
+      "evidence_type": "code",
+      "evidence_paths": [
+        "DoddyWatch",
+        "DoddyMac",
+        "docs/platforms/watch.md",
+        "docs/platforms/mac.md"
+      ],
+      "notes": ""
+    }
+  ],
+  "integrations": [
+    {
+      "name": "ElevenLabs Conversational AI (agents, TTS, Scribe ASR)",
+      "kind": "voice",
+      "status": "implemented",
+      "paths": [
+        "voice-agent/session.json",
+        "server/messaging/src/providers/elevenlabs.ts",
+        "Config/Package.resolved"
+      ]
+    },
+    {
+      "name": "OpenAI gpt-6-luna (via ElevenLabs agent LLM)",
+      "kind": "LLM provider",
+      "status": "implemented",
+      "paths": [
+        "voice-agent/session.json"
+      ]
+    },
+    {
+      "name": "Anthropic Claude (Sonnet/Haiku)",
+      "kind": "LLM provider",
+      "status": "implemented",
+      "paths": [
+        "backend/src/tools/claude.ts",
+        "server/messaging/src/errands/researcher.ts",
+        "render.yaml"
+      ]
+    },
+    {
+      "name": "OpenAI API (fallback when no Anthropic key)",
+      "kind": "LLM provider",
+      "status": "partial",
+      "paths": [
+        "render.yaml"
+      ]
+    },
+    {
+      "name": "Twilio (Voice, SMS, Verify)",
+      "kind": "telephony",
+      "status": "implemented",
+      "paths": [
+        "server/messaging/src/providers/twilio.ts",
+        "server/messaging/src/routes/twilioWebhooks.ts"
+      ]
+    },
+    {
+      "name": "Apple Push Notification service",
+      "kind": "messaging",
+      "status": "implemented",
+      "paths": [
+        "server/messaging/src/providers/apns.ts"
+      ]
+    },
+    {
+      "name": "Composio (Gmail, Outlook, Google Calendar, Google Drive, Notion, Todoist)",
+      "kind": "email / calendar / productivity",
+      "status": "implemented",
+      "paths": [
+        "backend/src/providers/composio.ts",
+        "render.yaml"
+      ]
+    },
+    {
+      "name": "Supabase Auth (Sign in with Apple / Google) and Postgres",
+      "kind": "identity / database",
+      "status": "implemented",
+      "paths": [
+        "backend/src/auth.ts",
+        "render.yaml"
+      ]
+    },
+    {
+      "name": "Monid (Exa / Search1API web search, places)",
+      "kind": "search",
+      "status": "implemented",
+      "paths": [
+        "backend/src/tools/websearch.ts"
+      ]
+    },
+    {
+      "name": "Kiwi.com (MCP) flight search",
+      "kind": "travel",
+      "status": "implemented",
+      "paths": [
+        "backend/src/flights/kiwi.ts",
+        "server/messaging/src/fares/kiwi.ts"
+      ]
+    },
+    {
+      "name": "Duffel flight booking (test mode)",
+      "kind": "travel / payments",
+      "status": "partial",
+      "paths": [
+        "backend/src/flights/duffel.ts"
+      ]
+    },
+    {
+      "name": "x402 + Coinbase wallet (USDC, Base Sepolia)",
+      "kind": "payments",
+      "status": "partial",
+      "paths": [
+        "backend/src/payments/x402.ts",
+        "backend/src/payments/coinbase.ts"
+      ]
+    },
+    {
+      "name": "Shopify Shop MCP (UCP)",
+      "kind": "commerce",
+      "status": "partial",
+      "paths": [
+        "backend/src/shopify/ucp.ts"
+      ]
+    },
+    {
+      "name": "Allegro offers API",
+      "kind": "commerce",
+      "status": "partial",
+      "paths": [
+        "backend/src/products/allegro.ts"
+      ]
+    },
+    {
+      "name": "Serper (Google Shopping)",
+      "kind": "commerce / search",
+      "status": "implemented",
+      "paths": [
+        "server/messaging/src/shopping/offers.ts",
+        "render.yaml"
+      ]
+    },
+    {
+      "name": "Uber Direct",
+      "kind": "delivery",
+      "status": "partial",
+      "paths": [
+        "server/messaging/src/delivery/uberDirect.ts"
+      ]
+    },
+    {
+      "name": "Jakdojade (public transport)",
+      "kind": "transport",
+      "status": "partial",
+      "paths": [
+        "server/messaging/src/integrations/jakdojade.ts"
+      ]
+    },
+    {
+      "name": "CEIDG company register",
+      "kind": "government data",
+      "status": "partial",
+      "paths": [
+        "server/messaging/src/registry/ceidg.ts"
+      ]
+    },
+    {
+      "name": "inFakt / KSeF e-invoicing",
+      "kind": "accounting",
+      "status": "planned",
+      "paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/Invoices/InFaktWire.swift",
+        "Packages/DoddyCore/Sources/DoddyCore/Invoices/KsefStatus.swift"
+      ]
+    },
+    {
+      "name": "GNews and 78 RSS publisher feeds",
+      "kind": "news",
+      "status": "implemented",
+      "paths": [
+        "server/messaging/src/news/feeds.ts",
+        "server/messaging/src/news/sources.ts"
+      ]
+    },
+    {
+      "name": "Playwright Chromium (server browser)",
+      "kind": "browser automation",
+      "status": "partial",
+      "paths": [
+        "server/messaging/src/errands/browser.ts"
+      ]
+    },
+    {
+      "name": "Apple frameworks: EventKit, Contacts, AlarmKit, ActivityKit, HealthKit, HomeKit, App Intents, MapKit",
+      "kind": "device OS",
+      "status": "implemented",
+      "paths": [
+        "DoddyApp/Infrastructure/Connections/DeviceConnections.swift",
+        "DoddyApp/Infrastructure/Health/HealthReader.swift"
+      ]
+    },
+    {
+      "name": "Open Food Facts",
+      "kind": "food data",
+      "status": "implemented",
+      "paths": [
+        "Packages/DoddyCore/Sources/DoddyCore/OpenFoodFacts.swift"
+      ]
+    },
+    {
+      "name": "Render (hosting) and Vercel (voice token, site)",
+      "kind": "hosting",
+      "status": "implemented",
+      "paths": [
+        "render.yaml",
+        "server/voice-token/vercel.json",
+        "gateway/vercel.json"
+      ]
+    },
+    {
+      "name": "Vercel Blob (waitlist store)",
+      "kind": "storage",
+      "status": "implemented",
+      "paths": [
+        "site/api/_waitlist-store.js",
+        "site/package.json"
+      ]
+    },
+    {
+      "name": "1Password (secrets management)",
+      "kind": "secrets",
+      "status": "implemented",
+      "paths": [
+        "secrets/manifest.json",
+        "docs/security/SECRETS_1PASSWORD.md"
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "name": "GRDB.swift",
+      "ecosystem": "swiftpm",
+      "version": "7.12.0",
+      "purpose": "On-device SQLite persistence and FTS5",
+      "path": "Packages/DoddyCore/Package.swift"
+    },
+    {
+      "name": "swift-crypto",
+      "ecosystem": "swiftpm",
+      "version": "3.15.1",
+      "purpose": "CryptoKit-compatible encryption for backups on Linux CI",
+      "path": "Packages/DoddyCore/Package.swift"
+    },
+    {
+      "name": "elevenlabs-swift-sdk",
+      "ecosystem": "swiftpm",
+      "version": "3.3.1",
+      "purpose": "Realtime voice conversations in the app",
+      "path": "Config/Package.resolved"
+    },
+    {
+      "name": "client-sdk-swift (LiveKit)",
+      "ecosystem": "swiftpm",
+      "version": "2.19.0",
+      "purpose": "WebRTC transport used by the ElevenLabs SDK",
+      "path": "Config/Package.resolved"
+    },
+    {
+      "name": "webrtc-xcframework",
+      "ecosystem": "swiftpm",
+      "version": "150.7871.4",
+      "purpose": "WebRTC binary",
+      "path": "Config/Package.resolved"
+    },
+    {
+      "name": "livekit-ffi-xcframework",
+      "ecosystem": "swiftpm",
+      "version": "0.13.1",
+      "purpose": "LiveKit FFI binary",
+      "path": "Config/Package.resolved"
+    },
+    {
+      "name": "swift-asn1",
+      "ecosystem": "swiftpm",
+      "version": "1.7.3",
+      "purpose": "Transitive dependency of swift-crypto",
+      "path": "Config/Package.resolved"
+    },
+    {
+      "name": "@composio/core",
+      "ecosystem": "npm",
+      "version": "0.22.0",
+      "purpose": "Connected apps (Gmail, Outlook, Calendar, Drive, Notion, Todoist)",
+      "path": "backend/package.json"
+    },
+    {
+      "name": "@electric-sql/pglite",
+      "ecosystem": "npm",
+      "version": "0.5.8",
+      "purpose": "Embedded Postgres for local/test backend store",
+      "path": "backend/package.json"
+    },
+    {
+      "name": "pg",
+      "ecosystem": "npm",
+      "version": "8.23.1",
+      "purpose": "Postgres client (backend and messaging)",
+      "path": "backend/package.json"
+    },
+    {
+      "name": "zod (backend)",
+      "ecosystem": "npm",
+      "version": "3.25.76",
+      "purpose": "Request/response validation",
+      "path": "backend/package.json"
+    },
+    {
+      "name": "typescript",
+      "ecosystem": "npm",
+      "version": "5.9.3",
+      "purpose": "Build of backend, messaging, web",
+      "path": "backend/package.json"
+    },
+    {
+      "name": "@types/node",
+      "ecosystem": "npm",
+      "version": "22.20.5",
+      "purpose": "Node 22 typings",
+      "path": "backend/package.json"
+    },
+    {
+      "name": "@anthropic-ai/sdk",
+      "ecosystem": "npm",
+      "version": "0.128.0",
+      "purpose": "Claude calls for errands, assistant, Studio, summaries, screen look",
+      "path": "server/messaging/package.json"
+    },
+    {
+      "name": "fastify",
+      "ecosystem": "npm",
+      "version": "5.12.8",
+      "purpose": "Messaging server HTTP framework",
+      "path": "server/messaging/package.json"
+    },
+    {
+      "name": "@fastify/rate-limit",
+      "ecosystem": "npm",
+      "version": "11.2.1",
+      "purpose": "Per-address rate limiting",
+      "path": "server/messaging/package.json"
+    },
+    {
+      "name": "@fastify/formbody",
+      "ecosystem": "npm",
+      "version": "9.0.1",
+      "purpose": "Twilio form-encoded webhooks",
+      "path": "server/messaging/package.json"
+    },
+    {
+      "name": "fast-xml-parser",
+      "ecosystem": "npm",
+      "version": "5.11.1",
+      "purpose": "RSS/leaflet XML parsing",
+      "path": "server/messaging/package.json"
+    },
+    {
+      "name": "zod (messaging)",
+      "ecosystem": "npm",
+      "version": "4.6.7",
+      "purpose": "Config and payload validation",
+      "path": "server/messaging/package.json"
+    },
+    {
+      "name": "twilio",
+      "ecosystem": "npm",
+      "version": "5.13.1",
+      "purpose": "Twilio SDK (dev dependency; signature checks/tests)",
+      "path": "server/messaging/package.json"
+    },
+    {
+      "name": "@types/pg",
+      "ecosystem": "npm",
+      "version": "8.23.1",
+      "purpose": "pg typings",
+      "path": "server/messaging/package.json"
+    },
+    {
+      "name": "react",
+      "ecosystem": "npm",
+      "version": "19.2.9",
+      "purpose": "Doddy Web UI",
+      "path": "web/package.json"
+    },
+    {
+      "name": "react-dom",
+      "ecosystem": "npm",
+      "version": "19.2.9",
+      "purpose": "Doddy Web rendering",
+      "path": "web/package.json"
+    },
+    {
+      "name": "react-router",
+      "ecosystem": "npm",
+      "version": "7.18.4",
+      "purpose": "Doddy Web routing",
+      "path": "web/package.json"
+    },
+    {
+      "name": "zod (web)",
+      "ecosystem": "npm",
+      "version": "3.25.76",
+      "purpose": "API contract validation in the browser",
+      "path": "web/package.json"
+    },
+    {
+      "name": "vite",
+      "ecosystem": "npm",
+      "version": "7.3.7",
+      "purpose": "Web build tool",
+      "path": "web/package.json"
+    },
+    {
+      "name": "@vitejs/plugin-react",
+      "ecosystem": "npm",
+      "version": "5.2.0",
+      "purpose": "React support for Vite",
+      "path": "web/package.json"
+    },
+    {
+      "name": "vitest",
+      "ecosystem": "npm",
+      "version": "4.1.12",
+      "purpose": "Web unit tests",
+      "path": "web/package.json"
+    },
+    {
+      "name": "@playwright/test",
+      "ecosystem": "npm",
+      "version": "1.56.1",
+      "purpose": "Web end-to-end tests",
+      "path": "web/package.json"
+    },
+    {
+      "name": "@testing-library/react",
+      "ecosystem": "npm",
+      "version": "16.3.3",
+      "purpose": "Web component tests",
+      "path": "web/package.json"
+    },
+    {
+      "name": "jsdom",
+      "ecosystem": "npm",
+      "version": "27.4.0",
+      "purpose": "DOM for unit tests",
+      "path": "web/package.json"
+    },
+    {
+      "name": "@vercel/blob",
+      "ecosystem": "npm",
+      "version": "2.8.0",
+      "purpose": "Waitlist storage for the website",
+      "path": "site/package.json"
+    },
+    {
+      "name": "typescript (gateway)",
+      "ecosystem": "npm",
+      "version": "5.7.2",
+      "purpose": "Legacy gateway build",
+      "path": "gateway/package.json"
+    },
+    {
+      "name": "PyYAML",
+      "ecosystem": "pip",
+      "version": "6.0.4",
+      "purpose": "Platform-spec checks in CI",
+      "path": "scripts/ci-python-requirements.txt"
+    },
+    {
+      "name": "reportlab",
+      "ecosystem": "pip",
+      "version": "5.1.1",
+      "purpose": "Studio PDF renderers",
+      "path": "scripts/ci-python-requirements.txt"
+    },
+    {
+      "name": "matplotlib",
+      "ecosystem": "pip",
+      "version": "3.11.2",
+      "purpose": "Studio chart/infographic renderers",
+      "path": "scripts/ci-python-requirements.txt"
+    },
+    {
+      "name": "XcodeGen",
+      "ecosystem": "other",
+      "version": "2.46.0",
+      "purpose": "Generates the Xcode project from project.yml (checksummed install)",
+      "path": "scripts/install_xcodegen.sh"
+    },
+    {
+      "name": "Node.js",
+      "ecosystem": "other",
+      "version": ">=22.22.3 (backend), >=22.12 (messaging)",
+      "purpose": "Server runtime",
+      "path": "backend/package.json"
+    },
+    {
+      "name": "PostgreSQL",
+      "ecosystem": "other",
+      "version": "16",
+      "purpose": "Messaging database on Render",
+      "path": "render.yaml"
+    },
+    {
+      "name": "Playwright Chromium (server, optional, not in manifest)",
+      "ecosystem": "other",
+      "version": "unpinned",
+      "purpose": "Errand browser loaded by dynamic import",
+      "path": "server/messaging/package.json"
+    }
+  ],
+  "limitations": [
+    {
+      "id": "no-device-verification",
+      "title": "Most recent features unverified on a real device",
+      "description": "STATUS records the last device-verified build as PR #60 (11 Oct); no merged change since 20 Oct has a recorded device check, and many native changes were merged 'not compiled' in the authoring session.",
+      "severity": "high",
+      "paths": [
+        "STATUS.md",
+        "DODDY_IMPLEMENTATION_SUMMARY.md"
+      ]
+    },
+    {
+      "id": "no-real-calls",
+      "title": "No end-to-end real call or text observed",
+      "description": "Task calls, call-backs, Doddy's number and contact texts are written and mock-tested, but the repo states no real call or text has been seen end to end.",
+      "severity": "high",
+      "paths": [
+        "STATUS.md",
+        "README.md",
+        "DODDY_AGENT_TEST_RESULTS.md"
+      ]
+    },
+    {
+      "id": "flags-off",
+      "title": "Large share of server capability is feature-flagged off",
+      "description": "Studio, contact texts, Uber Direct, Jakdojade, CEIDG, Duffel booking, USDC payments, the errand browser and others default to off and depend on owner steps.",
+      "severity": "medium",
+      "paths": [
+        "render.yaml",
+        "server/messaging/src/config.ts",
+        "docs/OWNER_QUEUE.md"
+      ]
+    },
+    {
+      "id": "no-real-payments",
+      "title": "No real money can move",
+      "description": "Payments are limited to USDC on a test network, Duffel test bookings and BLIK drafts the user sends; no card/wallet checkout or Apple Pay purchasing by the agent.",
+      "severity": "high",
+      "paths": [
+        "backend/src/payments/x402.ts",
+        "backend/src/flights/duffel.ts",
+        "Packages/DoddyCore/Sources/DoddyCore/BlikTransfer.swift"
+      ]
+    },
+    {
+      "id": "no-generic-workflows",
+      "title": "No general workflow/automation engine",
+      "description": "Only feature-specific standing automations (morning calls, radar, watches); arbitrary recurring natural-language workflows are not implemented.",
+      "severity": "medium",
+      "paths": [
+        "DODDY_WORKFLOW_BUILDER.md",
+        "DODDY_AGENT_AUDIT.md"
+      ]
+    },
+    {
+      "id": "ios-sandbox",
+      "title": "Cannot operate other iPhone apps",
+      "description": "Per decision, iOS sandboxing means Doddy only opens apps via deep links/Shortcuts and never taps inside other apps; computer-use style control is limited to the server browser for public pages.",
+      "severity": "medium",
+      "paths": [
+        "docs/decisions/2026-11-29-doddy-does-more-on-his-own.md",
+        "Packages/DoddyCore/Sources/DoddyCore/ShopHandoff.swift"
+      ]
+    },
+    {
+      "id": "polish-centric",
+      "title": "Polish-centric scope",
+      "description": "Call payloads are Polish only, Poland-only Twilio subaccount, Polish data sources and leaflet chains; 8 of 10 app languages are unreviewed machine translations.",
+      "severity": "medium",
+      "paths": [
+        "DODDY_IMPLEMENTATION_SUMMARY.md",
+        "render.yaml",
+        "Packages/DoddyCore/Sources/DoddyCore/PolandPack.swift",
+        "l10n"
+      ]
+    },
+    {
+      "id": "browser-read-only",
+      "title": "Server browser cannot log in, fill forms or transact",
+      "description": "The errand browser refuses sign-in, payment, order and send actions and uses fresh contexts with no cookies, so it cannot act inside user accounts.",
+      "severity": "medium",
+      "paths": [
+        "server/messaging/src/errands/browser.ts"
+      ]
+    },
+    {
+      "id": "shop-scraping-coverage",
+      "title": "Low shop-page price extraction coverage",
+      "description": "A live test read prices from only 42% of 80 shop pages; several major Polish retailers block it.",
+      "severity": "medium",
+      "paths": [
+        "STATUS.md",
+        "server/messaging/src/shopping/pagecheck.ts"
+      ]
+    },
+    {
+      "id": "ios-only",
+      "title": "iPhone/iPad only (Watch, Mac paused; no Android)",
+      "description": "Watch and Mac apps are paused (ADR-572) and Mac was never compiled; there is no Android client; web is a companion.",
+      "severity": "medium",
+      "paths": [
+        "docs/platforms/watch.md",
+        "docs/platforms/mac.md",
+        "DoddyWatch"
+      ]
+    },
+    {
+      "id": "not-on-app-store",
+      "title": "Not publicly released",
+      "description": "The app is only on TestFlight (Doddy Beta); web sign-up for new accounts is off.",
+      "severity": "medium",
+      "paths": [
+        "README.md",
+        "STATUS.md"
+      ]
+    },
+    {
+      "id": "proactivity-rules-only",
+      "title": "Proactivity is rule-based and source-limited",
+      "description": "The gate scores only fixed sources (errands, watches, radar, calls, files) with fixed rules; no model-driven anticipation from calendar, email or memory context.",
+      "severity": "medium",
+      "paths": [
+        "server/messaging/src/proactiveGate.ts",
+        "DODDY_AGENT_AUDIT.md"
+      ]
+    },
+    {
+      "id": "calendar-not-in-morning-call",
+      "title": "Server-side features cannot see device data",
+      "description": "Because memory/calendar stay on the phone, server jobs (morning calls, briefs) never include the calendar or notes unless the app sends them.",
+      "severity": "low",
+      "paths": [
+        "changes/morning-call.md",
+        "docs/architecture/MEMORY_AND_DATA.md"
+      ]
+    }
+  ],
+  "tech_debt": [
+    {
+      "id": "voice-controller-monolith",
+      "title": "VoiceSessionController is a ~6,700-line monolith",
+      "description": "The most-changed file grew from 4,597 lines (7 Nov audit recommended splitting) to 6,685 lines.",
+      "severity": "high",
+      "paths": [
+        "DoddyApp/Features/Voice/VoiceSessionController.swift",
+        "docs/engineering/AUDIT_2026-11-07.md"
+      ]
+    },
+    {
+      "id": "tool-sprawl",
+      "title": "Very large tool surface on the voice agent",
+      "description": "169 tools in tools.json (141 live) with a 27k-44k character prompt; only ~20-31 tools used in Nov; grouping into action tools only started with calendar.",
+      "severity": "high",
+      "paths": [
+        "voice-agent/tools.json",
+        "docs/decisions/2026-11-30-fewer-voice-tools.md",
+        "docs/decisions/2026-11-30-faster-replies.md"
+      ]
+    },
+    {
+      "id": "rules-in-three-places",
+      "title": "Confirmation rules duplicated across prompt, tool descriptions and DoddyCore",
+      "description": "The ask-first policy is stated in the prompt, each tool description and code, causing drift between live agent and app builds.",
+      "severity": "medium",
+      "paths": [
+        "docs/decisions/2026-11-30-fewer-voice-tools.md",
+        "Packages/DoddyCore/Sources/DoddyCore/AskFirst.swift",
+        "voice-agent/instructions.md"
+      ]
+    },
+    {
+      "id": "live-agent-drift",
+      "title": "Live ElevenLabs agent configuration drifts from the repo",
+      "description": "Live agent is edited by hand on owner instructions; repo prompt differs from live (27.5k vs 43.9k chars); tools marked not_synced; no sync-as-code.",
+      "severity": "high",
+      "paths": [
+        "voice-agent/README.md",
+        "voice-agent/session.json",
+        "DODDY_AGENT_AUDIT.md"
+      ]
+    },
+    {
+      "id": "fragmented-task-models",
+      "title": "Separate state machines per task type",
+      "description": "Errands, call tasks, Studio jobs and documents each have their own execution and status model; no unified task framework.",
+      "severity": "medium",
+      "paths": [
+        "DODDY_BACKGROUND_ARCHITECTURE.md",
+        "server/messaging/src/errands/schema.ts",
+        "server/messaging/src/studio/schema.ts"
+      ]
+    },
+    {
+      "id": "status-doc-stale",
+      "title": "STATUS.md and ledgers lag the code",
+      "description": "STATUS was last checked 15 Nov while the commit is 6 Dec; DECISIONS.md holds 828 ADRs and owner queue has duplicate numbers.",
+      "severity": "low",
+      "paths": [
+        "STATUS.md",
+        "DECISIONS.md",
+        "docs/OWNER_QUEUE.md"
+      ]
+    },
+    {
+      "id": "legacy-gateway",
+      "title": "Unused legacy gateway still in repo and deployed",
+      "description": "gateway/ is unused by the app yet still has deployments and an OpenAI key path.",
+      "severity": "medium",
+      "paths": [
+        "gateway/README.md",
+        "docs/engineering/AUDIT_2026-11-07.md"
+      ]
+    },
+    {
+      "id": "blueprint-not-applied",
+      "title": "Render Blueprint not authoritative",
+      "description": "render.yaml was never applied; live services were created by hand and differ (worker inside web process).",
+      "severity": "medium",
+      "paths": [
+        "render.yaml",
+        "changes/deploys-15-nov-afternoon.md"
+      ]
+    },
+    {
+      "id": "backend-migrations-new",
+      "title": "Backend schema migrations only just introduced",
+      "description": "Until Dec 5 the backend ran a 76-statement idempotent SCHEMA_SQL at every start; numbered migrations are proposed/pending approval.",
+      "severity": "medium",
+      "paths": [
+        "docs/decisions/2026-12-05-backend-migrations.md",
+        "backend/src/migrate.ts",
+        "backend/migrations/001_initial_schema.sql"
+      ]
+    },
+    {
+      "id": "zod-version-split",
+      "title": "Mixed dependency versions across services",
+      "description": "zod 3 in backend/web vs zod 4 in messaging; swift-crypto upgrade blocked by Linux CI toolchain.",
+      "severity": "low",
+      "paths": [
+        "backend/package.json",
+        "server/messaging/package.json",
+        "docs/decisions/2026-11-13-zod-4-upgrade-plan.md"
+      ]
+    },
+    {
+      "id": "playwright-unmanaged",
+      "title": "Optional Playwright not pinned in manifests",
+      "description": "The errand browser dynamically imports 'playwright', which is not a dependency, so installs are manual and unversioned.",
+      "severity": "low",
+      "paths": [
+        "server/messaging/src/errands/browser.ts",
+        "server/messaging/package.json"
+      ]
+    },
+    {
+      "id": "stale-e2e",
+      "title": "Known failing web e2e test left in place",
+      "description": "Deck download e2e expects old demo text while backend returns real PPTX; browser tests run only by hand.",
+      "severity": "low",
+      "paths": [
+        "web/e2e/workspace.spec.ts",
+        "DODDY_AGENT_TEST_RESULTS.md"
+      ]
+    },
+    {
+      "id": "silent-errors",
+      "title": "Silently swallowed tool-result errors",
+      "description": "Audit flagged `try? sendToolResult` losing errors and bulk EventKit delete misreporting; still unchecked in the audit list.",
+      "severity": "medium",
+      "paths": [
+        "docs/engineering/AUDIT_2026-11-07.md",
+        "DoddyApp/Features/Voice/VoiceSessionController.swift"
+      ]
+    }
+  ],
+  "reliability_risks": [
+    {
+      "id": "no-staging",
+      "title": "No staging environment",
+      "description": "Debug, TestFlight and production builds share production servers and the live voice agent; changes to agents are made live.",
+      "severity": "high",
+      "paths": [
+        "STATUS.md",
+        "docs/engineering/AUDIT_2026-11-07.md"
+      ]
+    },
+    {
+      "id": "free-plan-backend",
+      "title": "Backend on Render free plan sleeps",
+      "description": "The 'doddy' service sleeps after ~15 minutes idle, adding cold-start latency; Supabase free project pauses after 7 days idle.",
+      "severity": "high",
+      "paths": [
+        "render.yaml",
+        "STATUS.md"
+      ]
+    },
+    {
+      "id": "no-spend-limits",
+      "title": "No dollar spend limits on LLM/search providers",
+      "description": "STATUS lists no hard spend caps on Anthropic, OpenAI or Monid accounts; only per-feature counters.",
+      "severity": "high",
+      "paths": [
+        "STATUS.md",
+        "server/messaging/src/dailyCounters.ts"
+      ]
+    },
+    {
+      "id": "no-checkpoint-resume",
+      "title": "Worker crash ends errands as interrupted",
+      "description": "Background tasks have no checkpoint/resume; document generation has process-local in-flight state.",
+      "severity": "medium",
+      "paths": [
+        "DODDY_AGENT_AUDIT.md",
+        "server/messaging/src/errands/worker.ts"
+      ]
+    },
+    {
+      "id": "single-vendor-voice",
+      "title": "Single voice vendor dependency",
+      "description": "ElevenLabs-only voice since 9 Nov (OpenAI realtime removed); conversation, calls and translator all depend on it and on a shared hourly token pool.",
+      "severity": "high",
+      "paths": [
+        "docs/decisions/2026-11-09-elevenlabs-only-voice.md",
+        "server/voice-token/src/voice-auth.js"
+      ]
+    },
+    {
+      "id": "latency",
+      "title": "Conversational latency ~2-4s",
+      "description": "Median 2.23s, p95 3.88s from user silence to first sound; model TTFB is two thirds of it; slow tools 11-13s.",
+      "severity": "medium",
+      "paths": [
+        "docs/decisions/2026-11-30-faster-replies.md",
+        "docs/decisions/2026-11-30-fewer-voice-tools.md"
+      ]
+    },
+    {
+      "id": "ci-flaky-ui",
+      "title": "Flaky simulator UI tests and slow Mac CI queue",
+      "description": "ios-build failed on several main pushes from simulator tests; hosted Mac queue waits 45+ minutes; a test helper once hung a run for 100 minutes.",
+      "severity": "medium",
+      "paths": [
+        "STATUS.md",
+        "changes/test-gate-no-lost-wakeup.md",
+        ".github/workflows/ios.yml"
+      ]
+    },
+    {
+      "id": "translator-errors",
+      "title": "Translator start errors",
+      "description": "9 of 19 start_translator calls errored in November per agent analytics.",
+      "severity": "medium",
+      "paths": [
+        "docs/decisions/2026-11-30-fewer-voice-tools.md"
+      ]
+    },
+    {
+      "id": "silent-sessions",
+      "title": "Unresolved silent voice sessions",
+      "description": "Silent voice sessions seen in October still lack a confirmed cause.",
+      "severity": "medium",
+      "paths": [
+        "STATUS.md",
+        "docs/implementation/VOICE_SESSION_STARTS.md"
+      ]
+    },
+    {
+      "id": "relaxed-confirmation",
+      "title": "Relaxed confirmation after untrusted content",
+      "description": "Spoken-phrase approval now suffices after emails/pages/screen are read; prompt-injection protection relies on transcript provenance and an ElevenLabs guardrail.",
+      "severity": "high",
+      "paths": [
+        "docs/decisions/2026-11-29-doddy-does-more-on-his-own.md",
+        "Packages/DoddyCore/Sources/DoddyCore/OutsideContent.swift"
+      ]
+    },
+    {
+      "id": "security-review-open",
+      "title": "Open findings from the 12 Nov security review",
+      "description": "Old unauthenticated Supabase functions (one an open OpenAI proxy), old Render copies running, notes left on shared iPhones after sign-out, shared voice limit exhaustion.",
+      "severity": "high",
+      "paths": [
+        "STATUS.md"
+      ]
+    },
+    {
+      "id": "privacy-policy-outdated",
+      "title": "Published privacy policy out of date",
+      "description": "Published policy and App Store answers miss Logbook, radar, AI summaries, Claude ledger, etc.; draft awaits legal review; no age gate.",
+      "severity": "medium",
+      "paths": [
+        "STATUS.md",
+        "docs/legal/PRIVACY_POLICY_DRAFT.md"
+      ]
+    },
+    {
+      "id": "owner-bottleneck",
+      "title": "Single-owner operational bottleneck",
+      "description": "Deploys, live-agent changes and many configuration steps wait on one owner (120-line owner queue); auto-deploy is off.",
+      "severity": "medium",
+      "paths": [
+        "docs/OWNER_QUEUE.md",
+        "AGENTS.md",
+        "render.yaml"
+      ]
+    },
+    {
+      "id": "google-signin",
+      "title": "Google sign-in broken pending configuration",
+      "description": "Google OAuth redirect not registered (redirect_uri_mismatch) as of STATUS.",
+      "severity": "low",
+      "paths": [
+        "STATUS.md"
+      ]
+    }
+  ],
+  "missing_capabilities": [
+    {
+      "id": "real-payments-checkout",
+      "title": "Agentic checkout and real payments",
+      "description": "Pay with stored cards/Apple Pay or agent payment protocols to complete real purchases and bookings end to end.",
+      "domain": "transactions",
+      "priority": "high",
+      "rationale": "Leading agents (Manus, Gemini agent mode, OpenAI agent) complete purchases; DODDY stops at drafts, carts and test-network USDC."
+    },
+    {
+      "id": "account-browser-use",
+      "title": "Logged-in browser/computer use",
+      "description": "Operate websites within the user's authenticated sessions (forms, sign-in, checkout) with human-in-the-loop handover.",
+      "domain": "execution",
+      "priority": "high",
+      "rationale": "Server browser is public-page, read/search only; Manus/Operator-style agents act inside accounts."
+    },
+    {
+      "id": "general-workflows",
+      "title": "Natural-language recurring workflows and triggers",
+      "description": "User-defined scheduled or event-triggered automations across tools with a stored-grant model.",
+      "domain": "autonomy",
+      "priority": "high",
+      "rationale": "Lindy and Poke-style agents centre on user-defined automations; DODDY's design exists only as docs."
+    },
+    {
+      "id": "context-aware-proactivity",
+      "title": "Context-driven proactive assistance",
+      "description": "Model-based anticipation from calendar, email, location and memory (e.g. prep before meetings, travel disruption, bill due).",
+      "domain": "autonomy",
+      "priority": "high",
+      "rationale": "Current proactivity is fixed-rule scoring over a few server sources and never sees calendar or notes."
+    },
+    {
+      "id": "checkpointed-long-tasks",
+      "title": "Durable multi-step agent runs with checkpoints",
+      "description": "Long-horizon tasks that plan, checkpoint, resume after crashes and ask the user mid-task.",
+      "domain": "reliability",
+      "priority": "high",
+      "rationale": "Errands end as interrupted on worker crash and have no 'waiting for user' state."
+    },
+    {
+      "id": "unified-task-hub",
+      "title": "Unified task hub with live progress",
+      "description": "One view of all running/finished tasks with server-driven Live Activities.",
+      "domain": "work",
+      "priority": "medium",
+      "rationale": "Designed (Sprawy) but not implemented; tasks fragmented across features."
+    },
+    {
+      "id": "messaging-channels",
+      "title": "Agent on third-party messaging channels",
+      "description": "Talk to Doddy via iMessage/WhatsApp/Telegram and act on the user's behalf there.",
+      "domain": "communication",
+      "priority": "medium",
+      "rationale": "Poke operates over iMessage/SMS; DODDY has SMS to its own number only (WhatsApp test agent deleted)."
+    },
+    {
+      "id": "email-triage-autopilot",
+      "title": "Autonomous inbox triage and follow-ups",
+      "description": "Background monitoring of email to summarise, prioritise, draft replies and chase follow-ups.",
+      "domain": "work",
+      "priority": "medium",
+      "rationale": "Email tools are on-demand only; no background inbox watcher."
+    },
+    {
+      "id": "cross-device-memory",
+      "title": "Cross-device, cloud-synced memory and knowledge graph",
+      "description": "Persistent memory available to server jobs, web and other devices with entity/relationship modelling.",
+      "domain": "memory",
+      "priority": "medium",
+      "rationale": "Memory is phone-local by design; semantic recall off by default; server jobs can't use it."
+    },
+    {
+      "id": "document-ingestion",
+      "title": "Personal file and document knowledge base",
+      "description": "Index user documents, PDFs and Drive contents for retrieval-augmented answers.",
+      "domain": "memory",
+      "priority": "medium",
+      "rationale": "Drive search exists but no indexed personal knowledge base."
+    },
+    {
+      "id": "multi-person-collaboration",
+      "title": "Collaboration and delegation with other people",
+      "description": "Shared tasks, coordinating schedules with others, delegating to contacts' agents, family/team spaces.",
+      "domain": "collaboration",
+      "priority": "medium",
+      "rationale": "Only iCloud-shared lists exist."
+    },
+    {
+      "id": "outbound-calls-any-language",
+      "title": "Calls in any language and to arbitrary recipients",
+      "description": "Phone calls to friends/contacts and businesses outside Poland, in the user's language.",
+      "domain": "communication",
+      "priority": "medium",
+      "rationale": "Task-call payloads are Polish-only and Poland-only subaccount; calling contacts limited to opening the dialer."
+    },
+    {
+      "id": "android-desktop",
+      "title": "Android, desktop and wearable clients",
+      "description": "Native Android app, working Mac/desktop app and active Watch client.",
+      "domain": "interaction",
+      "priority": "medium",
+      "rationale": "iPhone/iPad only; Watch and Mac paused."
+    },
+    {
+      "id": "multimodal-camera-live",
+      "title": "Continuous camera/video understanding",
+      "description": "Live video or camera vision during conversation beyond single screen frames.",
+      "domain": "interaction",
+      "priority": "low",
+      "rationale": "Screen look sends one frame; photo notes exist but no live visual mode as in Gemini Live."
+    },
+    {
+      "id": "smart-home-depth",
+      "title": "Deeper smart-home and device control",
+      "description": "Scenes, automations and non-HomeKit ecosystems.",
+      "domain": "integrations",
+      "priority": "low",
+      "rationale": "HomeKit control only via a single tool."
+    },
+    {
+      "id": "finance-aggregation",
+      "title": "Bank/finance account aggregation",
+      "description": "Read balances and transactions, budgets, bill reminders via open-banking APIs.",
+      "domain": "integrations",
+      "priority": "medium",
+      "rationale": "No banking integrations beyond BLIK drafts."
+    },
+    {
+      "id": "e-invoicing-live",
+      "title": "Live e-invoicing (inFakt/KSeF)",
+      "description": "Actually issue and submit invoices to inFakt and KSeF.",
+      "domain": "work",
+      "priority": "low",
+      "rationale": "Modelled in code but README says invoices can't be sent."
+    },
+    {
+      "id": "audit-trail-export",
+      "title": "User-facing audit trail and data export across services",
+      "description": "One export/audit of every action and data held across phone and servers.",
+      "domain": "privacy_security",
+      "priority": "low",
+      "rationale": "Activity log is per-device; server records separate."
+    },
+    {
+      "id": "staging-evals",
+      "title": "Staging environment and automated agent evals in CI",
+      "description": "Staging agents/services and regression evals gating live agent changes.",
+      "domain": "reliability",
+      "priority": "high",
+      "rationale": "Agent changes go straight to production on owner word; evaluation criteria exist but no gate."
+    },
+    {
+      "id": "model-routing-fallback",
+      "title": "Multi-provider voice/LLM fallback",
+      "description": "Automatic failover between voice/LLM providers and on-device models.",
+      "domain": "reliability",
+      "priority": "medium",
+      "rationale": "ElevenLabs-only voice; OpenAI realtime path removed."
+    },
+    {
+      "id": "reservations-apis",
+      "title": "Direct reservation/booking APIs",
+      "description": "Book restaurants, hotels and appointments via OpenTable/Booking-style APIs rather than phone calls or links.",
+      "domain": "transactions",
+      "priority": "medium",
+      "rationale": "Salon/booking pages offered not booked; stays only linked."
+    }
+  ],
+  "tests": {
+    "summary": "Extensive automated tests, mostly unit/contract/mocked-provider level: DoddyCore Swift package ~419 test files (3,898 tests passing on Linux per 18 Nov audit), backend 92 test files (~1,100 tests, PGlite), messaging server 112 test files (~1,325 tests against disposable Postgres, frozen-migration tests), web ~15 unit test files plus 3 Playwright e2e specs, voice-token 10 and gateway 8 test files, and 39 iOS app/UI test files run on a hosted Mac (smoke on PRs, full suite nightly). Repo checks validate voice-agent specs, privacy manifest, translations and sensitive paths. Gaps: no recorded device testing since October, no real provider/telephony end-to-end tests, no live agent regression gate, one known-failing web e2e test, and flaky simulator UI tests.",
+    "paths": [
+      "Packages/DoddyCore/Tests",
+      "backend/test",
+      "server/messaging/test",
+      "web/e2e",
+      "server/voice-token/test",
+      "gateway/test",
+      "DoddyTests",
+      "DoddyUITests",
+      "voice-agent/tests/main-agent.json",
+      "scripts/ci.sh",
+      "DODDY_AGENT_TEST_RESULTS.md",
+      "BUILD_AND_TEST.md"
+    ]
+  }
+}

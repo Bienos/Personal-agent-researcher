@@ -1,0 +1,188 @@
+import clsx from "clsx";
+import { AlertTriangle, Inbox, Loader2, RefreshCw } from "lucide-react";
+import type { ReactNode } from "react";
+import { CATEGORY_META, STATUS_META } from "../lib/format";
+
+export function PageHeader({ title, subtitle, actions, icon }: { title: string; subtitle?: ReactNode; actions?: ReactNode; icon?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight flex items-center gap-2">
+          {icon}
+          {title}
+        </h1>
+        {subtitle && <p className="text-dim mt-1 max-w-3xl">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2 items-center">{actions}</div>}
+    </div>
+  );
+}
+
+export function Card({ title, actions, children, className, pad = true, subtitle }: {
+  title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; pad?: boolean; subtitle?: ReactNode;
+}) {
+  return (
+    <section className={clsx("bg-panel border border-line rounded-xl overflow-hidden", className)}>
+      {(title || actions) && (
+        <header className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-line">
+          <div>
+            <h2 className="text-[13px] font-semibold">{title}</h2>
+            {subtitle && <div className="text-[11.5px] text-faint">{subtitle}</div>}
+          </div>
+          {actions && <div className="flex items-center gap-2">{actions}</div>}
+        </header>
+      )}
+      <div className={clsx(pad && "p-4")}>{children}</div>
+    </section>
+  );
+}
+
+export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "good" | "bad" | "warn" }) {
+  return (
+    <div className="bg-panel border border-line rounded-xl px-4 py-3">
+      <div className="text-[11.5px] uppercase tracking-wide text-faint">{label}</div>
+      <div className={clsx("num text-2xl font-semibold mt-1",
+        tone === "good" && "text-emerald-500", tone === "bad" && "text-red-500", tone === "warn" && "text-amber-500")}>{value}</div>
+      {hint && <div className="text-[11.5px] text-dim mt-0.5">{hint}</div>}
+    </div>
+  );
+}
+
+export function Badge({ children, color, className, title }: { children: ReactNode; color?: string; className?: string; title?: string }) {
+  return (
+    <span title={title} className={clsx("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium border whitespace-nowrap", className)}
+      style={color ? { color, borderColor: color + "55", background: color + "14" } : undefined}>
+      {children}
+    </span>
+  );
+}
+
+export function StatusPill({ status }: { status?: string | null }) {
+  const m = STATUS_META[status ?? "unknown"] ?? STATUS_META.unknown;
+  return <Badge color={m.color} title={m.label}>{m.label}</Badge>;
+}
+
+export function CategoryPill({ category }: { category?: string | null }) {
+  const m = CATEGORY_META[category ?? "unknown"] ?? CATEGORY_META.unknown;
+  return <Badge color={m.color}>{m.label}</Badge>;
+}
+
+export function Button({ children, onClick, variant = "default", disabled, type = "button", title, className, size = "md" }: {
+  children: ReactNode; onClick?: () => void; variant?: "default" | "primary" | "ghost" | "danger"; disabled?: boolean;
+  type?: "button" | "submit"; title?: string; className?: string; size?: "sm" | "md";
+}) {
+  return (
+    <button type={type} title={title} onClick={onClick} disabled={disabled}
+      className={clsx("inline-flex items-center gap-1.5 rounded-lg border font-medium transition disabled:opacity-50 disabled:cursor-not-allowed",
+        size === "sm" ? "px-2 py-1 text-[12px]" : "px-3 py-1.5 text-[13px]",
+        variant === "primary" && "bg-accent text-white border-accent hover:opacity-90",
+        variant === "default" && "bg-panel border-line hover:bg-panel2",
+        variant === "ghost" && "border-transparent hover:bg-panel2 text-dim",
+        variant === "danger" && "border-red-500/40 text-red-500 hover:bg-red-500/10", className)}>
+      {children}
+    </button>
+  );
+}
+
+export function Loading({ rows = 4, label }: { rows?: number; label?: string }) {
+  return (
+    <div className="space-y-2" role="status" aria-live="polite" aria-label={label ?? "Loading"}>
+      {Array.from({ length: rows }).map((_, i) => <div key={i} className="skeleton h-5" style={{ width: `${90 - i * 9}%` }} />)}
+    </div>
+  );
+}
+
+export function Spinner() {
+  return <Loader2 className="animate-spin" size={14} />;
+}
+
+export function Empty({ title = "Nothing here yet", children }: { title?: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center justify-center text-center py-10 text-dim">
+      <Inbox size={22} className="mb-2 text-faint" />
+      <div className="font-medium">{title}</div>
+      {children && <div className="text-[12.5px] mt-1 max-w-md">{children}</div>}
+    </div>
+  );
+}
+
+export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-[12.5px]">
+      <AlertTriangle size={16} className="text-red-500 mt-0.5" />
+      <div className="flex-1">
+        <div className="font-medium text-red-500">Could not load data</div>
+        <div className="text-dim">{String((error as any)?.message ?? error)}</div>
+      </div>
+      {onRetry && <Button size="sm" onClick={onRetry}><RefreshCw size={12} />Retry</Button>}
+    </div>
+  );
+}
+
+/** Wraps a react-query result with consistent loading / error / empty states. */
+export function Q<T>({ q, children, empty, isEmpty, rows }: {
+  q: { data?: T; isLoading: boolean; error: unknown; refetch: () => any };
+  children: (d: T) => ReactNode; empty?: ReactNode; isEmpty?: (d: T) => boolean; rows?: number;
+}) {
+  if (q.isLoading) return <Loading rows={rows} />;
+  if (q.error) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  if (q.data === undefined) return null;
+  if (isEmpty?.(q.data)) return <>{empty ?? <Empty />}</>;
+  return <>{children(q.data)}</>;
+}
+
+export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: ReactNode }[]; value: T; onChange: (t: T) => void }) {
+  return (
+    <div role="tablist" className="flex gap-1 border-b border-line mb-4 overflow-x-auto">
+      {tabs.map((t) => (
+        <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
+          className={clsx("px-3 py-2 text-[13px] -mb-px border-b-2 whitespace-nowrap",
+            value === t.id ? "border-accent text-ink font-medium" : "border-transparent text-dim hover:text-ink")}>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={clsx("bg-panel border border-line rounded-lg px-2.5 py-1.5 text-[13px] outline-none focus:border-accent", props.className)} />;
+}
+
+export function Select({ value, onChange, options, label, className }: {
+  value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; label?: ReactNode; className?: string;
+}) {
+  return (
+    <label className={clsx("inline-flex items-center gap-1.5 text-[12.5px] text-dim", className)}>
+      {label}
+      <select value={value} onChange={(e) => onChange(e.target.value)}
+        className="bg-panel border border-line rounded-lg px-2 py-1.5 text-[13px] text-ink outline-none focus:border-accent">
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
+export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...props} className={clsx("w-full bg-panel border border-line rounded-lg px-2.5 py-1.5 text-[13px] outline-none focus:border-accent", props.className)} />;
+}
+
+export function SourceLink({ url, label }: { url?: string | null; label?: string }) {
+  if (!url) return null;
+  let h = url;
+  try { h = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep */ }
+  return <a href={url} target="_blank" rel="noopener noreferrer" className="hover:underline text-[12px] break-all">{label ?? h} ↗</a>;
+}
+
+export function Bar({ value, max = 1, color = "var(--accent)" }: { value: number; max?: number; color?: string }) {
+  const w = Math.max(0, Math.min(100, (value / (max || 1)) * 100));
+  return (
+    <div className="h-1.5 bg-panel2 rounded-full overflow-hidden w-full" aria-hidden>
+      <div className="h-full rounded-full" style={{ width: `${w}%`, background: color }} />
+    </div>
+  );
+}
+
+export function Note({ children }: { children: ReactNode }) {
+  return <div className="text-[12px] text-dim bg-panel2 border border-line rounded-lg px-3 py-2">{children}</div>;
+}

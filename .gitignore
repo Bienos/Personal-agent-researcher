@@ -1,0 +1,20 @@
+# runtime data (rebuilt from public sources by `python -m doddy_os init`)
+data/
+*.db
+*.db-wal
+*.db-shm
+# python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.coverage
+# node
+node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+# secrets
+.env
+.env.*
+*.tsbuildinfo

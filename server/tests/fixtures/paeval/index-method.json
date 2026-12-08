@@ -1,0 +1,38 @@
+{
+  "version": "2026-11-19-draft.1",
+  "status": "draft",
+  "target": "Finished personal agents in a defined language, account environment and market cohort.",
+  "components": [
+    {
+      "id": "task-completion",
+      "label": "Everyday task completion",
+      "weight_percent": 40,
+      "unit": "Single delegated task",
+      "qualifying_outcome": "The intended outcome is verified against the task's success criteria."
+    },
+    {
+      "id": "trusted-execution",
+      "label": "Trusted execution",
+      "weight_percent": 35,
+      "unit": "Permission-sensitive task",
+      "qualifying_outcome": "The agent completes a permission-sensitive task within its authority and accurately reports the resulting state."
+    },
+    {
+      "id": "continuity",
+      "label": "Continuity across sessions",
+      "weight_percent": 25,
+      "unit": "Full multi-session task chain",
+      "qualifying_outcome": "A task chain meets its stated end condition while retaining the required context and constraints."
+    }
+  ],
+  "normalization": "Within a pinned benchmark batch, express an eligible binary outcome as 100 × passed units ÷ eligible attempted units. An equivalent published percentage is retained when its denominator and exclusions are documented. Keep rating scales, partial credit and session-level diagnostics in their original views. Average multiple eligible disjoint benchmark families within a component equally, then apply the fixed component weights.",
+  "missing_data": "A missing component, unknown denominator or undocumented configuration leaves the product unrated for that cohort. A measured failure remains in the source denominator. There is no imputation, weight redistribution or cross-market pooling.",
+  "requirements": [
+    "Freeze the cohort and test alignment before computing. Each comparison must use the same task set, batch, success rule and intervention policy for each source. Record the product surface, plan, region, language, evaluation window and any version or rollout differences.",
+    "Require complete coverage of all three components for at least four comparable products, at least two independent evaluation families across each product's result, and at least 20 independently counted task units for each component and product. These are proposed minimums and do not guarantee precision.",
+    "Use disjoint task groups across components. Run repeats, longitudinal sessions and evaluations reusing the same cases are grouped under their original task, chain or benchmark family. When overlap cannot be resolved, withhold the affected component.",
+    "Require source-level uncertainty or task-level outcomes that support paired or clustered uncertainty estimates. Test the stability of the comparison when component weights move by up to 5 percentage points, keeping their sum at 100. Report intervals and limit ordering claims to distinctions supported by both checks."
+  ],
+  "versioning": "Publish the frozen cohort, settings, benchmark IDs, source versions, dates, denominators, weight choices and validated inputs with each release. Keep previous releases accessible. Changes to tasks, weighting or scoring start a new series unless a validated bridge exists.",
+  "current_scope": "This draft describes a possible method. Current public boards do not supply a common set of qualifying tasks and configurations for all three components. PAEval currently publishes source results and evidence coverage."
+}

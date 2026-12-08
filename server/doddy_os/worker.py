@@ -1,0 +1,176 @@
+"""Background worker + adaptive scheduler. Runs independently of any Claude
+Code session: `python -m doddy_os worker` (Render background worker in prod).
+
+Each loop: (1) enqueue due schedules, (2) claim and run one job, (3) after a
+scheduled job finishes, adapt that schedule's interval from its information
+yield and strategic importance."""
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import sqlite3
+import time
+import traceback
+from datetime import datetime, timedelta, timezone
+
+from . import jobs
+from .config import settings
+from .connectors import paeval
+from .db import connect, dumps, loads, now_iso
+from .intel import briefing, doddy, metrics, opportunities
+from .research import director, pipeline
+
+log = logging.getLogger("doddy_os.worker")
+
+DEFAULT_SCHEDULES = [
+    # id, kind, payload, base_interval_s, min, max, importance, description
+    ("paeval-exports", "paeval_ingest", {}, 6 * 3600, 2 * 3600, 48 * 3600, 0.9, "PAEval structured exports (fingerprinted, incremental)"),
+    ("paeval-history", "paeval_history", {}, 24 * 3600, 6 * 3600, 7 * 86400, 0.8, "Product history pages (milestones, releases, news)"),
+    ("director", "director_plan", {"max_jobs": 4}, 6 * 3600, 3600, 24 * 3600, 0.9, "Research Director: detect gaps, enqueue research"),
+    ("briefing", "briefing", {}, 24 * 3600, 24 * 3600, 24 * 3600, 1.0, "Daily executive briefing (Europe/Warsaw)"),
+    ("opportunities", "opportunities", {}, 12 * 3600, 6 * 3600, 3 * 86400, 0.7, "Recompute opportunity scores"),
+    ("metrics", "metrics", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.6, "Research-system metrics + improvement proposals"),
+    ("doddy-repo", "doddy_ingest", {}, 24 * 3600, 12 * 3600, 7 * 86400, 0.7, "DODDY repository scan (read-only)"),
+]
+
+
+def ensure_schedules(conn: sqlite3.Connection) -> None:
+    for sid, kind, payload, base, mn, mx, imp, desc in DEFAULT_SCHEDULES:
+        conn.execute("""INSERT OR IGNORE INTO schedules(id,job_kind,payload,base_interval_s,interval_s,min_interval_s,max_interval_s,
+                        importance,next_run_at,description) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                     (sid, kind, dumps(payload), base, base, mn, mx, imp, now_iso(), desc))
+
+
+def tick_schedules(conn: sqlite3.Connection) -> list[int]:
+    out = []
+    for s in conn.execute("SELECT * FROM schedules WHERE enabled=1 AND next_run_at <= ?", (now_iso(),)).fetchall():
+        r = jobs.enqueue(conn, s["job_kind"], {**loads(s["payload"], {}), "_schedule": s["id"]}, priority=int(40 + 40 * s["importance"]),
+                         dedupe_key=f"sched:{s['id']}", requested_by=f"schedule:{s['id']}")
+        nxt = (datetime.now(timezone.utc) + timedelta(seconds=s["interval_s"])).replace(microsecond=0).isoformat()
+        conn.execute("UPDATE schedules SET next_run_at=?, last_run_at=?, last_job_id=? WHERE id=?", (nxt, now_iso(), r["id"], s["id"]))
+        out.append(r["id"])
+    return out
+
+
+def adapt(conn: sqlite3.Connection, schedule_id: str, yield_value: float) -> None:
+    s = conn.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
+    if not s:
+        return
+    ema = round(0.7 * s["yield_ema"] + 0.3 * max(0.0, min(1.0, yield_value)), 4)
+    interval = s["base_interval_s"] * (1.5 - ema) / max(0.3, s["importance"])
+    interval = int(max(s["min_interval_s"], min(s["max_interval_s"], interval)))
+    conn.execute("UPDATE schedules SET yield_ema=?, interval_s=? WHERE id=?", (ema, interval, schedule_id))
+
+
+# --------------------------------------------------------------------------- handlers
+def h_paeval_ingest(conn, job, save):
+    st = paeval.ingest(conn, force=bool(job["payload"].get("force")))
+    f = st.get("facts", {})
+    changed = (f.get("added", 0) + f.get("changed", 0) + f.get("removed", 0)) if not st.get("baseline") else 0
+    return st, min(1.0, changed / 20)
+
+
+def h_paeval_history(conn, job, save):
+    st = paeval.ingest_history(conn, job["payload"].get("product_ids"), job["checkpoint"], on_progress=lambda cp: _save_or_cancel(save, cp))
+    return st, min(1.0, st["events_new"] / 10) if not st.get("baseline") else 0.5
+
+
+def h_research(conn, job, save):
+    res = pipeline.run(conn, job["payload"]["question_id"], job["payload"], job["checkpoint"], save, job["id"])
+    return res, res["metrics"]["information_gain"]
+
+
+def h_director(conn, job, save):
+    return director.plan(conn, job["payload"].get("max_jobs", 4), requested_by="director"), 0.5
+
+
+def h_briefing(conn, job, save):
+    b = briefing.build(conn, job["payload"].get("date"))
+    return {"date": b["date"], "counts": b["headline_counts"], "summary_mode": b["summary_mode"]}, 0.5
+
+
+def h_opportunities(conn, job, save):
+    return opportunities.generate(conn), 0.5
+
+
+def h_metrics(conn, job, save):
+    m = metrics.compute(conn)
+    return {"metrics": m, "proposals": metrics.propose(conn, m)}, 0.5
+
+
+def h_doddy(conn, job, save):
+    r = doddy.ingest_inventory(conn)
+    return r, 0.3
+
+
+HANDLERS = {"paeval_ingest": h_paeval_ingest, "paeval_history": h_paeval_history, "research": h_research,
+            "director_plan": h_director, "briefing": h_briefing, "opportunities": h_opportunities, "metrics": h_metrics,
+            "doddy_ingest": h_doddy}
+
+
+def _save_or_cancel(save, cp):
+    if not save(cp):
+        raise InterruptedError("cancelled")
+
+
+def run_one(conn: sqlite3.Connection, worker_id: str = "worker") -> dict | None:
+    job = jobs.claim(conn, worker_id)
+    if not job:
+        return None
+    handler = HANDLERS.get(job["kind"])
+    if not handler:
+        jobs.fail(conn, job["id"], f"unknown job kind {job['kind']}", retryable=False)
+        return {"id": job["id"], "status": "failed"}
+
+    def save(cp: dict) -> bool:
+        return jobs.heartbeat(conn, job["id"], cp)
+
+    t0 = time.monotonic()
+    try:
+        result, yld = handler(conn, job, save)
+        cost = conn.execute("SELECT COALESCE(SUM(cost_usd),0) FROM llm_calls WHERE job_id=?", (job["id"],)).fetchone()[0]
+        jobs.complete(conn, job["id"], {**(result if isinstance(result, dict) else {"result": result}),
+                                        "_duration_s": round(time.monotonic() - t0, 2)}, cost_usd=cost)
+        if job["payload"].get("_schedule"):
+            adapt(conn, job["payload"]["_schedule"], yld)
+        return {"id": job["id"], "status": "succeeded"}
+    except InterruptedError:
+        jobs.mark_cancelled(conn, job["id"])
+        return {"id": job["id"], "status": "cancelled"}
+    except Exception as e:  # noqa: BLE001 — every failure is recorded and retried with backoff
+        log.error("job %s failed: %s", job["id"], traceback.format_exc())
+        st = jobs.fail(conn, job["id"], f"{type(e).__name__}: {e}")
+        return {"id": job["id"], "status": st}
+
+
+_stop = False
+
+
+def main(poll_s: float = 5.0) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    conn = connect()
+    ensure_schedules(conn)
+    wid = f"worker-{os.getpid()}"
+
+    def _sig(*_):
+        global _stop
+        _stop = True
+    import threading
+    if threading.current_thread() is threading.main_thread():  # in-process (API thread) mode has no signal handlers
+        signal.signal(signal.SIGTERM, _sig)
+        signal.signal(signal.SIGINT, _sig)
+    log.info("worker %s started; db=%s tz=%s", wid, settings.db_path, settings.timezone)
+    while not _stop:
+        try:
+            tick_schedules(conn)
+            r = run_one(conn, wid)
+        except Exception:  # a broken handler must not kill the loop; the job itself records its failure
+            log.exception("worker loop error")
+            time.sleep(poll_s)
+            continue
+        if r:
+            log.info("job %s → %s", r["id"], r["status"])
+        else:
+            time.sleep(poll_s)
+    log.info("worker stopped")

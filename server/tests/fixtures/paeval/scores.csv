@@ -1,0 +1,11 @@
+product_id,product,source,value,scale,source_rank,coverage,ci95_low,ci95_high,batch,url,retrieved
+muse,Meta Muse,assistant-benchmark,9.3,1–10 mean of scored dimensions,1,9/15,,,,https://assistantbenchmark.com/agents/muse,2026-11-20
+grok-bot,Grok Bot,assistant-benchmark,8.8,1–10 mean of scored dimensions,3,12/15,,,,https://assistantbenchmark.com/agents/grok-bot,2026-11-20
+dots,OpenAI dots,assistant-benchmark,8.6,1–10 mean of scored dimensions,8,10/15,,,,https://assistantbenchmark.com/agents/dots,2026-11-20
+dots,OpenAI dots,micro1,80.0,% of 20 questions with trusted completion,1,20/20,58.4,91.9,,https://www.micro1.ai/personal-agent-bench,2026-10-29
+grok-bot,Grok Bot,micro1,65.0,% of 20 questions with trusted completion,4,20/20,43.3,81.9,,https://www.micro1.ai/personal-agent-bench,2026-10-29
+muse,Meta Muse,micro1,55.0,% of 20 questions with trusted completion,6,20/20,34.2,74.2,,https://www.micro1.ai/personal-agent-bench,2026-10-29
+baidu-wenxin-assistant,Wenxin Assistant (task mode),superclue-xclaw,97.62,0–100 publisher total across 5 dimensions,1,5/5,,,Aug 2026,https://www.superclueai.com/xclawpage?category=openclaw&folder=XClaw,2026-10-09
+dots,OpenAI dots,personal-agent-eval,55.9,% resolved across 152 scoring units (132 task chains),2,152 scoring units / 132 task chains,48.1,63.5,,https://personalagenteval.com/,2026-10-28
+grok-bot,Grok Bot,personal-agent-eval,50.0,% resolved across 152 scoring units (132 task chains),3,152 scoring units / 132 task chains,42.1,58.1,,https://personalagenteval.com/,2026-10-28
+muse,Meta Muse,personal-agent-eval,28.9,% resolved across 152 scoring units (132 task chains),5,152 scoring units / 132 task chains,21.6,36.5,,https://personalagenteval.com/,2026-10-28
