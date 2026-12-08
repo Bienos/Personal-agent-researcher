@@ -6,12 +6,40 @@ export class ApiError extends Error {
   }
 }
 
-function token(): string | null {
+export function token(): string | null {
   try {
     return localStorage.getItem("dos-token");
   } catch {
     return null;
   }
+}
+
+/** Store (or clear) the deployment access token; the Layout's dialog calls this after a 401. */
+export function setToken(t: string | null) {
+  try {
+    if (t) localStorage.setItem("dos-token", t);
+    else localStorage.removeItem("dos-token");
+  } catch {
+    /* storage unavailable: the token lasts for this page only */
+  }
+}
+
+export const AUTH_EVENT = "dos-auth-required";
+
+/** Download an API export with the access token attached (a plain <a href> cannot send it). */
+export async function download(path: string, filename: string) {
+  const headers: Record<string, string> = {};
+  const t = token();
+  if (t) headers["Authorization"] = `Bearer ${t}`;
+  const res = await fetch(path, { headers });
+  if (res.status === 401) window.dispatchEvent(new Event(AUTH_EVENT));
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
@@ -20,6 +48,7 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   const t = token();
   if (t) headers["Authorization"] = `Bearer ${t}`;
   const res = await fetch(path, { ...init, headers });
+  if (res.status === 401) window.dispatchEvent(new Event(AUTH_EVENT));
   if (!res.ok) {
     let msg = res.statusText;
     try {

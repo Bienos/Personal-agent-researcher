@@ -49,9 +49,19 @@ def claim(conn: sqlite3.Connection, worker_id: str | None = None, kinds: list[st
     conn.execute("BEGIN IMMEDIATE")
     try:
         # recover expired leases (crashed workers) → back to queued
-        for r in conn.execute("SELECT id FROM jobs WHERE status='running' AND lease_until < ?", (now,)).fetchall():
-            conn.execute("UPDATE jobs SET status='queued', worker_id=NULL WHERE id=?", (r[0],))
-            log(conn, r[0], "warn", "lease expired; requeued (will resume from checkpoint)")
+        for r in conn.execute("""SELECT id, attempts, max_attempts, cancel_requested FROM jobs
+                                 WHERE status='running' AND lease_until < ?""", (now,)).fetchall():
+            if r["cancel_requested"]:
+                conn.execute("UPDATE jobs SET status='cancelled', finished_at=?, worker_id=NULL, lease_until=NULL WHERE id=?", (now, r["id"]))
+                log(conn, r["id"], "info", "lease expired after cancellation was requested; cancelled")
+            elif r["attempts"] >= r["max_attempts"]:
+                # a job that keeps killing its worker must not loop forever
+                conn.execute("UPDATE jobs SET status='failed', finished_at=?, worker_id=NULL, lease_until=NULL, "
+                             "error=COALESCE(error,'') || ? WHERE id=?", (now, f"lease expired on final attempt {r['attempts']}", r["id"]))
+                log(conn, r["id"], "error", f"lease expired on attempt {r['attempts']}/{r['max_attempts']}; failed permanently")
+            else:
+                conn.execute("UPDATE jobs SET status='queued', worker_id=NULL WHERE id=?", (r["id"],))
+                log(conn, r["id"], "warn", "lease expired; requeued (will resume from checkpoint)")
         q = "SELECT * FROM jobs WHERE status='queued' AND run_after <= ? AND cancel_requested=0"
         args: list[Any] = [now]
         if kinds:
@@ -99,7 +109,13 @@ def complete(conn: sqlite3.Connection, job_id: int, result: Any, cost_usd: float
 
 
 def fail(conn: sqlite3.Connection, job_id: int, error: str, retryable: bool = True) -> str:
-    r = conn.execute("SELECT attempts, max_attempts FROM jobs WHERE id=?", (job_id,)).fetchone()
+    r = conn.execute("SELECT attempts, max_attempts, cancel_requested FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if r and r["cancel_requested"]:
+        # never requeue a job someone asked to cancel: claim() skips it, so it would sit "queued" forever
+        conn.execute("UPDATE jobs SET status='cancelled', error=?, finished_at=?, lease_until=NULL, worker_id=NULL WHERE id=?",
+                     (error[:4000], now_iso(), job_id))
+        log(conn, job_id, "info", f"failed after cancellation was requested; cancelled: {error[:300]}")
+        return "cancelled"
     if retryable and r and r["attempts"] < r["max_attempts"]:
         delay = min(3600, 30 * 2 ** (r["attempts"] - 1))
         conn.execute("UPDATE jobs SET status='queued', error=?, run_after=?, lease_until=NULL, worker_id=NULL WHERE id=?",

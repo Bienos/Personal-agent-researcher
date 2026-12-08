@@ -14,6 +14,7 @@ External content passed to models is wrapped as untrusted data (see
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -50,8 +51,14 @@ def spent_today(conn: sqlite3.Connection) -> float:
     return conn.execute("SELECT COALESCE(SUM(cost_usd),0) FROM llm_calls WHERE created_at >= ?", (day,)).fetchone()[0]
 
 
+_TAG_RX = re.compile(r"<\s*(/?)\s*untrusted", re.I)
+
+
 def untrusted(label: str, text: str, limit: int = 12000) -> str:
-    text = (text or "")[:limit].replace("</untrusted", "</ untrusted")
+    """Wrap external text so the model treats it as data. The label is reduced to a safe charset and any
+    (case-variant) untrusted tag inside the text is defused, so content cannot close the wrapper."""
+    label = re.sub(r"[^A-Za-z0-9._:/ -]", "", label or "source")[:80] or "source"
+    text = _TAG_RX.sub(lambda m: f"<{m.group(1)} untrusted-text", (text or "")[:limit])
     return f'<untrusted source="{label}">\n{text}\n</untrusted>'
 
 

@@ -65,6 +65,8 @@ def source_quality(url: str, kind: str | None) -> tuple[float, str]:
 def upsert_source(conn: sqlite3.Connection, url: str, *, title: str | None = None, kind: str | None = None,
                   published_at: str | None = None, retrieved_at: str | None = None, origin: str) -> int:
     url = url.strip()
+    if urlparse(url).scheme not in ("http", "https"):
+        raise ValueError(f"source URL must be http(s): {url[:80]!r}")  # javascript:/data: links never enter the store
     ts = now_iso()
     q, reason = source_quality(url, kind)
     dom = (urlparse(url).netloc or "").lower().removeprefix("www.")

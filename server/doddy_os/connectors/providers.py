@@ -29,7 +29,7 @@ import httpx
 warnings.filterwarnings("ignore", message=".*SOCKS support.*")
 
 from ..config import settings
-from ..fetch import FetchError, fetch
+from ..fetch import FetchError, fetch, reg_domain
 
 
 @dataclass
@@ -228,12 +228,16 @@ class VendorFeed(Provider):
             html = fetch(conn, site_url, retries=1, timeout=15).text[:200000]
         except FetchError:
             html = ""
+        site = reg_domain(urlparse(site_url).hostname or "")
         for m in re.finditer(r"<link[^>]+>", html, re.I):
             tag = m.group(0)
             if re.search(r"application/(rss|atom)\+xml", tag, re.I):
                 href = re.search(r'href=["\']([^"\']+)', tag, re.I)
                 if href:
-                    return urljoin(site_url, href.group(1))
+                    u = urljoin(site_url, href.group(1))
+                    # a vendor page may advertise any URL: only accept feeds on the vendor's own registrable domain
+                    if urlparse(u).scheme in ("http", "https") and reg_domain(urlparse(u).hostname or "") == site:
+                        return u
         root = f"{urlparse(site_url).scheme}://{urlparse(site_url).netloc}"
         for path in self.CANDIDATES:
             try:
@@ -314,9 +318,11 @@ def _strip_html(s: str) -> str:
 
 
 def stable_author(name: str | None) -> str | None:
-    """Authors of public posts are pseudonymised; we analyse content, not people."""
-    import hashlib
-    return hashlib.sha256(name.encode()).hexdigest()[:12] if name else None
+    """Authors of public posts are pseudonymised with a keyed hash (HMAC, server-side secret), so a pseudonym
+    cannot be reversed by hashing candidate usernames. We analyse content, not people."""
+    import hmac
+    from ..config import pseudonym_key
+    return hmac.new(pseudonym_key(), name.encode(), "sha256").hexdigest()[:12] if name else None
 
 
 class Exa(Provider):

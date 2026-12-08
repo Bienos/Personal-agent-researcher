@@ -8,6 +8,7 @@ import { qs, useApi, useApiMutation } from "../lib/api";
 import { CATEGORY_META, fmtAgo, fmtDate, PALETTE, pct } from "../lib/format";
 import { Drawer, fmtInterval, Json, JobStatus, KV, MutationError, SectionTitle, TableWrap } from "./b/common";
 import { Claims, Contradictions, Monitors, Providers, QuestionDrawer } from "./ops/Evidence";
+import { safeHref } from "../lib/format";
 
 type TabId = "jobs" | "research" | "monitors" | "claims" | "contradictions" | "providers" | "schedules" | "metrics" | "proposals" | "findings";
 const JOB_KINDS = ["paeval_ingest", "paeval_history", "briefing", "opportunities", "metrics", "doddy_ingest", "director_plan",
@@ -186,7 +187,7 @@ function JobDetail({ id }: { id: number }) {
                     <li key={i} className="text-[12px] border-b border-line pb-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {e.new ? <Badge color="#16a34a">new</Badge> : <Badge>seen</Badge>}
-                        <a href={e.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{e.title ?? e.url}</a>
+                        <a href={safeHref(e.url)} target="_blank" rel="noopener noreferrer" className="hover:underline">{e.title ?? e.url}</a>
                       </div>
                       <div className="text-faint text-[11px]">{e.domain} · {fmtDate(e.published)}
                         {(e.failure_modes ?? []).length > 0 && <> · fm: {e.failure_modes.join(", ")}</>}
@@ -232,6 +233,8 @@ function Research() {
   const plan = useApiMutation("POST", () => "/api/director/plan", ["/api/research/questions", "/api/jobs"]);
   const [planRes, setPlanRes] = useState<any>(null);
   const [openQ, setOpenQ] = useState<number | null>(null);
+  const approve = useApiMutation("POST", (b: { id: number }) => `/api/research/questions/${b.id}/approve`, ["/api/research/questions", "/api/jobs"]);
+  const reject = useApiMutation("POST", (b: { id: number }) => `/api/research/questions/${b.id}/reject`, ["/api/research/questions"]);
   const areaLabel = Object.fromEntries((areas.data ?? []).map((a) => [a.id, a.label]));
   return (
     <div className="space-y-3">
@@ -268,7 +271,9 @@ function Research() {
           <div className="mt-2"><MutationError error={plan.error} /></div>
           {planRes && (
             <div className="mt-3 text-[12.5px] space-y-1">
-              <div>{planRes.questions_created} questions created · {planRes.enqueued?.length ?? 0} jobs enqueued · {planRes.open_questions} open questions</div>
+              <div>{planRes.questions_created} questions created · {planRes.questions_rescored ?? 0} rescored · {planRes.questions_reopened ?? 0} reopened ·{" "}
+                {planRes.enqueued?.length ?? 0} jobs enqueued · {planRes.open_questions} open questions
+                {planRes.awaiting_approval > 0 && <> · <b>{planRes.awaiting_approval} model-proposed awaiting approval</b></>}</div>
               <ul className="list-disc pl-5">{(planRes.enqueued ?? []).map((e: any) => <li key={e.job_id}>job #{e.job_id}: {e.question}</li>)}</ul>
             </div>
           )}
@@ -276,9 +281,10 @@ function Research() {
       </div>
       <Card pad={false} title={<span className="flex items-center gap-1.5"><ListTodo size={13} />Research questions</span>}
         actions={<div className="flex gap-2">
-          <Select label="Status" value={qStatus} onChange={setQStatus} options={[{ value: "", label: "All" }, ...["open", "investigating", "answered", "closed"].map((s) => ({ value: s, label: s }))]} />
+          <Select label="Status" value={qStatus} onChange={setQStatus} options={[{ value: "", label: "All" }, ...["open", "investigating", "answered", "stale", "rejected"].map((s) => ({ value: s, label: s }))]} />
           <Select label="Area" value={qArea} onChange={setQArea} options={[{ value: "", label: "All" }, ...(areas.data ?? []).map((a) => ({ value: a.id, label: a.label }))]} />
         </div>}>
+        <div className="px-4"><MutationError error={approve.error ?? reject.error} /></div>
         <Q q={qs_} rows={6} isEmpty={(d) => !d.length} empty={<Empty title="No research questions" />}>
           {(d) => {
             const list = d.filter((x) => !qArea || x.area === qArea);
@@ -293,7 +299,15 @@ function Research() {
                         <td className="min-w-[320px]"><button className="text-left hover:underline" onClick={() => setOpenQ(x.id)}>{x.question}</button><div className="text-faint text-[11.5px]">{x.rationale}</div>
                           {x.answer && <div className="text-[12px] text-dim mt-1 border-l-2 border-line pl-2">{x.answer}</div>}</td>
                         <td className="text-[12px]">{areaLabel[x.area] ?? x.area}</td>
-                        <td><Badge color={{ open: "#0284c7", investigating: "#d97706", answered: "#16a34a" }[x.status as string] ?? "#64748b"}>{x.status}</Badge></td>
+                        <td>{x.needs_approval ? (
+                          <div className="space-y-1" title="Proposed by the model as a follow-up. It spends no budget until a person approves it.">
+                            <Badge color="#7c3aed">awaiting approval</Badge>
+                            <div className="flex gap-1">
+                              <Button size="sm" variant="primary" disabled={approve.isPending} onClick={() => approve.mutate({ id: x.id })} aria-label={`Approve question ${x.id}`}>Approve</Button>
+                              <Button size="sm" variant="ghost" disabled={reject.isPending} onClick={() => reject.mutate({ id: x.id })} aria-label={`Reject question ${x.id}`}>Reject</Button>
+                            </div>
+                          </div>
+                        ) : <Badge color={{ open: "#0284c7", investigating: "#d97706", answered: "#16a34a", rejected: "#94a3b8" }[x.status as string] ?? "#64748b"}>{x.status}</Badge>}</td>
                         <td className="num text-right">{Number(x.voi ?? x.priority).toFixed(2)}</td>
                         <td className="num text-[11px] text-dim max-w-[240px] break-all"><GapSignal raw={x.gap_signal} /></td>
                         <td className="text-[12px]">{x.created_by}</td>
@@ -573,7 +587,8 @@ function Findings() {
                     {list.map((f) => (
                       <tr key={f.id}>
                         <td className="num">{f.id}</td>
-                        <td className="min-w-[280px]"><div>{f.claim}</div><div className="text-faint text-[11px]">{f.verification}</div>
+                        <td className="min-w-[280px]"><div className={f.stale_reason ? "line-through decoration-faint" : undefined}>{f.claim}</div><div className="text-faint text-[11px]">{f.verification}</div>
+                          {f.stale_reason && <Badge color="#d97706" title={f.stale_reason}>stale citation</Badge>}
                           {(f.contradicts ?? []).length > 0 && <Badge color="#dc2626">contradicts #{f.contradicts.join(", #")}</Badge>}</td>
                         <td><CategoryPill category={f.category} /></td>
                         <td className="num text-right">{pct(f.confidence)}</td>

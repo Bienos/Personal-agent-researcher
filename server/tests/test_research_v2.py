@@ -106,7 +106,7 @@ def test_corroboration_needs_independent_domain(conn, fake_embed):
     b = _claim(conn, "Acme Agent launched calendar scheduling for every user today", "https://news-one.com/b", eid, "launch")
     V.corroborate(conn, [a, b])
     assert conn.execute("SELECT verification FROM claims WHERE id=?", (a,)).fetchone()[0] == "unverified"  # same domain ≠ corroboration
-    c = _claim(conn, "Acme Agent launched calendar scheduling for every user today", "https://other-news.org/c", eid, "launch")
+    c = _claim(conn, "Acme Agent launched calendar scheduling for every user on Tuesday", "https://other-news.org/c", eid, "launch")
     V.corroborate(conn, [c])
     assert conn.execute("SELECT verification FROM claims WHERE id=?", (c,)).fetchone()[0] == "corroborated"
 
@@ -197,14 +197,14 @@ def test_cadence_prediction_generated_and_resolved(conn):
     made = forecast.generate(conn)
     assert made["cadence"] == 1
     p = conn.execute("SELECT probability, basis, resolution_rule FROM predictions WHERE entity_id=?", (eid,)).fetchone()
-    assert 0.05 <= p[0] <= 0.95 and "Poisson" in p[1]
+    assert 0.05 <= p[0] <= 0.95 and "Gamma-Poisson" in p[1]
     assert forecast.generate(conn)["cadence"] == 0  # idempotent while open
     # backdate the prediction one day: only events dated strictly after the prediction day count
     yday = (today - timedelta(days=1)).isoformat()
     conn.execute("UPDATE predictions SET made_at=?, resolution_rule=json_set(resolution_rule,'$.after',?)", (yday + "T00:00:00+00:00", yday))
     _event(conn, eid, today.isoformat(), "https://x.test/new")
     assert forecast.resolve_due(conn)["correct"] == 1
-    acc = forecast.accuracy(conn)["cadence:v1"]
+    acc = forecast.accuracy(conn)["cadence:v2"]
     assert acc["n"] == 1 and acc["small_sample"] is True and 0 <= acc["brier"] <= 1
 
 

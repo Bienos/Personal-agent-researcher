@@ -7,7 +7,9 @@
   run-jobs [N] [--monitors]  run up to N queued jobs (optionally enqueue due monitors first), then exit
   plan                run the Research Director once
   briefing [DATE]     build the daily briefing
-  serve               run the API + web app (uvicorn)
+  rebuild-claims      re-derive rule claims from stored documents (non-destructive: ids kept, superseded claims archived)
+  serve               run the API + web app (uvicorn). Binds 127.0.0.1 unless DOS_API_TOKEN is set
+                      (then 0.0.0.0); DOS_HOST overrides.
 """
 from __future__ import annotations
 
@@ -62,10 +64,17 @@ def main(argv: list[str]) -> None:
     elif cmd == "briefing":
         from .intel import briefing
         print(json.dumps(briefing.build(conn, rest[0] if rest else None)["headline_counts"], indent=1))
+    elif cmd == "rebuild-claims":
+        from .research import extract
+        print(json.dumps(extract.rebuild(conn), indent=1))
     elif cmd == "serve":
         import uvicorn
         import os
-        uvicorn.run("doddy_os.api:app", host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
+        # without a token every read is open, so only listen on loopback unless explicitly told otherwise
+        host = os.environ.get("DOS_HOST") or ("0.0.0.0" if settings.api_token else "127.0.0.1")
+        if host not in ("127.0.0.1", "localhost", "::1") and not settings.api_token:
+            print("warning: serving on a non-loopback address without DOS_API_TOKEN: all reads are public", file=sys.stderr)
+        uvicorn.run("doddy_os.api:app", host=host, port=int(os.environ.get("PORT", "8000")))
     else:
         print(__doc__)
     _ = settings

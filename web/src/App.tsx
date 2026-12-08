@@ -25,6 +25,8 @@ const pages = {
   Economics: lazy(() => import("./pages/UnitEconomics")),
   ResearchOps: lazy(() => import("./pages/ResearchOps")),
   Bookmarks: lazy(() => import("./pages/Bookmarks")),
+  EvalLab: lazy(() => import("./pages/EvaluationLab")),
+  EngProposals: lazy(() => import("./pages/EngineeringProposals")),
 };
 
 export default function App() {
@@ -53,6 +55,8 @@ export default function App() {
             <Route path="/economics" element={<pages.Economics />} />
             <Route path="/research-ops" element={<pages.ResearchOps />} />
             <Route path="/bookmarks" element={<pages.Bookmarks />} />
+            <Route path="/eval-lab" element={<pages.EvalLab />} />
+            <Route path="/engineering" element={<pages.EngProposals />} />
             <Route path="*" element={<Empty title="Page not found">Use the sidebar or ⌘K to navigate.</Empty>} />
           </Routes>
         </Suspense>

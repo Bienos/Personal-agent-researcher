@@ -96,6 +96,8 @@ export function ClaimDrawer({ id, onClose }: { id: number | null; onClose: () =>
       <Q q={q} rows={6}>
         {(c) => (
           <div className="space-y-4 text-[13px]">
+            {c.archived && <Note>Archived {fmtDate(c.archived_at)}: {c.archive_reason}. Kept so the findings that cited it can still be traced;
+              it no longer counts as evidence.</Note>}
             <blockquote className="border-l-2 border-accent pl-3 leading-relaxed">{c.text}</blockquote>
             <div className="flex flex-wrap gap-1.5"><Badge>{c.claim_type}</Badge><CategoryPill category={c.category} /><VerificationBadge v={c.verification} />
               {c.domain && <Badge>{c.domain}</Badge>}{c.polarity !== 0 && <Badge color={c.polarity > 0 ? "#16a34a" : "#dc2626"}>{c.polarity > 0 ? "positive" : "negative"}</Badge>}</div>

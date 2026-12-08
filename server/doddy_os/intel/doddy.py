@@ -1,9 +1,12 @@
 """DODDY engineering intelligence (read-only).
 
-* `scan_repo` – deterministic inventory of a local read-only clone: commit,
-  languages, manifests, docs, tests. Never writes to the repository.
+* `scan_repo` – deterministic scan of a local read-only clone (delegates to
+  `intel.engineering`; returns the v1 key layout for existing readers). Never
+  writes to the repository.
 * `ingest_inventory` – loads the analyst inventory (server/seed/doddy_inventory.json,
-  pinned to a commit) into entities/edges so research links to real files.
+  pinned to a commit) into entities/edges so research links to real files, and
+  records a scan snapshot (`engineering.record_snapshot`: a new
+  `doddy_snapshots` row whenever the content changes, with its diff).
 * `recommendations` – joins DODDY gaps with competitor coverage, consumer
   demand and failure evidence into engineering recommendations, each with
   files, requirements, alternatives, acceptance criteria and an evaluation plan.
@@ -12,71 +15,35 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
 from collections import Counter
 from pathlib import Path
 
-from ..config import ROOT, settings
-from ..db import dumps, now_iso, tx
+from ..config import ROOT
+from ..db import tx
 from ..store import add_edge, index_doc, upsert_entity
+from . import engineering
 
 INVENTORY_PATH = ROOT / "server" / "seed" / "doddy_inventory.json"
-EXT_LANG = {".swift": "Swift", ".ts": "TypeScript", ".tsx": "TypeScript", ".js": "JavaScript", ".py": "Python", ".sql": "SQL",
-            ".md": "Markdown", ".json": "JSON", ".yml": "YAML", ".yaml": "YAML", ".html": "HTML", ".css": "CSS", ".sh": "Shell"}
-SKIP = {".git", "node_modules", "build", "dist", ".build", "Pods"}
 
 
 def scan_repo(path: Path | None = None) -> dict:
-    p = Path(path or settings.doddy_repo_path)
-    if not (p / ".git").exists():
-        return {"available": False, "path": str(p), "reason": "repository clone not present"}
-
-    def git(*a):
-        return subprocess.run(["git", "-C", str(p), *a], capture_output=True, text=True, timeout=30).stdout.strip()
-
-    langs: Counter = Counter()
-    lines: Counter = Counter()
-    top: Counter = Counter()
-    manifests, tests, docs = [], [], []
-    for f in p.rglob("*"):
-        if any(part in SKIP for part in f.parts) or not f.is_file():
-            continue
-        rel = f.relative_to(p)
-        lang = EXT_LANG.get(f.suffix.lower())
-        top[rel.parts[0] if len(rel.parts) > 1 else "(root)"] += 1
-        if lang:
-            langs[lang] += 1
-            if lang not in ("JSON", "Markdown") and f.stat().st_size < 2_000_000:
-                try:
-                    lines[lang] += sum(1 for _ in f.open("rb"))
-                except OSError:
-                    pass
-        if f.name in ("package.json", "Package.swift", "requirements.txt", "pyproject.toml", "Podfile", "render.yaml", "project.yml"):
-            manifests.append(str(rel))
-        if "test" in str(rel).lower() and lang in ("Swift", "TypeScript", "JavaScript", "Python"):
-            tests.append(str(rel))
-        if f.suffix == ".md" and len(rel.parts) == 1:
-            docs.append(str(rel))
-    return {
-        "available": True, "path": str(p), "commit": git("rev-parse", "HEAD"), "commit_date": git("log", "-1", "--format=%cI"),
-        "commit_subject": git("log", "-1", "--format=%s"), "files": sum(top.values()), "languages": dict(langs.most_common()),
-        "lines_of_code": dict(lines.most_common()), "top_level": dict(top.most_common(40)), "manifests": sorted(manifests)[:80],
-        "test_files": len(tests), "test_dirs": sorted({t.split('/')[0] for t in tests}), "root_docs": sorted(docs),
-        "scanned_at": now_iso(),
-    }
+    return engineering.legacy_view(engineering.scan_from_index(engineering.index_repo(path)))
 
 
-def ingest_inventory(conn: sqlite3.Connection, inv_path: Path | None = None, scan: dict | None = None) -> dict:
+def load_inventory(inv_path: Path | None = None) -> dict | None:
     path = Path(inv_path or INVENTORY_PATH)
-    if not path.exists():
-        return {"ok": False, "reason": f"{path} not found"}
-    inv = json.loads(path.read_text())
-    scan = scan if scan is not None else scan_repo()
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def ingest_inventory(conn: sqlite3.Connection, inv_path: Path | None = None, repo_path: Path | None = None,
+                     force_snapshot: bool = False) -> dict:
+    inv = load_inventory(inv_path)
+    if inv is None:
+        return {"ok": False, "reason": f"{inv_path or INVENTORY_PATH} not found"}
+    from .arch_compare import repo_patterns
+    snap = engineering.record_snapshot(conn, inv, engineering.index_repo(repo_path), force=force_snapshot, mention_patterns=repo_patterns())
     origin = "doddy_repo"
     with tx(conn):
-        conn.execute("""INSERT INTO doddy_snapshots(commit_sha,analysed_at,inventory,scan,created_at) VALUES(?,?,?,?,?)
-                        ON CONFLICT(commit_sha) DO UPDATE SET inventory=excluded.inventory, scan=excluded.scan, analysed_at=excluded.analysed_at""",
-                     (inv["commit"], inv["analysed_at"], dumps(inv), dumps(scan), now_iso()))
         root = upsert_entity(conn, "product", "doddy", "DODDY", {"vendor": "DODDY", "region": "PL", "group": "Our product",
                              "product_type": "Mobile-first personal AI agent", "profiled": True, "is_self": True,
                              "official_urls": ["https://doddy.lol"], "repo": inv["repo"], "commit": inv["commit"]}, origin=origin)
@@ -101,15 +68,17 @@ def ingest_inventory(conn: sqlite3.Connection, inv_path: Path | None = None, sca
                 add_edge(conn, root, eid, kind, origin=origin)
                 index_doc(conn, "doddy", eid, l["title"], l.get("description", ""), tags=f"doddy {kind} {l.get('severity')}")
     return {"ok": True, "commit": inv["commit"], "capabilities": len(inv.get("capabilities", [])),
-            "missing": len(inv.get("missing_capabilities", [])), "scan_available": scan.get("available")}
+            "missing": len(inv.get("missing_capabilities", [])), "scan_available": snap.get("available"), "snapshot": snap}
 
 
 def latest(conn: sqlite3.Connection) -> dict | None:
-    r = conn.execute("SELECT * FROM doddy_snapshots ORDER BY analysed_at DESC, created_at DESC LIMIT 1").fetchone()
+    r = conn.execute("SELECT * FROM doddy_snapshots ORDER BY id DESC LIMIT 1").fetchone()
     if not r:
         return None
+    scan = json.loads(r["scan"] or "{}")
     return {"commit": r["commit_sha"], "analysed_at": r["analysed_at"], "inventory": json.loads(r["inventory"]),
-            "scan": json.loads(r["scan"])}
+            "scan": engineering.legacy_view(scan), "snapshot_id": r["id"], "snapshot_created_at": r["created_at"],
+            "verified_at": r["verified_at"]}
 
 
 DOMAIN_FAILURES = {"memory": ["memory", "retrieval"], "autonomy": ["missed_proactive", "loops", "state"],

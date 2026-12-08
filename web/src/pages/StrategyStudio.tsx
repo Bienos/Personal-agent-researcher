@@ -6,6 +6,7 @@ import { ExportButton } from "../components/Actions";
 import { qs, useApi, useApiMutation } from "../lib/api";
 import { DOMAIN_LABEL, fmtDate, pct, STATUS_META } from "../lib/format";
 import { isUrl, Modal, MutationError, SectionTitle, SeverityBadge, TableWrap } from "./b/common";
+import { safeHref } from "../lib/format";
 
 type TabId = "questions" | "journal" | "positioning" | "roadmap";
 const DSTATUS = ["proposed", "accepted", "rejected", "superseded", "reviewed"] as const;
@@ -403,7 +404,7 @@ function Positioning() {
                     {benches.map((b) => (
                       <tr key={b}>
                         <td className="text-dim">Benchmark · {b}</td><td className="text-faint text-[12px]">not evaluated</td>
-                        {comps.map((c) => { const s = c.attrs?.scores?.[b]; return <td key={c.id} className="num text-[12px]">{s ? <a href={s.url} target="_blank" rel="noopener noreferrer">{s.display}</a> : "—"}{s?.coverage && <span className="text-faint"> ({s.coverage})</span>}</td>; })}
+                        {comps.map((c) => { const s = c.attrs?.scores?.[b]; return <td key={c.id} className="num text-[12px]">{s ? <a href={safeHref(s.url)} target="_blank" rel="noopener noreferrer">{s.display}</a> : "—"}{s?.coverage && <span className="text-faint"> ({s.coverage})</span>}</td>; })}
                       </tr>
                     ))}
                     <tr><td className="text-dim">User reports</td><td className="text-faint">0</td>{comps.map((c) => <td key={c.id} className="num">{c.feedback} <span className="text-faint text-[11px]">({c.feedback_negative} neg)</span></td>)}</tr>

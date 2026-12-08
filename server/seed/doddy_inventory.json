@@ -3,6 +3,69 @@
   "commit": "9ffdbb25184bbdfc4c0bf742e65d0fedeade4a7f",
   "analysed_at": "2026-12-08",
   "method": "Static, read-only review of the clone at the pinned commit (single squashed commit dated 2026-12-06). Read README.md, READ_ME_FIRST.md, STATUS.md (last refreshed 15 Nov 2026), DODDY_*.md audit/design docs (18 Nov), render.yaml, recent docs/decisions (to 2026-12-05) and changes/ notes; then inspected source trees (DoddyApp, Packages/DoddyCore, backend, server/messaging, server/voice-token, web, voice-agent, gateway, site) with find/grep/head, package manifests and Config/Package.resolved, and test directories. No code was built, run or deployed; live service and device behaviour come only from the repo's own status notes. Every cited path was checked to exist.",
+  "verification": {
+    "verified_at": "2026-12-08T11:55:31Z",
+    "commit": "9ffdbb25184bbdfc4c0bf742e65d0fedeade4a7f",
+    "method": "Static, read-only recount at the pinned commit with doddy_os.intel.engineering (index_repo + verify_inventory) and find/grep. Only file and declaration counts are corrected; recorded runtime pass counts are kept and attributed to the repo document that reports them.",
+    "corrections": [
+      {
+        "section": "tests",
+        "field": "summary",
+        "claim": "messaging server 112 test files",
+        "measured": "106 *.test.ts files under server/messaging/test, plus 5 helper modules (dbGate.ts, dealsFakes.ts, helpers.ts, studioFakes.ts, watchesFakes.ts); 1,439 statically declared it()/test() calls",
+        "evidence_paths": [
+          "server/messaging/test",
+          "server/messaging/test/helpers.ts",
+          "DODDY_AGENT_TEST_RESULTS.md"
+        ],
+        "note": "The 1,325 figure is a recorded run result (DODDY_AGENT_TEST_RESULTS.md, DODDY_IMPLEMENTATION_SUMMARY.md), not a file count; it is kept and attributed."
+      },
+      {
+        "section": "tests",
+        "field": "summary",
+        "claim": "web ... 3 Playwright e2e specs",
+        "measured": "2 Playwright spec files (web/e2e/screens.spec.ts: 2 declared tests, workspace.spec.ts: 9) plus a helper (web/e2e/logbookDay.ts); playwright.config runs them in 2 projects",
+        "evidence_paths": [
+          "web/e2e/screens.spec.ts",
+          "web/e2e/workspace.spec.ts",
+          "web/e2e/logbookDay.ts",
+          "web/playwright.config.ts"
+        ]
+      }
+    ],
+    "consistent": [
+      {
+        "claim": "DoddyCore ~419 test files",
+        "measured": "423 Swift files under Packages/DoddyCore/Tests, 413 named *Tests.swift, 414 declaring XCTestCase/@Test/@Suite",
+        "evidence_paths": [
+          "Packages/DoddyCore/Tests"
+        ]
+      },
+      {
+        "claim": "backend 92 test files (~1,100 tests)",
+        "measured": "92 test files, 1,100 declared tests",
+        "evidence_paths": [
+          "backend/test"
+        ]
+      },
+      {
+        "claim": "voice-token 10 and gateway 8 test files",
+        "measured": "10 and 8",
+        "evidence_paths": [
+          "server/voice-token/test",
+          "gateway/test"
+        ]
+      },
+      {
+        "claim": "39 iOS app/UI test files",
+        "measured": "DoddyTests 20 + DoddyUITests 19",
+        "evidence_paths": [
+          "DoddyTests",
+          "DoddyUITests"
+        ]
+      }
+    ]
+  },
   "summary": "DODDY is a Polish-first, voice-first personal AI companion for iPhone/iPad (SwiftUI) whose conversational layer is a hosted ElevenLabs Conversational AI agent (gpt-6-luna on the fast tier, ~169 tools in the repo spec, mostly executed on the phone through typed tool gates and confirmation cards). Personal memory, notes and lists live in an on-device SQLite/GRDB database with FTS5 search and optional on-device embeddings; calendar, reminders, contacts, alarms, Health and HomeKit are reached through iOS frameworks. Two Node/TypeScript services on Render back it: 'doddy' (backend/: accounts, Composio-connected Gmail/Outlook/Google Calendar/Drive/Notion/Todoist, Monid/Exa web search, Kiwi/Duffel flights, Claude-made documents and decks, x402 USDC test payments, and the Doddy Web React app) and 'doddy-messaging' (server/messaging/: Postgres-backed worker for background research errands with an optional Playwright browser, Twilio+ElevenLabs phone calls to businesses and the user, SMS, APNs push, news radar, leaflet deals, price/fare watches, Studio research reports, and a rules-based proactivity gate with a daily brief). A Vercel function mints voice tokens. Much of the newer server functionality is merged but feature-flagged off, and the repo itself records that most changes since 20 Oct 2026 have no recorded on-device verification and no real end-to-end call or text has been observed.",
   "architecture": [
     {
@@ -2218,7 +2281,7 @@
     }
   ],
   "tests": {
-    "summary": "Extensive automated tests, mostly unit/contract/mocked-provider level: DoddyCore Swift package ~419 test files (3,898 tests passing on Linux per 18 Nov audit), backend 92 test files (~1,100 tests, PGlite), messaging server 112 test files (~1,325 tests against disposable Postgres, frozen-migration tests), web ~15 unit test files plus 3 Playwright e2e specs, voice-token 10 and gateway 8 test files, and 39 iOS app/UI test files run on a hosted Mac (smoke on PRs, full suite nightly). Repo checks validate voice-agent specs, privacy manifest, translations and sensitive paths. Gaps: no recorded device testing since October, no real provider/telephony end-to-end tests, no live agent regression gate, one known-failing web e2e test, and flaky simulator UI tests.",
+    "summary": "Extensive automated tests, mostly unit/contract/mocked-provider level: DoddyCore Swift package ~419 test files (3,898 tests passing on Linux per 18 Nov audit), backend 92 test files (~1,100 tests, PGlite), messaging server 106 *.test.ts files plus 5 test helpers (1,325 tests passed in the repo's recorded run per DODDY_AGENT_TEST_RESULTS.md, against disposable Postgres, frozen-migration tests), web 15 unit test files plus 2 Playwright e2e spec files (11 declared tests, run in desktop and phone-size projects), voice-token 10 and gateway 8 test files, and 39 iOS app/UI test files run on a hosted Mac (smoke on PRs, full suite nightly). Repo checks validate voice-agent specs, privacy manifest, translations and sensitive paths. Gaps: no recorded device testing since October, no real provider/telephony end-to-end tests, no live agent regression gate, one known-failing web e2e test, and flaky simulator UI tests.",
     "paths": [
       "Packages/DoddyCore/Tests",
       "backend/test",

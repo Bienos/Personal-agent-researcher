@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { Badge, CategoryPill, Spinner } from "./ui";
+import { safeHref } from "../lib/format";
 
 const EXAMPLES = [
   "What happened across the market today?",
@@ -78,7 +79,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
                             <li key={c.n} className="text-[12px] flex gap-2 items-start">
                               <span className="num text-faint w-5 shrink-0">[{c.n}]</span>
                               <div className="min-w-0">
-                                {c.url ? <a href={c.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{c.title}</a> : <span>{c.title}</span>}
+                                {c.url ? <a href={safeHref(c.url)} target="_blank" rel="noopener noreferrer" className="hover:underline">{c.title}</a> : <span>{c.title}</span>}
                                 <div className="flex gap-1.5 items-center mt-0.5 text-faint">
                                   {c.category && <CategoryPill category={c.category} />}<span>{fmtDate(c.date)}</span>
                                 </div>

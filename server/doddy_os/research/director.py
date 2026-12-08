@@ -134,8 +134,9 @@ def plan(conn: sqlite3.Connection, max_jobs: int = 6, requested_by: str = "direc
     """Create/refresh questions, score them by value of information and enqueue the top ones."""
     from ..db import stable_hash
     from ..store import norm_alias
-    created = refreshed = 0
+    created = refreshed = reopened = 0
     yields = area_yield(conn)
+    stale_cut = (datetime.now(timezone.utc) - timedelta(days=14)).replace(microsecond=0).isoformat()
     with tx(conn):
         for c in detect_gaps(conn):
             v, comp = voi(conn, c, yields)
@@ -145,14 +146,17 @@ def plan(conn: sqlite3.Connection, max_jobs: int = 6, requested_by: str = "direc
                 conn.execute("UPDATE research_questions SET voi=? WHERE id=?", (v, qid))
                 created += 1
             else:
+                key = stable_hash(norm_alias(c["q"]))
                 refreshed += conn.execute("""UPDATE research_questions SET voi=?, priority=?, gap_signal=?, updated_at=?
                                              WHERE dedupe_key=? AND status='open' AND created_by='director'""",
-                                          (v, v, sig, now_iso(), stable_hash(norm_alias(c["q"])))).rowcount
-    # staleness: answered questions older than 14 days become open again (with lower priority boost)
-    stale_cut = (datetime.now(timezone.utc) - timedelta(days=14)).replace(microsecond=0).isoformat()
-    conn.execute("UPDATE research_questions SET status='open', updated_at=? WHERE status='answered' AND updated_at < ? AND created_by='director'",
-                 (now_iso(), stale_cut))
-    open_qs = conn.execute("""SELECT id, question, area, priority FROM research_questions WHERE status='open'
+                                          (v, v, sig, now_iso(), key)).rowcount
+                # staleness: an answered question is reopened only when its gap is detected again and the answer is >14 days
+                # old, at a reduced priority (re-checking an answer is worth less than a first answer)
+                reopened += conn.execute("""UPDATE research_questions SET status='open', voi=?, priority=?, gap_signal=?, updated_at=?
+                                            WHERE dedupe_key=? AND status='answered' AND updated_at < ? AND created_by='director'""",
+                                         (v, round(v * 0.7, 4), sig, now_iso(), key, stale_cut)).rowcount
+    # model-proposed follow-ups (needs_approval=1) never run until a person approves them
+    open_qs = conn.execute("""SELECT id, question, area, priority FROM research_questions WHERE status='open' AND needs_approval=0
                               ORDER BY priority DESC, id ASC LIMIT ?""", (max_jobs,)).fetchall()
     enq = []
     for q in open_qs:
@@ -160,8 +164,24 @@ def plan(conn: sqlite3.Connection, max_jobs: int = 6, requested_by: str = "direc
                          dedupe_key=f"research:{q['id']}", requested_by=requested_by)
         if not r["deduped"]:
             enq.append({"job_id": r["id"], "question_id": q["id"], "question": q["question"]})
-    return {"questions_created": created, "questions_rescored": refreshed, "area_yield": {k: round(v, 3) for k, v in yields.items()}, "enqueued": enq,
-            "open_questions": conn.execute("SELECT COUNT(*) FROM research_questions WHERE status='open'").fetchone()[0]}
+    return {"questions_created": created, "questions_rescored": refreshed, "questions_reopened": reopened, "area_yield": {k: round(v, 3) for k, v in yields.items()}, "enqueued": enq,
+            "open_questions": conn.execute("SELECT COUNT(*) FROM research_questions WHERE status='open'").fetchone()[0],
+            "awaiting_approval": conn.execute("SELECT COUNT(*) FROM research_questions WHERE status='open' AND needs_approval=1").fetchone()[0]}
+
+
+def approve(conn: sqlite3.Connection, qid: int) -> dict | None:
+    """Human approval of a model-proposed follow-up question: it becomes runnable and is enqueued."""
+    q = conn.execute("SELECT id, priority, needs_approval, status FROM research_questions WHERE id=?", (qid,)).fetchone()
+    if not q:
+        return None
+    conn.execute("UPDATE research_questions SET needs_approval=0, status=CASE WHEN status IN ('rejected','stale') THEN 'open' ELSE status END, "
+                 "updated_at=? WHERE id=?", (now_iso(), qid))
+    j = jobs.enqueue(conn, "research", {"question_id": qid}, priority=int(q["priority"] * 100), dedupe_key=f"research:{qid}", requested_by="user")
+    return {"question_id": qid, "job_id": j["id"], "deduped": j["deduped"], "was_pending_approval": bool(q["needs_approval"])}
+
+
+def reject(conn: sqlite3.Connection, qid: int) -> bool:
+    return conn.execute("UPDATE research_questions SET status='rejected', needs_approval=0, updated_at=? WHERE id=?", (now_iso(), qid)).rowcount > 0
 
 
 def submit(conn: sqlite3.Connection, question: str, area: str = "market_gaps", priority: float = 0.8,
@@ -174,7 +194,9 @@ def submit(conn: sqlite3.Connection, question: str, area: str = "market_gaps", p
                            (question[:500],)).fetchone()
         qid = qid[0] if qid else None
         if qid:
-            conn.execute("UPDATE research_questions SET status='open', priority=MAX(priority,?), updated_at=? WHERE id=?", (priority, now_iso(), qid))
+            # a person asking for it is approval (also for a model-proposed question with the same text)
+            conn.execute("UPDATE research_questions SET status='open', needs_approval=0, priority=MAX(priority,?), updated_at=? WHERE id=?",
+                         (priority, now_iso(), qid))
     j = jobs.enqueue(conn, "research", {"question_id": qid}, priority=90, dedupe_key=f"research:{qid}", requested_by="user")
     return {"question_id": qid, "job_id": j["id"], "deduped": j["deduped"]}
 

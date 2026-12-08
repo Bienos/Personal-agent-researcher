@@ -12,6 +12,7 @@ stars, downloads, app ratings, mention counts)."""
 from __future__ import annotations
 
 import json
+from urllib.parse import urlparse
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -115,7 +116,7 @@ def _store_items(conn, items, *, monitor_id: str, entity_id: str | None, kind_ov
                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (did, dkind, it.title, it.url, ", ".join(it.meta.get("authors", [])[:6]) or None, it.published, it.provider,
                       "monitor", monitor_id.split(":")[0], it.text[:600], it.text,
-                      dumps({"meta": it.meta, "entities": ents, "monitor": monitor_id, "evidence_kind": it.kind}), it.provider,
+                      dumps({"meta": it.meta, "entities": ents, "monitor": monitor_id, "evidence_kind": it.kind, "subject_id": entity_id}), it.provider,
                       now_iso(), now_iso()))
         index_doc(conn, "document", did, it.title, it.text[:4000], tags=f"monitor {monitor_id.split(':')[0]} {it.kind}")
         for e in ents:
@@ -124,6 +125,15 @@ def _store_items(conn, items, *, monitor_id: str, entity_id: str | None, kind_ov
                                 document_id=did, mentions=ents, subject_id=entity_id, official=official)
     ids = X.store(conn, claim_objs, monitor_id=monitor_id)
     return new_docs, ids
+
+
+def feed_subject(conn: sqlite3.Connection, eid: str, text: str) -> str | None:
+    """Subject of a vendor-feed post: the monitored product if the post names it, else the product's maker."""
+    about = f" {norm_alias(text)} "
+    if any(f" {a} " in about for a in _entity_aliases(conn, eid)):
+        return eid
+    maker = conn.execute("SELECT dst FROM edges WHERE src=? AND rel='made_by' LIMIT 1", (eid,)).fetchone()
+    return maker[0] if maker else None
 
 
 def run_monitor(conn: sqlite3.Connection, monitor_id: str) -> dict:
@@ -144,7 +154,9 @@ def run_monitor(conn: sqlite3.Connection, monitor_id: str) -> dict:
                 feed = cfg.get("feed_url")
                 if not feed:
                     a = json.loads(conn.execute("SELECT attrs FROM entities WHERE id=?", (eid,)).fetchone()[0])
-                    sites = [u for u in a.get("official_urls") or [] if "github.com" not in u][:2]
+                    own = official.get(eid, set())  # only the vendor's own domains, never third-party pages listed as references
+                    sites = [u for u in a.get("official_urls") or [] if "github.com" not in u
+                             and (urlparse(u).hostname or "").lower().removeprefix("www.") in own][:2]
                     for s in sites:
                         feed = vf.discover(conn, s)
                         if feed:
@@ -154,7 +166,16 @@ def run_monitor(conn: sqlite3.Connection, monitor_id: str) -> dict:
                     cfg["feed_url"] = feed
                 items = vf.read(conn, feed, limit=20)
                 items_total = len(items)
-                new_items, claim_ids = _store_items(conn, items, monitor_id=monitor_id, entity_id=eid, official=official)
+                # a vendor blog covers all of the vendor's products: a post is about this product only when it names it,
+                # otherwise its subject is the maker (never silently the monitored product)
+                groups: dict[str | None, list] = {}
+                for it in items:
+                    groups.setdefault(feed_subject(conn, eid, f"{it.title} {it.text[:1500]}"), []).append(it)
+                new_items, claim_ids = 0, []
+                for subj, its in groups.items():
+                    n_, ids_ = _store_items(conn, its, monitor_id=monitor_id, entity_id=subj, official=official)
+                    new_items += n_
+                    claim_ids += ids_
                 aliases = _entity_aliases(conn, eid)
                 maker = conn.execute("SELECT dst FROM edges WHERE src=? AND rel='made_by' LIMIT 1", (eid,)).fetchone()
                 for it in items:  # dated announcements: on the product timeline only when the post names the product
@@ -202,7 +223,8 @@ def run_monitor(conn: sqlite3.Connection, monitor_id: str) -> dict:
                 items = PROVIDERS["hackernews"].search(conn, cfg["name"], limit=15) + PROVIDERS["hn_comments"].search(conn, cfg["name"], limit=20)
                 items_total = len(items)
                 new_items, claim_ids = _store_items(conn, items, monitor_id=monitor_id, entity_id=eid, require_alias=aliases, official=official)
-                conn.execute("INSERT OR REPLACE INTO metric_series(entity_id,metric,at,value,source_url) VALUES(?,?,?,?,?)",
+                conn.execute("""INSERT INTO metric_series(entity_id,metric,at,value,source_url) VALUES(?,?,?,?,?)
+                                ON CONFLICT(entity_id,metric,at) DO UPDATE SET value=value+excluded.value""",  # several runs a day add up
                              (eid, "hn_new_mentions", now_iso()[:10], float(new_items), None))
             elif kind == "github_repo":
                 st = repo_stats(conn, m["target"])
@@ -243,7 +265,8 @@ def run_monitor(conn: sqlite3.Connection, monitor_id: str) -> dict:
         _finish(conn, m, cfg, ok=True, items=items_total, new=new_items)
     except (FetchError, LookupError, ValueError, KeyError) as e:
         res.update({"status": "error", "error": f"{type(e).__name__}: {str(e)[:300]}"})
-        _finish(conn, m, cfg, ok=False, error=res["error"], permanent=isinstance(e, LookupError))
+        # LookupError = the target does not exist (no feed, unknown package); a KeyError is a parse glitch: retry normally
+        _finish(conn, m, cfg, ok=False, error=res["error"], permanent=isinstance(e, LookupError) and not isinstance(e, KeyError))
     return res
 
 

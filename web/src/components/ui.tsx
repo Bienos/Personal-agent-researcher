@@ -2,6 +2,7 @@ import clsx from "clsx";
 import { AlertTriangle, Inbox, Loader2, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { CATEGORY_META, STATUS_META } from "../lib/format";
+import { safeHref } from "../lib/format";
 
 export function PageHeader({ title, subtitle, actions, icon }: { title: string; subtitle?: ReactNode; actions?: ReactNode; icon?: ReactNode }) {
   return (
@@ -169,9 +170,11 @@ export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement
 
 export function SourceLink({ url, label }: { url?: string | null; label?: string }) {
   if (!url) return null;
+  const href = safeHref(url);
+  if (!href) return <span className="text-[12px] break-all text-faint" title="not an http(s) link">{label ?? url}</span>;
   let h = url;
   try { h = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep */ }
-  return <a href={url} target="_blank" rel="noopener noreferrer" className="hover:underline text-[12px] break-all">{label ?? h} ↗</a>;
+  return <a href={href} target="_blank" rel="noopener noreferrer" className="hover:underline text-[12px] break-all">{label ?? h} ↗</a>;
 }
 
 export function Bar({ value, max = 1, color = "var(--accent)" }: { value: number; max?: number; color?: string }) {

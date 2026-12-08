@@ -6,6 +6,7 @@ import { useEvidence } from "../components/Evidence";
 import { useApi } from "../lib/api";
 import { DOMAIN_LABEL, fmtDate, STATUS_META } from "../lib/format";
 import { Badge, Card, CategoryPill, Empty, Note, PageHeader, Q, SourceLink, StatusPill, Tabs } from "../components/ui";
+import { safeHref } from "../lib/format";
 
 const DOMS = ["autonomy", "execution", "communication", "integrations", "memory", "interaction", "work", "transactions", "collaboration", "reliability", "privacy_security"];
 
@@ -37,7 +38,7 @@ function Profile({ slug }: { slug: string }) {
               subtitle={<span>{a.vendor} · {a.region} · {a.product_type} · <span className="text-faint">{a.group}</span></span>}
               actions={<>
                 <BookmarkButton type="product" id={d.entity.id} label={d.entity.name} />
-                {a.paeval_url && <a className="text-[12px] inline-flex items-center gap-1" href={a.paeval_url} target="_blank" rel="noopener noreferrer">PAEval profile <ExternalLink size={11} /></a>}
+                {a.paeval_url && <a className="text-[12px] inline-flex items-center gap-1" href={safeHref(a.paeval_url)} target="_blank" rel="noopener noreferrer">PAEval profile <ExternalLink size={11} /></a>}
                 {(a.official_urls ?? []).slice(0, 2).map((u: string) => <SourceLink key={u} url={u} />)}
               </>} />
             <div className="grid lg:grid-cols-4 gap-4 mb-4">

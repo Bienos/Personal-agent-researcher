@@ -6,15 +6,22 @@ rule. `resolve_due` scores them against later observations, so accuracy
 (Brier score) is measured, not asserted.
 
 Methods
-  cadence:v1   P(≥1 new dated product event within H days) = 1 − exp(−λH), with
-               λ = events / days from first event to today, floored at 30 days
-               (Poisson). Needs ≥4 dated events.
+  cadence:v2   P(≥1 new dated product event within H days) from a Gamma-Poisson
+               (negative-binomial) model of distinct event-DAYS: release bursts count once
+               per day. Prior: the pooled event-day rate of all tracked products
+               (empirical Bayes, strength 1 event-day). Needs ≥4 event-days and a
+               tracking window ≥60 days (first event → today), else skipped.
   adoption:v1  P(major product documents capability domain D within 180 days) from
                the share of the other major commercial products already documenting D
                (Laplace-smoothed, shrunk ×0.5 because no temporal hazard data yet).
                Only generated where that share is ≥ 0.5 (an emerging table stake).
   momentum:v1  repository star / package download thresholds from a log-linear
-               trend; requires ≥3 observations spanning ≥7 days (else skipped)."""
+               trend; requires ≥3 observations spanning ≥7 days (else skipped).
+
+One open prediction per (entity, method, target): re-running never stacks correlated
+duplicates that would inflate n in the Brier score. Resolution only looks at data
+recorded after the prediction was made. These are statistical rules, origin
+"rule:forecast"; no language model is involved."""
 from __future__ import annotations
 
 import json
@@ -28,41 +35,61 @@ from ..db import dumps, now_iso, tx
 from .analytics import CAP_DOMAINS, products
 
 HORIZON_DAYS = 30
+MIN_WINDOW_DAYS = 60
+MIN_EVENT_DAYS = 4
 
 
 def _today() -> date:
     return datetime.now(timezone.utc).date()
 
 
-def _exists(conn, rule: dict) -> bool:
-    return bool(conn.execute("SELECT 1 FROM predictions WHERE resolution_rule=? AND resolved_at IS NULL", (dumps(rule),)).fetchone())
+TARGET_KEYS = ("type", "entity_id", "domain", "metric")
+
+
+def _exists(conn, method: str, rule: dict) -> bool:
+    """An open prediction already covers this (entity, method, target): dates and thresholds may differ."""
+    want = {k: rule.get(k) for k in TARGET_KEYS}
+    for (r,) in conn.execute("SELECT resolution_rule FROM predictions WHERE entity_id=? AND method=? AND resolved_at IS NULL",
+                             (rule.get("entity_id"), method)):
+        have = json.loads(r or "{}")
+        if {k: have.get(k) for k in TARGET_KEYS} == want:
+            return True
+    return False
 
 
 def _add(conn, entity_id, statement, p, method, basis, resolve_by, rule) -> bool:
-    if _exists(conn, rule):
+    if _exists(conn, method, rule):
         return False
     conn.execute("""INSERT INTO predictions(entity_id,statement,basis,probability,made_at,resolve_by,evidence,origin,method,resolution_rule)
                     VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                 (entity_id, statement, basis, round(min(0.95, max(0.05, p)), 3), now_iso(), resolve_by, "[]", "model:forecast", method, dumps(rule)))
+                 (entity_id, statement, basis, round(min(0.95, max(0.05, p)), 3), now_iso(), resolve_by, "[]", "rule:forecast", method, dumps(rule)))
     return True
 
 
 def generate(conn: sqlite3.Connection) -> dict:
-    made = {"cadence": 0, "adoption": 0, "momentum": 0, "skipped_momentum": 0}
+    made = {"cadence": 0, "adoption": 0, "momentum": 0, "skipped_cadence": 0, "skipped_momentum": 0}
     today = _today()
     with tx(conn):
-        # cadence
-        for r in conn.execute("""SELECT o.entity_id, e.name, COUNT(*) n, MIN(o.as_of) first, MAX(o.as_of) last FROM observations o
-                                 JOIN entities e ON e.id=o.entity_id WHERE o.attribute LIKE 'event:%' AND o.valid_to IS NULL AND o.as_of IS NOT NULL
-                                 AND e.type='product' GROUP BY o.entity_id HAVING n >= 4""").fetchall():
-            real = (today - date.fromisoformat(r["first"][:10])).days  # first event → today, so silence lowers the rate
-            span = max(30, real)  # floor: short bursts (e.g. a launch week) must not imply a permanent high rate
-            lam = r["n"] / span
-            p = 1 - math.exp(-lam * HORIZON_DAYS)
+        # cadence: distinct event-days, Gamma-Poisson with an empirical-Bayes prior
+        rows = conn.execute("""SELECT o.entity_id, e.name, COUNT(DISTINCT substr(o.as_of,1,10)) k, MIN(o.as_of) first FROM observations o
+                               JOIN entities e ON e.id=o.entity_id WHERE o.attribute LIKE 'event:%' AND o.valid_to IS NULL AND o.as_of IS NOT NULL
+                               AND e.type='product' GROUP BY o.entity_id""").fetchall()
+        windows = {r["entity_id"]: max(1, (today - date.fromisoformat(r["first"][:10])).days) for r in rows}
+        pooled_k, pooled_t = sum(r["k"] for r in rows), sum(windows.values())
+        a0 = 1.0                                                   # prior strength: one event-day
+        b0 = a0 / (pooled_k / pooled_t) if pooled_k else 60.0      # prior mean = pooled event-day rate
+        for r in rows:
+            T = windows[r["entity_id"]]
+            if r["k"] < MIN_EVENT_DAYS or T < MIN_WINDOW_DAYS:
+                made["skipped_cadence"] += 1
+                continue
+            a, b = a0 + r["k"], b0 + T
+            p = 1 - (b / (b + HORIZON_DAYS)) ** a                  # negative-binomial predictive P(≥1 event-day in H)
             by = (today + timedelta(days=HORIZON_DAYS)).isoformat()
             rule = {"type": "new_event", "entity_id": r["entity_id"], "after": today.isoformat(), "by": by}
             made["cadence"] += _add(conn, r["entity_id"], f"{r['name']} will publish at least one new dated product event (release, milestone or announcement) by {by}",
-                                    p, "cadence:v1", f"{r['n']} dated events between the first event and today ({real} days; denominator floored to {span}); λ={lam:.3f}/day, Poisson", by, rule)
+                                    p, "cadence:v2", f"{r['k']} distinct event-days in {T} days since the first tracked event; Gamma-Poisson "
+                                    f"(prior: pooled rate {pooled_k}/{pooled_t} event-days/day, strength 1); posterior mean {a / b:.3f}/day", by, rule)
         # adoption (table-stakes gaps among major products)
         ps = [p for p in products(conn) if p["profiled"] and not p["is_self"]]
         major = [p for p in ps if p.get("group") == "Major commercial products"]
@@ -117,8 +144,9 @@ def resolve_due(conn: sqlite3.Connection) -> dict:
                                  (rule["entity_id"], f"capability:{rule['domain']}/%", p["made_at"])).fetchone()
                 hit, ev = bool(r), (json.loads(r[0]) if r else [])
             elif rule["type"] == "metric_at_least":
-                r = conn.execute("SELECT MAX(value), source_url FROM metric_series WHERE entity_id=? AND metric=? AND at<=?",
-                                 (rule["entity_id"], rule["metric"], rule["by"])).fetchone()
+                # only measurements taken after the prediction count (no look-ahead from pre-prediction history)
+                r = conn.execute("SELECT MAX(value), source_url FROM metric_series WHERE entity_id=? AND metric=? AND at>? AND at<=?",
+                                 (rule["entity_id"], rule["metric"], p["made_at"], rule["by"])).fetchone()
                 hit, ev = bool(r and r[0] is not None and r[0] >= rule["value"]), ([r[1]] if r and r[1] else [])
             if hit or today > rule["by"]:
                 outcome = "correct" if hit else "incorrect"

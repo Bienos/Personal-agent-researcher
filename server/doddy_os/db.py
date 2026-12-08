@@ -688,7 +688,76 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX ix_eng_prop_events ON engineering_proposal_events(proposal_id, id);
     """,
+    # 5 — evidence integrity: claim ids are never reused (AUTOINCREMENT), claims an extractor no longer
+    #     produces are archived rather than lost, findings keep a structured claim reference (and are
+    #     flagged stale when that claim changes), model-proposed follow-up questions wait for approval
+    """
+    CREATE TABLE claims_v5 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        claim_hash TEXT NOT NULL UNIQUE,
+        text TEXT NOT NULL,
+        claim_type TEXT NOT NULL,
+        polarity INTEGER NOT NULL DEFAULT 0,
+        entity_id TEXT,
+        entities TEXT NOT NULL DEFAULT '[]',
+        domain TEXT,
+        numbers TEXT NOT NULL DEFAULT '[]',
+        category TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        source_domain TEXT,
+        document_id TEXT,
+        published TEXT,
+        extracted_by TEXT NOT NULL,
+        is_primary INTEGER NOT NULL DEFAULT 0,
+        verification TEXT NOT NULL DEFAULT 'unverified',
+        corroborations INTEGER NOT NULL DEFAULT 0,
+        question_id INTEGER,
+        monitor_id TEXT,
+        embedding BLOB,
+        created_at TEXT NOT NULL
+    );
+    INSERT INTO claims_v5(id, claim_hash, text, claim_type, polarity, entity_id, entities, domain, numbers, category, source_url,
+                          source_domain, document_id, published, extracted_by, is_primary, verification, corroborations,
+                          question_id, monitor_id, embedding, created_at)
+        SELECT id, claim_hash, text, claim_type, polarity, entity_id, entities, domain, numbers, category, source_url,
+               source_domain, document_id, published, extracted_by, is_primary, verification, corroborations,
+               question_id, monitor_id, embedding, created_at FROM claims ORDER BY id;
+    DROP TABLE claims;
+    ALTER TABLE claims_v5 RENAME TO claims;
+    CREATE INDEX ix_claims_entity ON claims(entity_id, claim_type);
+    CREATE INDEX ix_claims_type ON claims(claim_type, created_at);
+    CREATE INDEX ix_claims_doc ON claims(document_id);
+    CREATE TABLE claims_archive (
+        id INTEGER PRIMARY KEY,                -- the claim's original id (never reissued)
+        row TEXT NOT NULL,                     -- the full claim row as JSON (embedding omitted)
+        archived_at TEXT NOT NULL,
+        reason TEXT NOT NULL
+    );
+    ALTER TABLE findings ADD COLUMN claim_id INTEGER;
+    ALTER TABLE findings ADD COLUMN stale_reason TEXT;
+    ALTER TABLE research_questions ADD COLUMN needs_approval INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE clusters ADD COLUMN members TEXT NOT NULL DEFAULT '[]';   -- claim ids (theme continuity is matched on members)
+    """,
 ]
+
+
+def _post_migrate(conn: sqlite3.Connection, version: int) -> None:
+    """Data repairs that need Python. Runs inside the migration's transaction."""
+    if version == 5:
+        import re
+        hi = 0
+        for f in conn.execute("SELECT id, claim, verification FROM findings WHERE verification LIKE 'claim #%'").fetchall():
+            m = re.match(r"claim #(\d+)", f["verification"] or "")
+            if not m:
+                continue
+            cid = int(m.group(1))
+            hi = max(hi, cid)
+            c = conn.execute("SELECT text FROM claims WHERE id=?", (cid,)).fetchone()
+            stale = None if c and c["text"] == f["claim"] else "cited claim was re-extracted or removed before claim ids were made permanent"
+            conn.execute("UPDATE findings SET claim_id=?, stale_reason=? WHERE id=?", (cid, stale, f["id"]))
+        # ids that findings ever cited are never handed out again
+        conn.execute("INSERT OR IGNORE INTO sqlite_sequence(name, seq) VALUES('claims', 0)")
+        conn.execute("UPDATE sqlite_sequence SET seq=MAX(seq, ?, (SELECT COALESCE(MAX(id),0) FROM claims)) WHERE name='claims'", (hi,))
 
 
 def now_iso() -> str:
@@ -734,17 +803,29 @@ def migrate(conn: sqlite3.Connection) -> int:
     conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
     row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
     version = int(row[0]) if row else 0
-    for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            for stmt in _split_sql(sql):
-                conn.execute(stmt)
-            conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(i),))
-            conn.execute("COMMIT")
-        except Exception:
-            conn.execute("ROLLBACK")
-            raise
-        version = i
+    if version >= len(MIGRATIONS):
+        return version
+    # table rebuilds (12-step ALTER procedure) need foreign keys off; integrity is re-checked before commit
+    fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for stmt in _split_sql(sql):
+                    conn.execute(stmt)
+                _post_migrate(conn, i)
+                bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+                if bad:
+                    raise sqlite3.IntegrityError(f"migration {i} broke {len(bad)} foreign key reference(s): {[tuple(b) for b in bad[:3]]}")
+                conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version',?)", (str(i),))
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            version = i
+    finally:
+        conn.execute(f"PRAGMA foreign_keys={'ON' if fk else 'OFF'}")
     return version
 
 

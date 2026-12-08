@@ -17,11 +17,15 @@ from .. import embed, llm
 from ..db import dumps, now_iso, stable_hash
 from ..store import norm_alias
 
-EXTRACTOR = "rule:v3"
+EXTRACTOR = "rule:v4"
 
 P = lambda s: re.compile(s, re.I)  # noqa: E731
 PATTERNS: list[tuple[str, re.Pattern, int]] = [
-    ("security_incident", P(r"\b(zero[- ]day|vulnerabilit(y|ies)|exploit(ed|s)?|data breach|breach(ed)?|leak(ed|s)? (data|credentials|conversations|prompts)|cve-\d{4}|prompt injection (attack|exploit)|exfiltrat\w+|security (flaw|hole|incident))\b"), -1),
+    # an incident, not the topic: "vulnerability triage" / "a kernel exploit stays inside the VM" are not incidents
+    ("security_incident", P(r"\b(zero[- ]day|(critical|severe|unpatched|disclosed|reported|new|serious) vulnerabilit(y|ies)|vulnerabilit(y|ies) "
+                            r"(in|was|were|has been|have been|found|disclosed|affect\w*)|(actively )?exploited|exploits? (for|in|against|targeting)|"
+                            r"data breach|breach(ed)?|leak(ed|s)? (data|credentials|conversations|prompts)|cve-\d{4}|prompt injection (attack|exploit)|"
+                            r"exfiltrat\w+|security (flaw|hole|incident))\b"), -1),
     ("deprecation", P(r"\b(shut(ting|s)? down|sunset(ting|s)?|discontinu\w+|deprecat\w+|end[- ]of[- ]life|winding down|no longer (available|supported|offered))\b"), -1),
     ("funding", P(r"(\braise[sd]? (a |an )?[$€£]\s?\d|\braise[sd]? \d[\d.,]* ?(million|billion|m\b|bn\b)|\bfunding round\b|\bseries [a-e] (round|funding)\b|\bseed round\b|\bvaluation of\b|\bvalued at\b|\bacqui(red|res|sition of) [A-Z])"), 0),
     ("demand", P(r"\b(i (really |just |so |honestly )?wish|wish (it|there|they)|would love (a|an|to|it)|would be (great|nice|amazing) if|if only|i (just )?want (an?|it to|something)|i need (an?|it to|something)|looking for an? (app|tool|assistant|agent|way)|is there an? (app|tool|assistant|agent)|please add|feature request|why (can't|doesn't|won't) (it|they|this))\b"), 0),
@@ -130,12 +134,16 @@ def category_for(kind: str, claim_type: str, is_primary: bool) -> str:
 
 PAPER_TYPES = {"research_result", "limitation", "metric", "security_incident"}
 PRODUCT_STATEMENTS = {"capability", "launch", "pricing", "limitation", "deprecation", "partnership", "metric"}
+HYPOTHETICAL = re.compile(r"\b(even if|if (an?|the|it|you|someone)|in case|would|could|might|hypothetical(ly)?|in theory)\b", re.I)
+# a complaint or wish with no named product must at least be about assistants/agents to be market evidence
+AGENT_TOPIC = re.compile(r"\b(ai|assistants?|agents?|agentic|chat ?bots?|llms?|gpt\w*|claude|gemini|copilot|siri|alexa|model|memory|"
+                         r"automat\w+|prompts?)\b", re.I)
 FIRST_PERSON = re.compile(r"^(i|i'm|i've|i'd|me|my)\b", re.I)
 NAV = re.compile(r"\b(pricing page|see (our )?pricing|view pricing|learn more|read more|click here|get started|book a demo|contact sales|"
                  r"details are (on|in)|below\.?$|is below)\b", re.I)
 
 
-OBJECT_RX = r"(works? with|integrat\w* (with|into)|supports?|connects? (to|with)|compatible with|plugs? into|built on|powered by|alternative to|instead of|like|than|vs\.?|versus)\b[^.;]{0,80}?\b"
+OBJECT_RX = r"(works? with|integrat\w* (with|into)|supports?|connects? (to|with)|compatible with|plugs? into|built on|powered by|alternative to|instead of|like|than|vs\.?|versus)\b[^.;]{0,240}?\b"  # long enough for "supports A, B, … and Z" lists
 
 
 def _only_as_object(conn, s: str, eid: str) -> bool:
@@ -176,8 +184,12 @@ def classify(s: str, kind: str) -> tuple[str, int, float] | None:
     if kind in USER_VOICE:
         # launches come from vendors and news, not from forum chatter ("before the ChatGPT release…");
         # "I can now see why…" is a person talking, not a product capability
-        drop = {"launch", "deprecation", "funding", "partnership"} | ({"capability"} if FIRST_PERSON.match(s.strip()) else set())
+        drop = {"launch", "deprecation", "funding", "partnership", "research_result"} | ({"capability"} if FIRST_PERSON.match(s.strip()) else set())
+        if s.rstrip().endswith("?"):
+            drop.add("complaint")  # "what's the most annoying thing your assistant forgets?" asks for complaints; it is not one
         found = [(t, pol) for t, pol in found if t not in drop]
+    if HYPOTHETICAL.search(s):
+        found = [(t, pol) for t, pol in found if t != "security_incident"]  # a scenario, not an incident
     if kind == "paper":  # papers report results and limitations; "this paper introduces X" is not a product launch
         found = [(t, pol) for t, pol in found if t in PAPER_TYPES]
     if not found:
@@ -208,8 +220,7 @@ def official_domains(conn: sqlite3.Connection) -> dict[str, set[str]]:
         a = json.loads(r["attrs"] or "{}")
         urls = list(a.get("official_urls") or []) + ([a["website"]] if a.get("website") else [])
         doms = {(urlparse(u).netloc or "").lower().removeprefix("www.") for u in urls if u}
-        doms = {d for d in doms if d and d not in ("github.com", "apps.apple.com", "play.google.com", "x.com", "twitter.com",
-                                                   "youtube.com", "medium.com", "linkedin.com")}
+        doms = {d for d in doms if d and d not in PLATFORM_HOSTS}  # a listing on a platform is not the vendor's own site
         if doms:
             out[r["id"]] = doms
     # a product's official domains are also its maker's (and vice versa) for primary-source detection
@@ -219,6 +230,42 @@ def official_domains(conn: sqlite3.Connection) -> dict[str, set[str]]:
     return out
 
 
+def _owner(conn, owners: set[str], subject_id: str | None) -> str | None:
+    """Who a sentence on an official domain is about when it names nobody: the monitored/researched subject if the
+    domain is theirs; otherwise the domain's single company (one vendor's site covers all its products); else the
+    single owner; ambiguous → no attribution (never an arbitrary alphabetical pick)."""
+    if subject_id and subject_id in owners:
+        return subject_id
+    if len(owners) == 1:
+        return next(iter(owners))
+    companies = [o for o in owners if o.startswith("company:")]
+    return companies[0] if len(companies) == 1 else None
+
+
+def rank_entities(conn, s: str, ents: list[str], subject_id: str | None = None) -> list[str]:
+    """Order linked entities by how likely each is the sentence's subject: the research subject first, then the
+    entity named earliest; on ties a product beats its company and a longer (more specific) alias wins."""
+    if len(ents) < 2:
+        return list(ents)
+    from .pipeline import _alias_cache
+    low = f" {norm_alias(s)} "
+    pos: dict[str, tuple[int, int]] = {}
+    for a, e, _ in _alias_cache(conn):
+        if e in ents:
+            i = low.find(f" {a} ")
+            if i >= 0 and (e not in pos or (i, -len(a)) < pos[e]):
+                pos[e] = (i, -len(a))
+    made = {src: dst for src, dst in conn.execute(
+        f"SELECT src, dst FROM edges WHERE rel='made_by' AND src IN ({','.join('?' * len(ents))})", ents)}
+
+    def key(e):
+        p, neg_len = pos.get(e, (10 ** 6, 0))
+        # a company named right before its own product ("OpenAI dots …") is the vendor qualifier, not the subject
+        qualifier = e.startswith("company:") and any(made.get(o) == e for o in ents)
+        return (e != subject_id, qualifier, p, not e.startswith("product:"), neg_len)
+    return sorted(ents, key=key)
+
+
 def extract(conn: sqlite3.Connection, *, text: str, title: str, url: str, kind: str, published: str | None,
             document_id: str | None, mentions: list[str], subject_id: str | None = None,
             official: dict[str, set[str]] | None = None, max_claims: int = 6) -> list[Claim]:
@@ -226,7 +273,7 @@ def extract(conn: sqlite3.Connection, *, text: str, title: str, url: str, kind: 
     dom = (urlparse(url).netloc or "").lower().removeprefix("www.")
     official = official if official is not None else official_domains(conn)
     owners = set() if dom in PLATFORM_HOSTS else {e for e, ds in official.items() if any(dom == d or dom.endswith("." + d) for d in ds)}
-    owner = subject_id if subject_id in owners else (sorted(owners)[0] if owners else None)
+    owner = _owner(conn, owners, subject_id)
     out: list[Claim] = []
     title_ents = set(_mentions(conn, title or "")) if kind in USER_VOICE else set()
     body = sentences(f"{title}. {text}" if title and kind not in ("user_comment", "app_review") else text)
@@ -235,7 +282,7 @@ def extract(conn: sqlite3.Connection, *, text: str, title: str, url: str, kind: 
         if not c:
             continue
         ctype, pol, score = c
-        ents = [e for e in (_mentions(conn, s) or []) if not _only_as_object(conn, s, e)]
+        ents = rank_entities(conn, s, [e for e in (_mentions(conn, s) or []) if not _only_as_object(conn, s, e)], subject_id)
         ent = ents[0] if ents else None
         if not ent and kind in USER_VOICE:
             # threads wander between topics: inherit the subject only when the thread title is about it
@@ -247,6 +294,8 @@ def extract(conn: sqlite3.Connection, *, text: str, title: str, url: str, kind: 
                 ent = mentions[0]  # single-topic document
         if not ent and ctype in PRODUCT_STATEMENTS and kind in USER_VOICE:
             continue  # a product statement about no identifiable product is noise
+        if not ent and ctype in ("complaint", "demand") and kind in USER_VOICE and not AGENT_TOPIC.search(s):
+            continue  # off-topic gripe in a thread ("Z-wave is unreliable"): not evidence about assistants
         primary = bool(owners) and (ent in owners or ent is None)
         nums = numbers(s)
         sc = score + (0.4 if ent else 0) + (0.3 if nums else 0)
@@ -284,14 +333,35 @@ def model_extract(conn, *, text: str, url: str, kind: str, published: str | None
     return out
 
 
-def store(conn: sqlite3.Connection, claims: list[Claim], *, question_id: int | None = None, monitor_id: str | None = None) -> list[int]:
-    """Insert claims (idempotent by text+source), embedding them in one batch. Returns new claim ids."""
+DERIVED = ("claim_type", "polarity", "entity_id", "entities", "domain", "numbers", "category", "is_primary", "extracted_by")
+
+
+def store(conn: sqlite3.Connection, claims: list[Claim], *, question_id: int | None = None, monitor_id: str | None = None,
+          upsert: bool = False, touched: list[int] | None = None, created_at: str | None = None) -> list[int]:
+    """Insert claims (idempotent by text+source), embedding them in one batch. Returns new claim ids.
+    With upsert, an existing claim keeps its id, created_at and verification history while its derived fields
+    (type, entity, …) are refreshed; ids of such claims are appended to `touched`. Claim ids are never reused."""
     if not claims:
         return []
     vecs = embed.encode([c.text for c in claims])
     ids = []
     for i, c in enumerate(claims):
         h = stable_hash([norm_alias(c.text), c.source_url])
+        old = conn.execute("SELECT id, is_primary, verification FROM claims WHERE claim_hash=?", (h,)).fetchone()
+        if old:
+            if upsert:
+                ver = old["verification"]
+                if c.is_primary and ver in ("unverified", "corroborated"):
+                    ver = "primary"
+                elif not c.is_primary and ver == "primary":
+                    ver = "unverified"
+                conn.execute(f"UPDATE claims SET {', '.join(f'{k}=?' for k in DERIVED)}, verification=?, "
+                             "document_id=COALESCE(document_id, ?), published=COALESCE(published, ?) WHERE id=?",
+                             (c.claim_type, c.polarity, c.entity_id, dumps(c.entities), c.domain, dumps(c.numbers), c.category,
+                              int(c.is_primary), c.extracted_by, ver, c.document_id, c.published, old["id"]))
+            if touched is not None:
+                touched.append(old["id"])
+            continue
         cur = conn.execute(
             """INSERT OR IGNORE INTO claims(claim_hash,text,claim_type,polarity,entity_id,entities,domain,numbers,category,source_url,
                source_domain,document_id,published,extracted_by,is_primary,verification,question_id,monitor_id,embedding,created_at)
@@ -299,38 +369,81 @@ def store(conn: sqlite3.Connection, claims: list[Claim], *, question_id: int | N
             (h, c.text, c.claim_type, c.polarity, c.entity_id, dumps(c.entities), c.domain, dumps(c.numbers), c.category, c.source_url,
              (urlparse(c.source_url).netloc or "").lower().removeprefix("www."), c.document_id, c.published, c.extracted_by,
              int(c.is_primary), "primary" if c.is_primary else "unverified", question_id, monitor_id,
-             embed.to_blob(vecs[i]) if vecs is not None else None, now_iso()))
+             embed.to_blob(vecs[i]) if vecs is not None else None, created_at or now_iso()))
         if cur.rowcount:
             ids.append(cur.lastrowid)
     return ids
 
 
+def archive(conn: sqlite3.Connection, claim_ids: list[int], reason: str) -> int:
+    """Move claims out of the live store into claims_archive (the row is kept; the id is never reissued) and flag
+    findings that cite them as stale."""
+    n = 0
+    for r in _rows(conn, claim_ids):
+        d = {k: r[k] for k in r.keys() if k != "embedding"}
+        conn.execute("INSERT OR REPLACE INTO claims_archive(id,row,archived_at,reason) VALUES(?,?,?,?)", (r["id"], dumps(d), now_iso(), reason))
+        conn.execute("DELETE FROM claims WHERE id=?", (r["id"],))
+        conn.execute("UPDATE findings SET stale_reason=? WHERE claim_id=? AND stale_reason IS NULL", (f"cited claim archived: {reason}", r["id"]))
+        n += 1
+    return n
+
+
+def _rows(conn, ids):
+    ids = list(ids)
+    for k in range(0, len(ids), 500):
+        chunk = ids[k:k + 500]
+        yield from conn.execute(f"SELECT * FROM claims WHERE id IN ({','.join('?' * len(chunk))})", chunk).fetchall()
+
+
 def rebuild(conn: sqlite3.Connection) -> dict:
     """Re-derive rule-extracted claims from stored documents (after an extractor change).
-    Claims are derived data; documents and sources are the evidence of record."""
+
+    Non-destructive: a claim the new extractor still produces keeps its id, created_at and verification history
+    (its derived fields are refreshed); a claim it no longer produces is archived (row kept, id never reissued,
+    citing findings flagged stale); claims without a source document (e.g. primary-source confirmations) and
+    claims cited by reviewed contradictions are untouched. Subjects come from the document's monitor/question."""
     import json
     from ..db import tx
     from .pipeline import _mentions
     official = official_domains(conn)
+    mon_subject = {r[0]: r[1] for r in conn.execute("SELECT id, entity_id FROM monitors")}
+    q_subject = {r[0]: (json.loads(r[1]) or {}).get("id") for r in conn.execute("SELECT id, subject FROM research_questions WHERE subject IS NOT NULL")}
     with tx(conn):
-        # human-reviewed contradictions (and the claims they cite) are history, not derived data: keep them
-        conn.execute("DELETE FROM contradictions WHERE status='open'")
-        removed = conn.execute("""DELETE FROM claims WHERE extracted_by LIKE 'rule:%' AND id NOT IN
-                                  (SELECT claim_a FROM contradictions UNION SELECT claim_b FROM contradictions)""").rowcount
-        conn.execute("UPDATE claims SET verification=CASE WHEN is_primary=1 THEN 'primary' ELSE 'unverified' END, corroborations=0")
-        new = skipped_apps = 0
-        for d in conn.execute("""SELECT id, title, url, body, published, attrs FROM documents
+        conn.execute("DELETE FROM contradictions WHERE status='open'")  # open (unreviewed) contradictions are derived; re-found below
+        seen: set[int] = set()
+        new = refreshed = skipped_apps = 0
+        for d in conn.execute("""SELECT id, title, url, body, published, attrs, first_seen FROM documents
                                  WHERE json_extract(attrs,'$.evidence_kind') IS NOT NULL AND body IS NOT NULL""").fetchall():
             a = json.loads(d["attrs"])
             kind = a.get("evidence_kind")
             if kind == "app" and not app_is_vendors(conn, a):
                 skipped_apps += 1
                 continue  # same-named app from another developer: not evidence about the tracked product
+            if "subject_id" in a:
+                subject = a["subject_id"]
+            elif (a.get("monitor") or "").startswith("vendor_feed:") and mon_subject.get(a["monitor"]):
+                from .monitors import feed_subject
+                subject = feed_subject(conn, mon_subject[a["monitor"]], f"{d['title']} {d['body'][:1500]}")
+            else:
+                subject = mon_subject.get(a.get("monitor")) or q_subject.get(a.get("question_id"))
             ents = _mentions(conn, f"{d['title']} {d['body']}")
             cl = extract(conn, text=d["body"], title=d["title"], url=d["url"], kind=kind, published=d["published"], document_id=d["id"],
-                         mentions=ents, official=official)
-            new += len(store(conn, cl, question_id=a.get("question_id"), monitor_id=a.get("monitor")))
+                         mentions=ents, subject_id=subject, official=official)
+            touched: list[int] = []
+            ids = store(conn, cl, question_id=a.get("question_id"), monitor_id=a.get("monitor"), upsert=True, touched=touched,
+                        created_at=d["first_seen"])  # a newly derived claim dates from when its evidence entered the store
+            new += len(ids)
+            refreshed += len(touched)
+            seen.update(ids)
+            seen.update(touched)
+        keep = {r[0] for r in conn.execute("SELECT claim_a FROM contradictions UNION SELECT claim_b FROM contradictions")}
+        gone = [r[0] for r in conn.execute("SELECT id FROM claims WHERE extracted_by LIKE 'rule:%' AND document_id IS NOT NULL")
+                if r[0] not in seen and r[0] not in keep]
+        archived = archive(conn, gone, f"no longer extracted by {EXTRACTOR}")
     from . import verify as V
-    ids = [r[0] for r in conn.execute("SELECT id FROM claims")]  # verification state was reset for every claim above
-    return {"removed": removed, "re_extracted": new, "skipped_third_party_apps": skipped_apps, "corroboration": V.corroborate(conn, ids),
-            "contradictions": V.find_contradictions(conn, ids)}
+    ids = [r[0] for r in conn.execute("SELECT id FROM claims")]
+    with tx(conn):
+        corr = V.corroborate(conn, ids)
+        contra = V.find_contradictions(conn, ids)
+    return {"re_extracted_new": new, "refreshed": refreshed, "archived": archived, "skipped_third_party_apps": skipped_apps,
+            "corroboration": corr, "contradictions": contra}

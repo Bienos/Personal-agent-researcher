@@ -117,8 +117,13 @@ def h_metrics(conn, job, save):
 
 
 def h_doddy(conn, job, save):
-    r = doddy.ingest_inventory(conn)
-    return r, 0.3
+    """doddy_ingest / doddy_scan: read-only repo scan → snapshot (+diff, verification, maturity) → engineering proposals."""
+    from .intel import proposals
+    p = job["payload"]
+    r = doddy.ingest_inventory(conn, force_snapshot=bool(p.get("force")))
+    if p.get("proposals", True) and r.get("ok"):
+        r["proposals"] = proposals.generate(conn, actor=f"job:{job['id']}")
+    return r, (0.6 if (r.get("snapshot") or {}).get("inserted") else 0.2)
 
 
 class PermanentJobError(Exception):
@@ -152,7 +157,7 @@ def h_forecast(conn, job, save):
 
 HANDLERS = {"paeval_ingest": h_paeval_ingest, "paeval_history": h_paeval_history, "research": h_research,
             "director_plan": h_director, "briefing": h_briefing, "opportunities": h_opportunities, "metrics": h_metrics,
-            "doddy_ingest": h_doddy, "monitor": h_monitor, "monitor_provision": h_monitor_provision,
+            "doddy_ingest": h_doddy, "doddy_scan": h_doddy, "monitor": h_monitor, "monitor_provision": h_monitor_provision,
             "consumer_analysis": h_consumer, "forecast": h_forecast}
 
 

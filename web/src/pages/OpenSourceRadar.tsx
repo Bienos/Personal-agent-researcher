@@ -7,6 +7,7 @@ import { Badge, Card, Empty, Input, Note, PageHeader, Q, Select, SourceLink, Sta
 import { useApi } from "../lib/api";
 import { fmtAgo, fmtDate, PALETTE } from "../lib/format";
 import { fmtNum, TableWrap } from "./b/common";
+import { safeHref } from "../lib/format";
 
 type Repo = { id: string; title: string; url: string; published?: string; summary?: string; topic?: string; attrs?: any };
 
@@ -139,7 +140,7 @@ export default function OpenSourceRadar() {
                           return (
                             <tr key={r.id}>
                               <td className="min-w-[260px] max-w-[420px]">
-                                <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">{r.title}</a>
+                                <a href={safeHref(r.url)} target="_blank" rel="noopener noreferrer" className="font-medium hover:underline">{r.title}</a>
                                 {r.summary && <div className="text-dim text-[12px] line-clamp-2">{r.summary}</div>}
                                 <div className="flex flex-wrap gap-1 mt-1">
                                   {(r.attrs?.themes ?? []).slice(0, 4).map((th: string) => <Badge key={th}>{th.replace(/_/g, " ")}</Badge>)}
@@ -178,7 +179,7 @@ export default function OpenSourceRadar() {
                       <tbody>
                         {d.github_sources.map((s) => (
                           <tr key={s.url}>
-                            <td className="text-[12px] max-w-[360px]"><a href={s.url} target="_blank" rel="noopener noreferrer" className="break-all hover:underline">{s.url.replace("https://github.com/", "")}</a></td>
+                            <td className="text-[12px] max-w-[360px]"><a href={safeHref(s.url)} target="_blank" rel="noopener noreferrer" className="break-all hover:underline">{s.url.replace("https://github.com/", "")}</a></td>
                             <td className="text-[12.5px]">{s.title ?? "—"}</td>
                             <td>{s.kind ? <Badge>{s.kind.replace(/_/g, " ")}</Badge> : <span className="text-faint">—</span>}</td>
                             <td className="num text-[12px] whitespace-nowrap">{fmtDate(s.first_seen)}</td>

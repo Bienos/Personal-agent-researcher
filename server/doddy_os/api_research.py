@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from . import jobs
 from .db import audit, now_iso, rows
 from .intel import forecast, founder, voice
-from .research import agents
+from .research import agents, director
 from .research.monitors import KINDS
 
 router = APIRouter()
@@ -75,7 +75,15 @@ def claims(type: str | None = None, verification: str | None = None, entity: str
 def claim_detail(cid: int, conn=Depends(_db)):
     c = conn.execute(f"SELECT {CLAIM_COLS} FROM claims WHERE id=?", (cid,)).fetchone()
     if not c:
-        raise HTTPException(404, "claim not found")
+        a = conn.execute("SELECT row, archived_at, reason FROM claims_archive WHERE id=?", (cid,)).fetchone()
+        if not a:
+            raise HTTPException(404, "claim not found")
+        # superseded claims stay inspectable: findings that cited them can still be traced
+        d = json.loads(a["row"])
+        for k in ("entities", "numbers"):
+            d[k] = json.loads(d.get(k) or "[]")
+        return {**d, "archived": True, "archived_at": a["archived_at"], "archive_reason": a["reason"], "contradictions": [],
+                "document": None, "same_entity_type": []}
     d = rows([c], ("entities", "numbers"))[0]
     d["contradictions"] = _contradictions(conn, "WHERE x.claim_a=? OR x.claim_b=?", [cid, cid], 50)
     d["document"] = None
@@ -195,6 +203,26 @@ def provider_stats(conn=Depends(_db)):
 
 
 # --------------------------------------------------------------------------- question tree / run detail
+@router.post("/api/research/questions/{qid}/approve")
+def approve_question(qid: int, request: Request, conn=Depends(_db)):
+    """Model-proposed follow-up questions never spend budget until a person approves them here."""
+    actor = _w(request)
+    r = director.approve(conn, qid)
+    if not r:
+        raise HTTPException(404, "question not found")
+    audit(conn, actor, "research.question.approve", str(qid), r)
+    return r
+
+
+@router.post("/api/research/questions/{qid}/reject")
+def reject_question(qid: int, request: Request, conn=Depends(_db)):
+    actor = _w(request)
+    if not director.reject(conn, qid):
+        raise HTTPException(404, "question not found")
+    audit(conn, actor, "research.question.reject", str(qid), {})
+    return {"question_id": qid, "status": "rejected"}
+
+
 @router.get("/api/research/questions/{qid}")
 def question_detail(qid: int, conn=Depends(_db)):
     q = conn.execute("SELECT * FROM research_questions WHERE id=?", (qid,)).fetchone()
@@ -246,9 +274,9 @@ def forecasts(conn=Depends(_db)):
                                  ORDER BY p.resolved_at IS NOT NULL, p.resolve_by, p.probability DESC LIMIT 1000"""), ("evidence", "resolution_rule"))
     res = [x for x in items if x["outcome"] in ("correct", "incorrect")]
     bins = []
-    for lo in (0.0, 0.2, 0.4, 0.6, 0.8):
-        b = [x for x in res if lo <= x["probability"] < lo + 0.2 or (lo == 0.8 and x["probability"] == 1.0)]
-        bins.append({"bin": f"{lo:.1f}–{lo + 0.2:.1f}", "n": len(b), "predicted": round(sum(x["probability"] for x in b) / len(b), 3) if b else None,
+    for k in range(5):  # integer bin index: 0.4+0.2 != 0.6 in floating point, so never compare against summed edges
+        b = [x for x in res if min(int(x["probability"] * 5 + 1e-9), 4) == k]
+        bins.append({"bin": f"{k / 5:.1f}–{(k + 1) / 5:.1f}", "n": len(b), "predicted": round(sum(x["probability"] for x in b) / len(b), 3) if b else None,
                      "observed": round(sum(x["outcome"] == "correct" for x in b) / len(b), 3) if b else None})
     return {"items": items, "accuracy_by_method": forecast.accuracy(conn), "calibration": bins,
             "open": sum(1 for x in items if not x["resolved_at"]), "resolved": len(res),

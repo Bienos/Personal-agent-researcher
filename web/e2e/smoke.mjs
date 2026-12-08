@@ -112,6 +112,27 @@ await page.getByRole("button", { name: /theme/i }).first().click();
 const after = await page.evaluate(() => document.documentElement.dataset.theme);
 check(before !== after, `theme toggles (${before} → ${after})`);
 
+// findings whose cited claim changed are flagged, not silently shown as current
+await page.goto(BASE + "/research-ops", { waitUntil: "networkidle" });
+await page.getByRole("tab", { name: "Findings" }).click();
+await page.waitForTimeout(600);
+const staleApi = await page.evaluate(async () => (await (await fetch("/api/findings")).json()).filter((f) => f.stale_reason).length);
+const staleUi = await page.getByText("stale citation").count();
+check(staleApi === 0 || staleUi > 0, `stale findings are badged (${staleUi} badge(s), ${staleApi} stale in API)`);
+
+// a deployment with DOS_API_TOKEN answers 401: the app asks for the token instead of showing broken pages
+const t = await browser.newPage();
+await t.route("**/api/products**", (r) => r.fulfill({ status: 401, contentType: "application/json", body: '{"detail":"this deployment requires an access token"}' }));
+await t.goto(BASE + "/competitors", { waitUntil: "networkidle" });
+const dlg = t.getByRole("dialog", { name: "Access token required" });
+check(await dlg.isVisible().catch(() => false), "401 opens the access-token dialog");
+await dlg.getByLabel("Token").fill("test-token");
+await dlg.getByRole("button", { name: "Save token" }).click();
+const saved = await t.evaluate(() => localStorage.getItem("dos-token"));
+check(saved === "test-token", "token is saved to this browser and sent as a bearer token");
+await t.evaluate(() => localStorage.removeItem("dos-token"));
+await t.close();
+
 // mobile layout
 const m = await browser.newPage({ viewport: { width: 390, height: 844 } });
 await m.goto(BASE + "/", { waitUntil: "networkidle" });

@@ -73,3 +73,6 @@ export const host = (u?: string | null) => {
     return u ?? "";
   }
 };
+
+/** Only http(s) URLs become links: a javascript:/data: URL from an untrusted source must never be clickable. */
+export const safeHref = (u?: string | null): string | undefined => (u && /^https?:\/\//i.test(u.trim()) ? u.trim() : undefined);

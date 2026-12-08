@@ -1,6 +1,6 @@
 import { Bookmark, BookmarkCheck, Download, Save } from "lucide-react";
 import { useState } from "react";
-import { useApi, useApiMutation } from "../lib/api";
+import { download, useApi, useApiMutation } from "../lib/api";
 import { Button } from "./ui";
 
 /** Toggle a bookmark for any record (product, document, opportunity, ...). */
@@ -9,24 +9,28 @@ export function BookmarkButton({ type, id, label }: { type: string; id: string; 
   const existing = list.data?.find((b) => b.target_type === type && b.target_id === id);
   const add = useApiMutation("POST", () => "/api/bookmarks", ["/api/bookmarks"]);
   const del = useApiMutation("DELETE", (b: { id: number }) => `/api/bookmarks/${b.id}`, ["/api/bookmarks"]);
+  const err = add.error ?? del.error;
   return (
-    <Button size="sm" variant="ghost" title={existing ? "Remove bookmark" : "Bookmark"}
+    <Button size="sm" variant="ghost" title={err ? `Bookmark failed: ${err.message}` : existing ? "Remove bookmark" : "Bookmark"}
       onClick={() => existing ? del.mutate({ id: existing.id }) : add.mutate({ target_type: type, target_id: id, label } as any)}>
-      {existing ? <BookmarkCheck size={14} className="text-accent" /> : <Bookmark size={14} />}
-      <span className="sr-only">{existing ? "Remove bookmark" : "Bookmark"}</span>
+      {existing ? <BookmarkCheck size={14} className="text-accent" /> : <Bookmark size={14} className={err ? "text-red-500" : undefined} />}
+      <span className="sr-only">{err ? `Bookmark failed: ${err.message}` : existing ? "Remove bookmark" : "Bookmark"}</span>
     </Button>
   );
 }
 
 export function ExportButton({ dataset }: { dataset: string }) {
+  const [err, setErr] = useState<string | null>(null);
+  const cls = "inline-flex items-center gap-1 px-2 py-1 text-[12px] border border-line rounded-lg hover:bg-panel2 text-dim";
+  const get = (fmt: "csv" | "json") => {
+    setErr(null);
+    download(`/api/export/${dataset}?format=${fmt}`, `${dataset}.${fmt}`).catch((e) => setErr(e.message));
+  };
   return (
-    <div className="inline-flex gap-1">
-      <a href={`/api/export/${dataset}?format=csv`} className="inline-flex items-center gap-1 px-2 py-1 text-[12px] border border-line rounded-lg hover:bg-panel2 text-dim no-underline">
-        <Download size={12} />CSV
-      </a>
-      <a href={`/api/export/${dataset}?format=json`} className="inline-flex items-center gap-1 px-2 py-1 text-[12px] border border-line rounded-lg hover:bg-panel2 text-dim no-underline">
-        JSON
-      </a>
+    <div className="inline-flex gap-1 items-center">
+      <button type="button" className={cls} onClick={() => get("csv")}><Download size={12} />CSV</button>
+      <button type="button" className={cls} onClick={() => get("json")}>JSON</button>
+      {err && <span role="alert" className="text-[11.5px] text-red-500">Export failed: {err}</span>}
     </div>
   );
 }

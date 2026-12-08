@@ -1,12 +1,17 @@
 """FastAPI application: JSON API under /api plus the built web app.
 
-Security: read endpoints are open on the deployment's network boundary; write
-endpoints require `Authorization: Bearer $DOS_API_TOKEN` when the token is set,
-and otherwise accept only loopback clients (local development). Inputs are
-validated by Pydantic; every write is recorded in audit_log."""
+Security:
+* When DOS_API_TOKEN is set (any deployment), every /api route except
+  /api/health requires `Authorization: Bearer <token>` (strategy, decisions and
+  DODDY analysis are not public). DOS_PUBLIC_READ=1 opts reads back out.
+* Without a token, writes (and model-spending chat) accept only loopback
+  clients, and `serve` binds to 127.0.0.1.
+* Tokens are compared in constant time; responses carry a strict CSP.
+* Inputs are validated by Pydantic; every write is recorded in audit_log."""
 from __future__ import annotations
 
 import csv
+import hmac
 import io
 import json
 import os
@@ -41,9 +46,33 @@ def db() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _token_ok(request: Request) -> bool:
+    return bool(settings.api_token) and hmac.compare_digest(request.headers.get("authorization", "").encode(),
+                                                            f"Bearer {settings.api_token}".encode())
+
+
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "
+       "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+
+
+@app.middleware("http")
+async def _guard(request: Request, call_next):
+    path = request.url.path
+    if (settings.api_token and path.startswith("/api/") and path != "/api/health" and os.environ.get("DOS_PUBLIC_READ") != "1"
+            and not _token_ok(request)):
+        resp: Response = JSONResponse({"detail": "this deployment requires an access token"}, status_code=401)
+    else:
+        resp = await call_next(request)
+    resp.headers.setdefault("Content-Security-Policy", CSP)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    return resp
+
+
 def writer(request: Request) -> str:
     if settings.api_token:
-        if request.headers.get("authorization", "") != f"Bearer {settings.api_token}":
+        if not _token_ok(request):
             raise HTTPException(401, "write access requires a valid bearer token")
         return "token"
     host = request.client.host if request.client else ""
@@ -181,7 +210,7 @@ def evolution(products: str | None = None, since: str | None = None, conn=Depend
 
 
 @app.get("/api/changes")
-def changes(since: str | None = None, entity: str | None = None, include_baseline: bool = False, limit: int = 200, conn=Depends(db)):
+def changes(since: str | None = None, entity: str | None = None, include_baseline: bool = False, limit: int = Query(200, ge=1, le=2000), conn=Depends(db)):
     q = "SELECT c.*, e.name FROM changes c LEFT JOIN entities e ON e.id=c.entity_id WHERE 1=1"
     a: list[Any] = []
     if not include_baseline:
@@ -232,7 +261,7 @@ def failures(conn=Depends(db)):
 # --------------------------------------------------------------------------- library, OSS, benchmarks, lab
 @app.get("/api/library")
 def library(kind: str | None = None, q: str | None = None, topic: str | None = None, track: str | None = None,
-            page: int = 1, size: int = Query(50, le=200), conn=Depends(db)):
+            page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=200), conn=Depends(db)):
     if q:
         hits = search.hybrid(conn, q, limit=200, doc_types=["document"])
         ids = [h["doc_id"] for h in hits]
@@ -337,8 +366,15 @@ def evallab_run(r: EvalRunIn, actor=Depends(writer), conn=Depends(db)):
 
 # --------------------------------------------------------------------------- opportunities, DODDY, strategy
 @app.get("/api/opportunities")
-def opps(weights: str | None = None, conn=Depends(db)):
-    w = json.loads(weights) if weights else None
+def opps(weights: str | None = Query(None, max_length=2000), conn=Depends(db)):
+    w = None
+    if weights:
+        try:
+            w = json.loads(weights)
+        except json.JSONDecodeError:
+            raise HTTPException(422, "weights must be a JSON object") from None
+        if not isinstance(w, dict) or not all(isinstance(k, str) and isinstance(v, (int, float)) and 0 <= v <= 10 for k, v in w.items()):
+            raise HTTPException(422, "weights must map factor names to numbers in [0, 10]")
     return {"weights": w or opportunities.DEFAULT_WEIGHTS, "default_weights": opportunities.DEFAULT_WEIGHTS,
             "inverted": sorted(opportunities.INVERTED), "items": opportunities.list_scored(conn, w)}
 
@@ -498,7 +534,7 @@ def director_plan(actor=Depends(writer), conn=Depends(db)):
 
 
 @app.get("/api/jobs")
-def list_jobs(status: str | None = None, kind: str | None = None, limit: int = 100, conn=Depends(db)):
+def list_jobs(status: str | None = None, kind: str | None = None, limit: int = Query(100, ge=1, le=500), conn=Depends(db)):
     q = "SELECT id,kind,status,priority,attempts,max_attempts,requested_by,created_at,started_at,finished_at,error,cost_usd,dedupe_key FROM jobs WHERE 1=1"
     a: list[Any] = []
     if status:
@@ -608,7 +644,7 @@ def findings(conn=Depends(db)):
 
 
 @app.get("/api/sources")
-def sources(q: str | None = None, domain: str | None = None, limit: int = 200, conn=Depends(db)):
+def sources(q: str | None = None, domain: str | None = None, limit: int = Query(200, ge=1, le=1000), conn=Depends(db)):
     sql = "SELECT * FROM sources WHERE 1=1"
     a: list[Any] = []
     if q:
@@ -622,7 +658,8 @@ def sources(q: str | None = None, domain: str | None = None, limit: int = 200, c
 
 # --------------------------------------------------------------------------- search, graph, chat
 @app.get("/api/search")
-def do_search(q: str, mode: str = "hybrid", types: str | None = None, limit: int = 25, conn=Depends(db)):
+def do_search(q: str = Query(..., min_length=1, max_length=300), mode: str = "hybrid", types: str | None = None,
+              limit: int = Query(25, ge=1, le=100), conn=Depends(db)):
     if mode not in ("hybrid", "lexical", "semantic"):
         raise HTTPException(400, "mode must be hybrid|lexical|semantic")
     res = search.hybrid(conn, q, limit=min(limit, 100), doc_types=types.split(",") if types else None, mode=mode)
@@ -630,7 +667,7 @@ def do_search(q: str, mode: str = "hybrid", types: str | None = None, limit: int
 
 
 @app.get("/api/graph")
-def graph(center: str | None = None, depth: int = Query(1, ge=1, le=2), rels: str | None = None, limit: int = 400, conn=Depends(db)):
+def graph(center: str | None = None, depth: int = Query(1, ge=1, le=2), rels: str | None = None, limit: int = Query(400, ge=1, le=2000), conn=Depends(db)):
     rel_list = rels.split(",") if rels else None
     nodes: dict[str, dict] = {}
     edges: list[dict] = []
@@ -684,7 +721,7 @@ class ChatIn(BaseModel):
 
 
 @app.post("/api/chat")
-def ask(c: ChatIn, conn=Depends(db)):
+def ask(c: ChatIn, actor=Depends(writer), conn=Depends(db)):  # may spend model budget: same guard as writes
     return chat.answer(conn, c.question)
 
 
@@ -706,12 +743,14 @@ def bookmark_add(b: BookmarkIn, actor=Depends(writer), conn=Depends(db)):
     conn.execute("""INSERT INTO bookmarks(target_type,target_id,label,note,created_at) VALUES(?,?,?,?,?)
                     ON CONFLICT(target_type,target_id) DO UPDATE SET label=excluded.label, note=excluded.note""",
                  (b.target_type, b.target_id, b.label, b.note, now_iso()))
+    audit(conn, actor, "bookmark.add", f"{b.target_type}:{b.target_id}")
     return {"ok": True}
 
 
 @app.delete("/api/bookmarks/{bid}")
 def bookmark_del(bid: int, actor=Depends(writer), conn=Depends(db)):
     conn.execute("DELETE FROM bookmarks WHERE id=?", (bid,))
+    audit(conn, actor, "bookmark.delete", str(bid))
     return {"ok": True}
 
 
@@ -730,12 +769,14 @@ def views(workspace: str | None = None, conn=Depends(db)):
 @app.post("/api/views")
 def view_add(v: ViewIn, actor=Depends(writer), conn=Depends(db)):
     i = conn.execute("INSERT INTO saved_views(workspace,name,state,created_at) VALUES(?,?,?,?)", (v.workspace, v.name, dumps(v.state), now_iso())).lastrowid
+    audit(conn, actor, "view.add", str(i), {"workspace": v.workspace, "name": v.name})
     return {"id": i}
 
 
 @app.delete("/api/views/{vid}")
 def view_del(vid: int, actor=Depends(writer), conn=Depends(db)):
     conn.execute("DELETE FROM saved_views WHERE id=?", (vid,))
+    audit(conn, actor, "view.delete", str(vid))
     return {"ok": True}
 
 
@@ -794,6 +835,7 @@ def topic(name: str, conn=Depends(db)):
 from .api_research import router as _research_router  # noqa: E402
 
 app.include_router(_research_router)
+app.include_router(__import__("doddy_os.api_engineering", fromlist=["router"]).router)  # DODDY engineering + eval lab v2
 
 
 # --------------------------------------------------------------------------- web app (SPA)
@@ -803,7 +845,7 @@ def spa(path: str):
         raise HTTPException(404)
     dist = settings.web_dist
     f = (dist / path).resolve()
-    if path and f.is_file() and str(f).startswith(str(dist.resolve())):
+    if path and f.is_file() and f.is_relative_to(dist.resolve()):
         return FileResponse(f)
     idx = dist / "index.html"
     if idx.exists():

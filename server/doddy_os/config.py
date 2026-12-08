@@ -39,3 +39,17 @@ class Settings:
 
 
 settings = Settings()
+
+
+def pseudonym_key() -> bytes:
+    """Secret for author pseudonyms: DOS_PSEUDONYM_KEY, else a random key generated once next to the database."""
+    k = os.environ.get("DOS_PSEUDONYM_KEY")
+    if k:
+        return k.encode()
+    f = settings.db_path.parent / ".pseudonym_key"
+    if not f.exists():
+        import secrets
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(secrets.token_hex(32))
+        f.chmod(0o600)
+    return f.read_text().strip().encode()

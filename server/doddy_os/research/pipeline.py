@@ -117,14 +117,21 @@ def _mentions(conn: sqlite3.Connection, text: str) -> list[str]:
     return sorted(set(out))
 
 
-_ALIASES: tuple[int, list] | None = None
-_AMBIG: tuple[int, set] | None = None
+_ALIASES: tuple[tuple, list] | None = None
+_AMBIG: tuple[tuple, set] | None = None
+
+
+def _alias_key(conn) -> tuple:
+    """Cache key for alias-derived caches: which database, and its alias table's size and newest row
+    (a count alone collides across databases and after delete+insert)."""
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    return (path, *conn.execute("SELECT COUNT(*), COALESCE(MAX(rowid),0) FROM entity_aliases").fetchone())
 
 
 def _ambiguous(conn) -> set[str]:
     """Single-word aliases that also occur as ordinary lowercase words in the corpus ("dots", "muse", "spark")."""
     global _AMBIG
-    n = conn.execute("SELECT COUNT(*) FROM entity_aliases").fetchone()[0]
+    n = _alias_key(conn)
     if _AMBIG and _AMBIG[0] == n:
         return _AMBIG[1]
     single = {r[0] for r in conn.execute("SELECT alias FROM entity_aliases") if r[0].isalpha() and " " not in r[0] and len(r[0]) >= 4}
@@ -139,7 +146,7 @@ def _ambiguous(conn) -> set[str]:
 
 def _alias_cache(conn):
     global _ALIASES
-    n = conn.execute("SELECT COUNT(*) FROM entity_aliases").fetchone()[0]
+    n = _alias_key(conn)
     if not _ALIASES or _ALIASES[0] != n:
         _ALIASES = (n, [(r[0], r[1], norm_alias(r[2] or "").split(" ")[0] or None) for r in conn.execute(
             """SELECT a.alias, a.entity_id, json_extract(e.attrs,'$.vendor') FROM entity_aliases a JOIN entities e ON e.id=a.entity_id
@@ -159,7 +166,7 @@ def formulate(conn, question: dict, payload: dict) -> list[str]:
     qs = [q for q in qs if q and "{" not in q] or [question["question"]]
     if llm.available():
         try:
-            extra = llm.complete_json(conn, f"Research question: {question['question']}\nExisting queries: {qs}\n"
+            extra = llm.complete_json(conn, llm.untrusted("question", question["question"], 600) + f"\nExisting queries: {qs}\n"
                                       "Propose up to 3 additional short web/arXiv search queries that would find PRIMARY evidence. JSON list of strings.",
                                       purpose="query_formulation", tier="fast", max_tokens=300)
             qs += [q for q in extra if isinstance(q, str)][:3]
@@ -258,7 +265,8 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
         hyps = []
         if llm.available():
             try:
-                hyps = llm.complete_json(conn, f"Question: {q['question']}\nInternal evidence titles: {[h['title'] for h in cp['internal']]}\n"
+                hyps = llm.complete_json(conn, llm.untrusted("question", q["question"], 600) + "\n"
+                                         + llm.untrusted("internal-evidence-titles", "\n".join(h["title"] for h in cp["internal"]), 4000) + "\n"
                                          "Give 2-4 competing, falsifiable hypotheses as a JSON list of strings.",
                                          purpose="hypotheses", tier="default", max_tokens=500, job_id=job_id)
             except (llm.LLMUnavailable, llm.BudgetExceeded, ValueError):
@@ -390,7 +398,7 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
                  ", ".join(it["meta"].get("authors", [])[:6]) if it["meta"].get("authors") else None, it["published"],
                  it["provider"], q["area"], q["area"], it["text"][:600], it["text"],
                  dumps({"meta": it["meta"], "entities": ents, "themes": themes, "failure_modes": fms, "question_id": question_id,
-                        "evidence_kind": it["kind"], "role": it["role"]}),
+                        "evidence_kind": it["kind"], "role": it["role"], "subject_id": (subject or {}).get("id")}),
                  it["provider"], now_iso(), now_iso()),
             )
             index_doc(conn, "document", did, it["title"], it["text"][:4000], tags=f"{q['area']} {' '.join(themes)} {it['kind']}")
@@ -406,10 +414,16 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
             findings.append({"url": it["url"], "title": it["title"], "domain": domain, "entities": ents, "themes": themes,
                              "failure_modes": fms, "source_id": sid, "new": not it["previously_known"], "published": it["published"],
                              "kind": it["kind"], "role": it["role"]})
-        claim_ids = X.store(conn, all_claims, question_id=question_id)
+        new_claim_ids = X.store(conn, all_claims, question_id=question_id)
+        # verify every claim from this run's documents, not only newly inserted ones: after a crash and resume the
+        # claims already exist, and they must still be corroborated, checked and turned into findings
+        dids = [f"disc:{stable_hash(it['canonical'])}" for it in kept]
+        claim_ids = sorted({*new_claim_ids, *(r[0] for k in range(0, len(dids), 500) for r in conn.execute(
+            f"SELECT id FROM claims WHERE document_id IN ({','.join('?' * len(dids[k:k + 500]))})", dids[k:k + 500]))})
     domains = {f["domain"] for f in findings}
     stage("collect", {"kept": len(kept), "irrelevant_dropped": irrelevant, "duplicates_within_run": dup_run, "near_duplicates_in_corpus": dup_corpus,
-                      "independent_domains": len(domains), "claims_extracted": len(all_claims), "claims_new": len(claim_ids)})
+                      "independent_domains": len(domains), "claims_extracted": len(all_claims), "claims_new": len(new_claim_ids),
+                      "claims_for_verification": len(claim_ids)})
     # 10-12 verification
     with tx(conn):
         corr = V.corroborate(conn, claim_ids)
@@ -456,7 +470,8 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
                              for c in claims[:25])
             synthesis = llm.complete_json(
                 conn,
-                f"Research question: {q['question']}\nHypotheses: {cp.get('hypotheses')}\nExtracted claims:\n{evid}\n\n"
+                llm.untrusted("question", q["question"], 600) + "\n" + llm.untrusted("hypotheses", json.dumps(cp.get("hypotheses")), 2000)
+                + f"\nExtracted claims:\n{evid}\n\n"
                 "Return JSON {\"answer\":str,\"recommendations\":[str],\"experiments\":[str],\"follow_up_questions\":[str],"
                 "\"hypothesis_assessment\":[{\"hypothesis\":str,\"status\":\"supported|refuted|open\"}]}. Use only the claims given.",
                 purpose="synthesis", tier="deep", max_tokens=1800, job_id=job_id)
@@ -467,13 +482,19 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
     stored = 0
     with tx(conn):
         for c in ranked[:12]:
+            against = [r[0] for r in conn.execute("""SELECT CASE WHEN claim_a=? THEN claim_b ELSE claim_a END FROM contradictions
+                                                      WHERE (claim_a=? OR claim_b=?) AND status='open'""", (c["id"], c["id"], c["id"]))]
             stored += _store_finding(conn, question_id, job_id, c["text"], c["category"], CONF.get(c["verification"], 0.4),
-                                     [c["source_url"]], [], f"claim #{c['id']} ({c['claim_type']}); verification: {c['verification']}"
-                                     + (f"; corroborated by {c['corroborations']} other domain(s)" if c["corroborations"] else ""))
+                                     [c["source_url"]], against, f"claim #{c['id']} ({c['claim_type']}); verification: {c['verification']}"
+                                     + (f"; corroborated by {c['corroborations']} other domain(s)" if c["corroborations"] else ""),
+                                     claim_id=c["id"])
         for fq in ((synthesis or {}).get("follow_up_questions") or [])[:3]:
-            if depth < MAX_DEPTH:
-                _new_question(conn, fq, q["area"], f"model follow-up from question #{question_id}", 0.5 * q["priority"] + 0.25, "research",
-                              parent_id=question_id, depth=depth + 1)
+            if depth < MAX_DEPTH and isinstance(fq, str):
+                # model-proposed questions wait for human approval: they never spend budget on their own
+                nid = _new_question(conn, fq, q["area"], f"model follow-up from question #{question_id} (awaiting approval)",
+                                    0.5 * q["priority"] + 0.25, "research", parent_id=question_id, depth=depth + 1)
+                if nid:
+                    conn.execute("UPDATE research_questions SET needs_approval=1 WHERE id=?", (nid,))
         by_type: dict[str, int] = {}
         for c in claims:
             by_type[c["claim_type"]] = by_type.get(c["claim_type"], 0) + 1
@@ -570,16 +591,16 @@ def it_text(items, url):
     return ""
 
 
-def _store_finding(conn, qid, jid, claim, category, conf, urls, contradicts, verification) -> int:
+def _store_finding(conn, qid, jid, claim, category, conf, urls, contradicts, verification, claim_id: int | None = None) -> int:
     if not claim:
         return 0
     allowed = {"confirmed_fact", "independent_observation", "vendor_claim", "third_party_report", "user_experience",
                "scientific_finding", "inference", "prediction", "hypothesis", "unknown"}
     cur = conn.execute(
-        """INSERT OR IGNORE INTO findings(question_id,job_id,claim,claim_hash,category,confidence,source_urls,contradicts,verification,created_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT OR IGNORE INTO findings(question_id,job_id,claim,claim_hash,category,confidence,source_urls,contradicts,verification,created_at,claim_id)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
         (qid, jid, claim, stable_hash(norm_alias(claim)), category if category in allowed else "inference", conf,
-         dumps(urls), dumps(contradicts or []), verification, now_iso()))
+         dumps(urls), dumps(contradicts or []), verification, now_iso(), claim_id))
     if cur.rowcount:
         index_doc(conn, "finding", str(cur.lastrowid), claim[:200], claim, tags=category)
     return cur.rowcount

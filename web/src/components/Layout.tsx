@@ -2,10 +2,12 @@ import clsx from "clsx";
 import {
   Activity, BarChart3, Bookmark, Boxes, Brain, Compass, Cpu, FlaskConical, GitBranch, Grid3X3, Lightbulb, Library,
   LayoutDashboard, Menu, MessageSquare, Moon, Network, Radar, Search, Sun, Users, Wrench, X, Bug,
+  GitPullRequest, TestTube,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { useApi } from "../lib/api";
+import { AUTH_EVENT, setToken, token, useApi } from "../lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { ChatPanel } from "./ChatPanel";
 import { CommandPalette } from "./CommandPalette";
 
@@ -37,6 +39,10 @@ export const NAV: { group: string; items: { to: string; label: string; icon: any
     { to: "/strategy", label: "Strategy Studio", icon: Lightbulb },
     { to: "/economics", label: "Unit Economics", icon: BarChart3 },
   ]},
+  { group: "DODDY", items: [
+    { to: "/eval-lab", label: "Evaluation Lab", icon: TestTube },
+    { to: "/engineering", label: "Engineering Proposals", icon: GitPullRequest },
+  ]},
   { group: "System", items: [
     { to: "/research-ops", label: "Research Operations", icon: Boxes },
     { to: "/bookmarks", label: "Bookmarks & Views", icon: Bookmark },
@@ -64,6 +70,12 @@ export function Layout({ children }: { children: ReactNode }) {
   const [navOpen, setNav] = useState(false);
   const loc = useLocation();
   const health = useApi<any>("/api/health", { refetchInterval: 60_000 });
+  const [authOpen, setAuth] = useState(false);
+  useEffect(() => {
+    const h = () => setAuth(true);
+    window.addEventListener(AUTH_EVENT, h);
+    return () => window.removeEventListener(AUTH_EVENT, h);
+  }, []);
   useEffect(() => setNav(false), [loc.pathname]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -127,6 +139,41 @@ export function Layout({ children }: { children: ReactNode }) {
       {navOpen && <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setNav(false)} />}
       {paletteOpen && <CommandPalette onClose={() => setPalette(false)} />}
       <ChatPanel open={chatOpen} onClose={() => setChat(false)} />
+      {authOpen && <TokenDialog onClose={() => setAuth(false)} />}
+    </div>
+  );
+}
+
+/** Shown when the API answers 401: this deployment requires an access token (DOS_API_TOKEN). */
+function TokenDialog({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState("");
+  const had = !!token();
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    setToken(value.trim() || null);
+    onClose();
+    qc.invalidateQueries();
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Access token required">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <form onSubmit={save} className="relative bg-panel border border-line rounded-xl p-5 w-full max-w-md space-y-3 shadow-xl">
+        <h2 className="font-semibold">Access token required</h2>
+        <p className="text-[13px] text-dim">
+          {had ? "The saved token was rejected." : "This deployment protects its data with an access token."} Enter the
+          value of <code>DOS_API_TOKEN</code>. It is kept in this browser only (localStorage) and sent as a bearer token.
+        </p>
+        <label className="block text-[12px] text-dim">Token
+          <input type="password" autoFocus autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)}
+            className="mt-1 w-full bg-panel2 border border-line rounded-lg px-2.5 py-1.5 text-[13px] outline-none focus:border-accent" />
+        </label>
+        <div className="flex justify-end gap-2">
+          {had && <button type="button" className="px-3 py-1.5 text-[13px] rounded-lg hover:bg-panel2" onClick={() => { setToken(null); onClose(); }}>Forget saved token</button>}
+          <button type="button" className="px-3 py-1.5 text-[13px] rounded-lg hover:bg-panel2" onClick={onClose}>Cancel</button>
+          <button type="submit" className="px-3 py-1.5 text-[13px] rounded-lg bg-accent text-white">Save token</button>
+        </div>
+      </form>
     </div>
   );
 }
