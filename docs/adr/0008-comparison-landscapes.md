@@ -23,7 +23,8 @@ The founder asked for a comparison of companies where you can create AI agents, 
   - A change caused by a new method or new pages is logged with origin `landscape:reassessed`.
   - The first read of a cell is significance 0.1.
   - Only a later read of the same pages with the same method is a vendor change.
-  - Reassessments, first reads, coverage updates and "not stated" results stay out of the global change feed and the briefing.
+  - A value that returns to one the cell held in the last 30 days is logged as `landscape:alternating` (a likely A/B test or page variant), not as another vendor change.
+  - Reassessments, alternations, first reads, coverage updates and "not stated" results stay out of the global change feed and the briefing.
 - **Partial failures keep the past.** A cell whose quoted page could not be read keeps its previous observation. Coverage, with each page's status, is always recorded.
 - **Fetch limits.** robots.txt that answers 5xx or cannot be reached means the page is not read this run. A redirect to another registrable domain is refused.
 - **No model, no scores, no ranking.** The page shows quotes. Nothing is combined into a score.
@@ -31,5 +32,5 @@ The founder asked for a comparison of companies where you can create AI agents, 
 
 ## Consequences
 - Some cells read "—" even when a product has the feature, because its marketing pages don't say so. The UI says this explicitly and links the pages checked.
-- Vendor pages vary between loads (A/B tests). The store records what each read showed, and the changes log makes the variation visible.
+- Vendor pages vary between loads (A/B tests). The store records what each read showed. A return to a recent value is labelled as variation, but the first flip away is still logged as a vendor change, because one read can't tell a test from a decision.
 - Adding a landscape is a new seed file plus, if needed, new dimensions. Dimension patterns are tested against the false positives seen live (`tests/test_landscape.py`).

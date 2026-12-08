@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 161 passed |
+| Backend tests (`pytest -q tests`) | 162 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
@@ -40,6 +40,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - Off-site redirects are refused.
     - First reads, and changes caused by a method or page-list change, are logged as `first_recorded` or `reassessed`, not as vendor changes. They stay out of `/api/changes` and the briefing.
     - A seed `entity_id` missing from the store falls back to a platform entity.
+    - **Price tests.** A cell that goes back to a value it held in the last 30 days is logged as `alternating` (origin `landscape:alternating`, significance 0.2), not as another vendor change. The matrix marks it with "~", and the drawer lists the values seen. Like reassessments, it stays out of the global change feed and the briefing. The flip away from a value is still a vendor change the first time, because one read can't tell a test from a decision.
   - **Live reads on 2026-12-08** (robots.txt honoured throughout):
     - #71: first read, 28 of 28 pages.
     - #73: 29 of 29 pages.
@@ -51,7 +52,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - MindStudio says it is now Remy.
     - Viktor states "SOC 2 Type 1" and says its Type II audit is in progress.
     - Lindy's pricing page alternated between $29.99/mo and $49.99/mo across reads.
-  - Tested by `tests/test_landscape.py` (16 tests, including every audit probe) and e2e (in-progress cell drawer; vendor-changes-only feed).
+  - Tested by `tests/test_landscape.py` (17 tests, including every audit probe and alternation) and e2e (in-progress cell drawer; vendor-changes-only feed). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
 - **Exa ready for a key.** Exa turns on when `EXA_API_KEY` is set, or when a network secret for `api.exa.ai` (header `x-api-key`) reaches it, verified by `python -m doddy_os check-providers`, `POST /api/research/providers/check` or the "Check Exa key" button. Without a key, Exa answers 401 or 402 (an offer to pay per request), and the app records "no key". It never pays. The live check on 2026-12-08 reported `no_key`. Tested.
 - **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.

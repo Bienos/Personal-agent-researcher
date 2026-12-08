@@ -9,6 +9,7 @@ type Quote = { text: string; url: string; testimonial?: boolean };
 type Cell = {
   stated: boolean; value: any; quotes: Quote[]; testimonial_only?: boolean; pending_only?: boolean; pending?: Quote[];
   as_written?: string; category: string; status?: string; as_of?: string; since?: string; source_urls: string[];
+  variants?: { stated: boolean; value: any; as_written?: string }[];
 };
 type Page = { url: string; status: string; detail?: string };
 type Company = {
@@ -22,7 +23,7 @@ type Matrix = {
 };
 type Change = {
   entity_id: string; name: string; key: string; change_type: string; old_value?: string | null; new_value?: string | null;
-  detected_at: string; source_urls: string[]; kind: "vendor_change" | "first_recorded" | "reassessed";
+  detected_at: string; source_urls: string[]; kind: "vendor_change" | "first_recorded" | "reassessed" | "alternating";
 };
 
 const SHORT: Record<string, string> = {
@@ -31,11 +32,12 @@ const SHORT: Record<string, string> = {
   self_host_open: "Self-host / OSS", model_choice: "Several models", compliance: "Compliance", free_start: "Free start",
   entry_price: "Lowest price", lifecycle: "Lifecycle",
 };
-const KIND_LABEL: Record<Change["kind"], string> = { vendor_change: "vendor change", first_recorded: "first recorded", reassessed: "re-assessed" };
+const KIND_LABEL: Record<Change["kind"], string> = { vendor_change: "vendor change", first_recorded: "first recorded", reassessed: "re-assessed", alternating: "varies between reads" };
 const KIND_HELP: Record<Change["kind"], string> = {
   vendor_change: "A later read of the same pages, with the same method, found something different.",
   first_recorded: "The first time this cell was read. Not a change by the vendor.",
   reassessed: "The reading method or the list of pages changed. Not a change by the vendor.",
+  alternating: "The page went back to a value it showed recently: likely an A/B test or a page variant, not a decision.",
 };
 
 function priceText(v: any): string {
@@ -53,8 +55,16 @@ function valueText(dim: string, c?: Cell): string {
   return c.testimonial_only ? "✓*" : "✓";
 }
 
+function variantText(dim: string, v: { stated: boolean; value: any; as_written?: string }): string {
+  if (!v.stated) return "not stated";
+  if (dim === "entry_price" && v.value) return priceText(v.value);
+  if (dim === "integrations" && v.value != null) return v.as_written ?? String(v.value);
+  return "stated";
+}
+
 function cellState(c?: Cell): string {
   if (!c) return "not read yet";
+  if (c.variants?.length) return (c.stated ? "stated" : "not stated on pages read") + ", varies between reads";
   if (c.stated) return c.testimonial_only ? "only in a customer quote" : "stated";
   return c.pending_only ? "said to be in progress" : "not stated on pages read";
 }
@@ -74,7 +84,7 @@ function parseChange(v?: string | null): string {
 export default function AgentBuilders() {
   const q = useApi<Matrix>("/api/landscapes/agent_builders");
   const [showAll, setShowAll] = useState(false);
-  const kinds = showAll ? "vendor_change,first_recorded,reassessed" : "vendor_change";
+  const kinds = showAll ? "vendor_change,first_recorded,reassessed,alternating" : "vendor_change";
   const ch = useApi<{ items: Change[] }>(`/api/landscapes/agent_builders/changes?limit=40&kinds=${kinds}`);
   const refresh = useApiMutation("POST", () => "/api/landscapes/agent_builders/refresh", ["/api/jobs"]);
   const [text, setText] = useState("");
@@ -127,7 +137,7 @@ export default function AgentBuilders() {
                 </Card>
               )}
               <Card pad={false} title="Comparison"
-                subtitle="✓ stated on the vendor's pages · ✓* only in a customer quote on those pages · ◐ the vendor says it is in progress or coming · — not stated on the pages read · · not read yet. Prices and counts are shown as the vendor wrote them. Select a cell for the quotes."
+                subtitle="✓ stated on the vendor's pages · ✓* only in a customer quote on those pages · ◐ the vendor says it is in progress or coming · ~ varies between reads · — not stated on the pages read · · not read yet. Prices and counts are shown as the vendor wrote them. Select a cell for the quotes."
                 actions={<div className="flex gap-2 items-end">
                   <Input aria-label="Filter companies" placeholder="Filter companies…" value={text} onChange={(e) => setText(e.target.value)} />
                   <Select label="Must state" value={need} onChange={setNeed} options={[{ value: "", label: "anything" }, ...d.dimensions.map((x) => ({ value: x.id, label: SHORT[x.id] ?? x.label }))]} />
@@ -150,7 +160,7 @@ export default function AgentBuilders() {
                                 aria-label={`${c.name}, ${x.label}: ${cellState(cell)}`}
                                 className={`w-full px-2 py-1.5 num whitespace-nowrap hover:bg-panel2 ${!cell || (!cell.stated && !cell.pending_only) ? "text-faint"
                                   : cell.pending_only ? "text-dim" : x.id === "lifecycle" ? "text-amber-500 font-medium" : "text-emerald-600 dark:text-emerald-400"}`}>
-                                {valueText(x.id, cell)}
+                                {valueText(x.id, cell)}{cell?.variants?.length ? <sup className="text-amber-500 ml-0.5" title="varies between reads">~</sup> : null}
                               </button>
                             </td>
                           );
@@ -218,6 +228,10 @@ function CellDrawer({ sel, onClose }: { sel: { co: Company; dim: Dim } | null; o
                 {cell.as_of && <span className="text-faint">as of {cell.as_of}</span>}
                 {cell.since && <span className="text-faint">· unchanged since {fmtDate(cell.since)}</span>}
               </div>
+              {cell.variants?.length ? (
+                <Note>This cell has varied between reads in the last 30 days ({cell.variants.map((v) => variantText(sel.dim.id, v)).join(" / ")}).
+                  The vendor's page likely shows variants (an A/B test or region); the latest read is shown.</Note>
+              ) : null}
               {cell.stated ? <QuoteList quotes={cell.quotes} testid="cell-quotes" /> : !cell.pending_only ? (
                 <div>None of the {nRead} page{nRead === 1 ? "" : "s"} read states it. That does not mean {sel.co.name} lacks it: check its documentation before concluding.
                   {pages.length > nRead ? " Some listed pages could not be read this time (see below)." : ""}</div>

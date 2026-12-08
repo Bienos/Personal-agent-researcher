@@ -285,3 +285,20 @@ def test_offsite_redirects_and_missing_products_are_handled(conn, fake_web, monk
     assert {"url": "https://acme.example/pricing", "status": "offsite_redirect", "detail": "https://parked-domains.example/sale"} in acme["coverage"]
     # a seed entity_id that is not in the store falls back to a platform entity (never a new PAEval product)
     assert L.entity_id({"slug": "x", "entity_id": "product:not-there"}, conn) == "platform:x"
+
+
+def test_a_value_that_flips_back_is_labelled_as_varying_not_as_another_change(conn, fake_web):
+    web, _ = fake_web
+    L.refresh(conn)  # $30
+    web["https://acme.example/pricing"] = "<html><body><p>Pro $45/month</p></body></html>"
+    assert L.refresh(conn)["changed"] == 1  # first flip: a vendor change (nothing to compare with yet)
+    web["https://acme.example/pricing"] = "<html><body><p>Pro $30/month</p></body></html>"
+    s = L.refresh(conn)
+    assert s["alternating"] == 1  # back to a value shown recently: an A/B test or page variant, not news
+    keys = lambda kinds: [c["key"] for c in L.changes(conn, kinds=kinds)]  # noqa: E731
+    assert keys(("vendor_change",)) == ["agent_builders:entry_price"] and keys(("alternating",)) == ["agent_builders:entry_price"]
+    cell = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")["cells"]["entry_price"]
+    assert sorted(v["value"]["amount"] for v in cell["variants"]) == [30.0, 45.0]
+    from doddy_os.intel.landscape import NOT_A_MARKET_CHANGE_SQL
+    n = conn.execute(f"SELECT COUNT(*) FROM changes c WHERE c.origin='landscape:alternating' AND {NOT_A_MARKET_CHANGE_SQL}").fetchone()[0]
+    assert n == 0  # alternation stays out of the global feed and the briefing

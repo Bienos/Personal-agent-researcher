@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
@@ -28,6 +29,8 @@ from ..store import record_observation, upsert_entity, upsert_source
 SEEDS = {"agent_builders": ROOT / "server" / "seed" / "agent_builders.json"}
 ORIGIN = "landscape"
 ORIGIN_REASSESSED = "landscape:reassessed"  # a cell changed because the method or the page list changed, not the vendor
+ORIGIN_ALTERNATING = "landscape:alternating"  # the page went back to a value it showed recently (an A/B test or page variant)
+ALTERNATION_DAYS = 30
 METHOD = "landscape:v2"
 MAX_QUOTES = 3
 I = re.I
@@ -367,6 +370,39 @@ def _category(cell: dict) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------------------------------------ refresh
+def _shape(v: dict) -> str:
+    return json.dumps([v.get("stated"), v.get("value"), v.get("pending_only")], sort_keys=True)
+
+
+def _seen_recently(conn: sqlite3.Connection, eid: str, key: str, cell: dict) -> bool:
+    """True when a closed observation of this cell, read with the same method within ALTERNATION_DAYS, had this value."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=ALTERNATION_DAYS)).replace(microsecond=0).isoformat()
+    want = _shape(cell)
+    for r in conn.execute("""SELECT value FROM observations WHERE entity_id=? AND key=? AND valid_to IS NOT NULL AND valid_to >= ?
+                             ORDER BY id DESC LIMIT 12""", (eid, key, cutoff)):
+        v = loads(r[0], {})
+        if v.get("method") == METHOD and _shape(v) == want:
+            return True
+    return False
+
+
+def _variants(conn: sqlite3.Connection, eid: str, key: str) -> list:
+    """The distinct values a cell alternated between in the last ALTERNATION_DAYS (empty unless it alternated)."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=ALTERNATION_DAYS)).replace(microsecond=0).isoformat()
+    if not conn.execute("SELECT 1 FROM changes WHERE entity_id=? AND key=? AND origin=? AND detected_at >= ? LIMIT 1",
+                        (eid, key, ORIGIN_ALTERNATING, cutoff)).fetchone():
+        return []
+    out, seen = [], set()
+    for r in conn.execute("""SELECT value FROM observations WHERE entity_id=? AND key=? AND (valid_to IS NULL OR valid_to >= ?)
+                             ORDER BY id DESC LIMIT 24""", (eid, key, cutoff)):
+        v = loads(r[0], {})
+        if v.get("method") != METHOD or _shape(v) in seen:
+            continue
+        seen.add(_shape(v))
+        out.append({"stated": v.get("stated"), "value": v.get("value"), "as_written": v.get("as_written")})
+    return out if len(out) > 1 else []
+
+
 def _read_state(conn: sqlite3.Connection, landscape: str) -> dict:
     r = conn.execute("SELECT value FROM meta WHERE key=?", (f"landscape_read:{landscape}",)).fetchone()
     return loads(r[0], {}) if r else {}
@@ -377,7 +413,7 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
     companies = ensure_entities(conn, landscape)
     robots: dict = {}
     summary = {"landscape": landscape, "companies": 0, "pages_ok": 0, "pages_failed": 0, "robots_disallowed": 0, "robots_unavailable": 0,
-               "added": 0, "changed": 0, "unchanged": 0, "reassessed": 0, "kept_page_failed": 0, "skipped_no_pages": [], "at": now_iso()}
+               "added": 0, "changed": 0, "unchanged": 0, "reassessed": 0, "alternating": 0, "kept_page_failed": 0, "skipped_no_pages": [], "at": now_iso()}
     state = _read_state(conn, landscape)
     for c in companies:
         if only and c["slug"] not in only:
@@ -440,6 +476,8 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
                     sig, origin = 0.1, ORIGIN  # first recorded: a baseline, not a vendor change
                 elif method_changed:
                     sig, origin = 0.15, ORIGIN_REASSESSED
+                elif flip and _seen_recently(conn, c["id"], key, cell):
+                    sig, origin = 0.2, ORIGIN_ALTERNATING  # back to a recent value: the page varies between reads
                 else:
                     sig, origin = ((0.7 if did == "lifecycle" else 0.55) if flip else 0.15), ORIGIN
                 category, status = _category(cell)
@@ -450,6 +488,8 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
                 summary[st] += 1
                 if st == "changed" and origin == ORIGIN_REASSESSED:
                     summary["reassessed"] += 1
+                if st == "changed" and origin == ORIGIN_ALTERNATING:
+                    summary["alternating"] += 1
     state["at"] = summary["at"]
     conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                  (f"landscape_read:{landscape}", json.dumps(state)))
@@ -477,6 +517,8 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
             v.pop("pages_hash", None)
             cells[dim] = {**v, "category": r["category"], "status": r["status"], "as_of": r["as_of"], "since": r["valid_from"],
                           "source_urls": loads(r["source_urls"], [])}
+            if var := _variants(conn, eid, r["key"]):
+                cells[dim]["variants"] = var
             last_change = max(last_change or "", r["valid_from"])
         n_changes = conn.execute("""SELECT COUNT(*) FROM changes WHERE entity_id=? AND key LIKE ? AND key != ? AND change_type='changed'
                                     AND origin=?""", (eid, f"{landscape}:%", f"{landscape}:_coverage", ORIGIN)).fetchone()[0]
@@ -494,25 +536,26 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
                     "not mean the product lacks it. No model was used and nothing is scored or ranked."}
 
 
-CHANGE_KINDS = ("vendor_change", "first_recorded", "reassessed")
+CHANGE_KINDS = ("vendor_change", "first_recorded", "reassessed", "alternating")
 
 
 def changes(conn: sqlite3.Connection, landscape: str = "agent_builders", limit: int = 100,
             kinds: tuple[str, ...] = ("vendor_change",)) -> list[dict]:
     """The landscape's change log. kind: vendor_change (a later read of the same pages, with the same method, found something
-    different), first_recorded (the first read of a cell), reassessed (the method or the page list changed)."""
+    different), first_recorded (the first read of a cell), reassessed (the method or the page list changed), alternating
+    (the page went back to a value it showed recently: likely an A/B test or a page variant)."""
     from ..db import rows
     kinds = tuple(k for k in kinds if k in CHANGE_KINDS) or ("vendor_change",)
     marks = ",".join("?" * len(kinds))
     return rows(conn.execute(f"""SELECT * FROM (
                                    SELECT c.entity_id, e.name, c.key, c.change_type, c.old_value, c.new_value, c.significance, c.detected_at,
-                                          c.source_urls, CASE WHEN c.origin=? THEN 'reassessed' WHEN c.change_type='added' THEN 'first_recorded'
+                                          c.source_urls, CASE WHEN c.origin=? THEN 'reassessed' WHEN c.origin=? THEN 'alternating' WHEN c.change_type='added' THEN 'first_recorded'
                                           ELSE 'vendor_change' END AS kind, c.id AS cid
                                    FROM changes c JOIN entities e ON e.id=c.entity_id
                                    WHERE c.origin LIKE 'landscape%' AND c.key LIKE ? AND c.key != ?
                                    AND NOT (c.change_type='added' AND c.new_value LIKE '[not\\_stated]%' ESCAPE '\\'))
                                  WHERE kind IN ({marks}) ORDER BY cid DESC LIMIT ?""",
-                             (ORIGIN_REASSESSED, f"{landscape}:%", f"{landscape}:_coverage", *kinds, min(limit, 500))),
+                             (ORIGIN_REASSESSED, ORIGIN_ALTERNATING, f"{landscape}:%", f"{landscape}:_coverage", *kinds, min(limit, 500))),
                 ("source_urls",))
 
 
