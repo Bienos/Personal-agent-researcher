@@ -478,3 +478,30 @@ def test_science_gate_reports_why_items_were_dropped(monkeypatch):
     assert [i.title for i in keep] == ["Memory for personal LLM agents"] and dropped == 3
     assert (detail["dropped_no_agent_terms"], detail["dropped_off_domain"], detail["dropped_low_similarity"]) == (1, 1, 1)
     assert [n["title"] for n in detail["near_threshold"]] == ["Agents for chess openings", "Memory for personal LLM agents"]
+
+
+def test_model_calls_set_effort_leave_room_to_think_and_never_cache_an_incomplete_answer(conn, monkeypatch):
+    from dataclasses import replace
+    from doddy_os import llm
+    monkeypatch.setattr(llm, "settings", replace(llm.settings, anthropic_api_key="test-key"))
+    sent, replies = [], []
+
+    def post(url, headers, json, timeout):
+        sent.append(json)
+        return _Resp(200, replies.pop(0))
+    monkeypatch.setattr(llm.httpx, "post", post)
+    usage = {"input_tokens": 1000, "output_tokens": 2000}
+    # thinking blocks come first and are skipped; only the text is the answer
+    replies.append({"content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": "ok"}], "stop_reason": "end_turn", "usage": usage})
+    assert llm.complete(conn, "q", purpose="t", tier="fast", max_tokens=300) == "ok"
+    assert sent[-1]["output_config"] == {"effort": "low"} and sent[-1]["max_tokens"] == 300 + llm.THINKING_ROOM
+    row = conn.execute("SELECT model, cost_usd, ok FROM llm_calls ORDER BY id DESC LIMIT 1").fetchone()
+    assert row["model"] == "claude-haiku-5-5" and abs(row["cost_usd"] - (1000 * 0.10 + 2000 * 0.50) / 1e6) < 1e-12 and row["ok"] == 1
+    # a refusal and a cut-off answer are recorded with their cost, raise, and are never cached
+    for stop, content in (("refusal", []), ("max_tokens", [{"type": "thinking", "thinking": ""}])):
+        replies.append({"content": content, "stop_reason": stop, "usage": usage})
+        with pytest.raises(llm.LLMUnavailable):
+            llm.complete(conn, f"q-{stop}", purpose="t", tier="deep", max_tokens=1800)
+        assert sent[-1]["output_config"] == {"effort": "high"} and sent[-1]["max_tokens"] == min(llm.MAX_REQUEST_TOKENS, 1800 + llm.THINKING_ROOM)
+    assert conn.execute("SELECT COUNT(*) FROM llm_cache").fetchone()[0] == 1          # only the complete answer
+    assert conn.execute("SELECT COUNT(*) FROM llm_calls WHERE ok=0 AND cost_usd>0").fetchone()[0] == 2

@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 188 passed |
+| Backend tests (`pytest -q tests`) | 189 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed, where its name was found (whose page, first-matched date, near misses) |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -106,6 +106,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
       - `tests/test_landscape.py` holds every probe from both audits.
     - Live (#89): thectoclub.com answered HTTP 403 and is shown as not read. Hostinger matches 8 of the 15, Fortune matches Viktor and Agentforce, and Viktor's own page matches Viktor (labelled as Viktor's own page). Glean's roundup lists product categories, not products, so it matches none. Gemini Enterprise appears on Hostinger only inside "Gemini Enterprise Agent Platform" (near miss).
     - Not matched as written on any page that could be read: Tasklet, Dust, Gemini Enterprise, Remy, OpenClaw and Relay.app. The page shows this per company. The rule is narrow, so the drawer does not say the pages leave them out.
+  - **Model calls made ready for current models (2026-12-08), tested with a stubbed API, not yet live.** The models think by default and thinking tokens count against `max_tokens`. Each tier now sets its effort (fast: low, default: medium, deep: high), and each request gets 8,000 extra tokens of room (capped at 16,000). A refusal, a cut-off answer or an empty one is recorded with its cost (`ok=0`) and raises, so callers fall back to their labelled deterministic output; it is never cached. The price table was out of date (it overstated cost about 1.25–10×) and now holds the current list prices, which the daily budget uses too.
   - **Fixed alongside (2026-12-08).** The scheduled Research Director plan failed after a PAEval ingest: `clusters.growth` is REAL, so a growth of 0 came back as 0.0 and the "growth {:+d}" text raised. Fixed, with a regression test; the plan ran live (#91). The Poland opportunity's competitive-pressure count now reads only capability records, so landscape quotes can never inflate it (it was 0 either way).
   - Live signals seen:
     - Relay.app says it shut down in September 2026.

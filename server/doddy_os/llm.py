@@ -24,14 +24,22 @@ import httpx
 from .config import settings
 from .db import dumps, now_iso, stable_hash
 
-# USD per million tokens (input, output). Update when pricing changes; costs shown
-# in Research Operations are computed from these numbers.
+# USD per million tokens (input, output): Anthropic's list prices as of 2026-11. Update when pricing changes; costs
+# shown in Research Operations and the daily budget are computed from these numbers. Haiku 5.5's price is for prompts up
+# to 100K tokens; longer prompts cost $0.50 / $2.50 (LONG_PROMPT_PRICES).
 PRICES = {
-    "claude-haiku-5-5": (1.0, 5.0),
-    "claude-sonnet-5-5": (3.0, 15.0),
-    "claude-opus-5-5": (5.0, 25.0),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-opus-5-5": (4.0, 20.0),
 }
+LONG_PROMPT_PRICES = {"claude-haiku-5-5": (100_000, (0.50, 2.50))}
 TIERS = {"fast": lambda: settings.model_fast, "default": lambda: settings.model_default, "deep": lambda: settings.model_deep}
+# Current models think before answering, and thinking tokens count against max_tokens. Each tier sets its effort
+# explicitly (defaults differ between models), and the request gets room for thinking on top of the answer length
+# the caller asked for, so a short answer is not cut off mid-thought.
+EFFORT = {"fast": "low", "default": "medium", "deep": "high"}
+THINKING_ROOM = 8000
+MAX_REQUEST_TOKENS = 16000  # a non-streaming request stays well under the HTTP timeout
 
 
 class LLMUnavailable(RuntimeError):
@@ -92,9 +100,10 @@ def complete(conn: sqlite3.Connection, prompt: str, *, purpose: str, tier: str =
         resp = httpx.post(
             f"{settings.anthropic_base_url}/v1/messages",
             headers={"x-api-key": settings.anthropic_api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": model, "max_tokens": max_tokens, "system": sys_prompt,
+            json={"model": model, "max_tokens": min(MAX_REQUEST_TOKENS, max_tokens + THINKING_ROOM), "system": sys_prompt,
+                  "output_config": {"effort": EFFORT.get(tier, "medium")},
                   "messages": [{"role": "user", "content": prompt}]},
-            timeout=120,
+            timeout=300,
         )
         resp.raise_for_status()
     except httpx.HTTPError as e:
@@ -102,16 +111,24 @@ def complete(conn: sqlite3.Connection, prompt: str, *, purpose: str, tier: str =
                      (job_id, "anthropic", model, purpose, int((time.monotonic() - t0) * 1000), now_iso()))
         raise LLMUnavailable(str(e)) from e
     data = resp.json()
+    # only text blocks are the answer; thinking blocks (empty by default) are skipped
     text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
     u = data.get("usage", {})
     pin, pout = PRICES.get(model, (3.0, 15.0))
+    if model in LONG_PROMPT_PRICES and u.get("input_tokens", 0) > LONG_PROMPT_PRICES[model][0]:
+        pin, pout = LONG_PROMPT_PRICES[model][1]
     cost = u.get("input_tokens", 0) / 1e6 * pin + u.get("output_tokens", 0) / 1e6 * pout
+    stop = data.get("stop_reason")
+    complete_answer = stop in ("end_turn", "stop_sequence") and bool(text.strip())
     conn.execute(
-        """INSERT INTO llm_calls(job_id,provider,model,purpose,input_tokens,output_tokens,cost_usd,cache_key,latency_ms,created_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO llm_calls(job_id,provider,model,purpose,input_tokens,output_tokens,cost_usd,cache_key,latency_ms,ok,created_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
         (job_id, "anthropic", model, purpose, u.get("input_tokens", 0), u.get("output_tokens", 0), cost, key,
-         int((time.monotonic() - t0) * 1000), now_iso()),
+         int((time.monotonic() - t0) * 1000), int(complete_answer), now_iso()),
     )
+    if not complete_answer:
+        # a refusal, a cut-off answer or an empty one is billed and recorded, but never cached or used as an answer
+        raise LLMUnavailable(f"model stopped without a complete answer (stop_reason={stop})")
     if use_cache:
         conn.execute("INSERT OR REPLACE INTO llm_cache(cache_key,response,created_at) VALUES(?,?,?)", (key, text, now_iso()))
     return text

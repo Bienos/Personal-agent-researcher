@@ -13,10 +13,10 @@ Ordered by value. Pick the first unblocked item. Move it to `docs/STATE.md` only
   - Run the tasks on a device and record them, either with the "Record a run" form or with an executor through `evallab.run_suite(..., authorised=True)`.
   - Start with `doddy_core` and `reliability`.
   - Sensitive tasks need a controlled (mocks-only) executor.
-- **Model key.** Set `ANTHROPIC_API_KEY` as an environment variable in the environment settings. This enables synthesis, model extraction (quote-backed), briefings and grounded chat. Then structurally isolate extraction prompts (a tool-less call with a strict JSON schema), closing the remaining part of security finding 5.
+- **Model key (added by the user, not yet verified).** On 2026-12-08 the user added `ANTHROPIC_API_KEY` to the Default cloud environment's variables. Anthropic keys can only go in an environment variable there (network secrets are never sent to api.anthropic.com), and a new session picks it up; the session that added it cannot see it. In the next session: confirm `/api/health` shows `llm: true`, run one research job and one chat question, and check `llm_calls` (cost, `ok`) before relying on model output. The daily spend cap is `DOS_DAILY_LLM_BUDGET_USD` (default $5). Then structurally isolate extraction prompts (a tool-less call with a strict JSON schema), closing the remaining part of security finding 5.
 - **Exa key** (the user will provide it). Save it as a network secret for `api.exa.ai` with header `x-api-key` (or set `EXA_API_KEY`), then run `python -m doddy_os check-providers`.
 - **App Store access** from a network where the iTunes endpoints are allowed.
-- **Deployment.** Set `DOS_API_TOKEN` (and `DOS_PSEUDONYM_KEY`) before exposing the server. `DOS_HOST=0.0.0.0` is only needed behind a proxy.
+- **Deployment (the user's decision; a paid service).** Nothing is deployed: the app runs only inside the session container. `render.yaml` describes one Render service (API, SPA and worker in one process, SQLite on a 5 GB disk, `DOS_API_TOKEN` generated). Vercel does not fit the app as it is: its functions keep no disk between calls (the store is a 20 MB SQLite file with FTS5 plus 318 MB of raw pages), and the worker is a long-running process. Moving to Vercel would mean porting ~490 SQL calls to Postgres and the scheduler to cron and queues. Set `DOS_API_TOKEN` (and `DOS_PSEUDONYM_KEY`) before exposing the server; enter `ANTHROPIC_API_KEY` in the host's settings, never in the repo.
 
 ## Later
 - Reddit / Play Store via official, terms-compliant APIs if access is granted.
