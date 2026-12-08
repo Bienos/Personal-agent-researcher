@@ -27,7 +27,9 @@ def model():
         if _model is None and not _failed:
             try:
                 from model2vec import StaticModel
-                _model = StaticModel.from_pretrained(MODEL_NAME)
+                # model2vec re-downloads on every load by default; use the cached copy (baked into the
+                # Docker image) so a restart needs no network.
+                _model = StaticModel.from_pretrained(MODEL_NAME, force_download=False)
             except Exception as e:  # offline / missing package → degrade, never crash
                 log.warning("embedding model unavailable (%s); falling back to lexical methods", e)
                 _failed = True

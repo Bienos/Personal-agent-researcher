@@ -396,3 +396,15 @@ def test_engineering_api(eng_client):
     assert ed.status_code == 200 and ed.json()["events"][-1]["detail"]["previous"] == {"approach": None}
     assert c.patch(f"/api/engineering/proposals/{made.json()['id']}", json={"changes": {"guarded": False}}).status_code == 400
     assert c.post(f"/api/engineering/proposals/{made.json()['id']}/notes", json={"note": "looked at it"}).status_code == 200
+
+
+def test_inventory_is_stored_when_the_doddy_clone_is_absent(conn, tmp_path):
+    """A hosted deployment has no DODDY clone: the inventory must still load, and a re-run must not fail."""
+    from doddy_os.intel import doddy
+    missing = tmp_path / "no-clone"
+    first = doddy.ingest_inventory(conn, repo_path=missing)
+    assert first["ok"] and first["scan_available"] is False
+    assert first["snapshot"]["summary"] == {"available": False, "reason": "repository clone not present"}
+    assert conn.execute("SELECT COUNT(*) FROM entities WHERE type='doddy_capability'").fetchone()[0] > 0
+    again = doddy.ingest_inventory(conn, repo_path=missing)
+    assert again["ok"] and again["snapshot"]["unchanged"]

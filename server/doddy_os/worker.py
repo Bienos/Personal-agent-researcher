@@ -52,6 +52,19 @@ def ensure_schedules(conn: sqlite3.Connection) -> None:
                      (sid, kind, dumps(payload), base, base, mn, mx, imp, now_iso(), desc))
 
 
+BOOTSTRAP_PRIORITY = 100  # above every schedule (40 + 40 * importance <= 80)
+
+
+def bootstrap_empty_store(conn: sqlite3.Connection) -> dict | None:
+    """A fresh deployment holds no PAEval data yet, and most schedules read it: queue the PAEval
+    ingest ahead of them. Does nothing once PAEval has been read; a failed read is retried on the
+    next start (and by its own schedule)."""
+    if conn.execute("SELECT 1 FROM meta WHERE key='paeval_as_of'").fetchone():
+        return None
+    return jobs.enqueue(conn, "paeval_ingest", {}, priority=BOOTSTRAP_PRIORITY, dedupe_key="bootstrap:paeval",
+                        requested_by="bootstrap")
+
+
 def tick_schedules(conn: sqlite3.Connection) -> list[int]:
     out = []
     for s in conn.execute("SELECT * FROM schedules WHERE enabled=1 AND next_run_at <= ?", (now_iso(),)).fetchall():
@@ -229,6 +242,8 @@ def main(poll_s: float = 5.0) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     conn = connect()
     ensure_schedules(conn)
+    if (b := bootstrap_empty_store(conn)) and not b["deduped"]:
+        log.info("empty store: PAEval ingest queued first (job %s)", b["id"])
     try:
         monitors.ensure_monitors(conn)
     except Exception:  # provisioning is retried daily by the monitor-provision schedule

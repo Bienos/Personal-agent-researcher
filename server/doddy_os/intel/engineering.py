@@ -927,6 +927,8 @@ def repo_mentions(idx: RepoIndex, patterns: dict[str, str], max_examples: int = 
 
 
 def _summary(scan: dict) -> dict:
+    if not scan.get("available"):  # no clone on this machine (e.g. a hosted deployment): nothing was scanned
+        return {"available": False, "reason": scan.get("reason")}
     if scan.get("scanner_version") != SCANNER_VERSION:
         return {"files": scan.get("files"), "legacy": True}
     return {"files": scan["files"], "prod_loc": scan["code"]["prod_loc"], "test_files": scan["tests"]["files"],

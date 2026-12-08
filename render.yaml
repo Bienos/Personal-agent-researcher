@@ -1,32 +1,43 @@
-# Render blueprint (not yet deployed; review before applying).
-# A single service runs API + SPA + in-process worker, because a Render disk
-# cannot be shared between services and the store is SQLite.
+# Render blueprint. One web service runs the API, the web app and the worker in one process,
+# because a Render disk cannot be shared between services and the store is SQLite on that disk.
+# Sizing (measured 2026-12-08 in this image, capped at 512 MB and 0.5 CPU; see docs/STATE.md):
+#   - starter (0.5 CPU, 512 MB): the server settles near 340 MB and peaked at about 415 MB,
+#     mostly while the embedding model loads. If Render's memory graph runs high as the corpus
+#     grows, change `plan` to `standard` (1 CPU, 2 GB); the disk and data stay.
+#   - disk 5 GB: raw pages grow with every read; Render snapshots the disk daily (kept 7 days).
+#     A disk can be grown later, never shrunk.
+# The free plan cannot attach a disk and sleeps when idle: it would lose the history and stop the worker.
 services:
   - type: web
     name: doddy-intelligence-os
-    runtime: python
+    runtime: docker
+    repo: https://github.com/Bienos/personal-agent-researcher
+    branch: claude/doddy-intelligence-os-rwiasg
+    region: frankfurt
     plan: starter
-    buildCommand: |
-      pip install ./server && cd web && npm ci && npx vite build
-    startCommand: python -m doddy_os serve   # binds 0.0.0.0:$PORT
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /api/health
     disk:
       name: data
       mountPath: /var/data
       sizeGB: 5
     envVars:
-      - key: PYTHON_VERSION
-        value: "3.13.0"
       - key: DOS_DB_PATH
         value: /var/data/intel.db
       - key: DOS_RAW_DIR
         value: /var/data/raw
-      - key: DOS_WEB_DIST
-        value: /opt/render/project/src/web/dist
       - key: DOS_INPROCESS_WORKER
         value: "1"
+      # Every /api read and write needs this token (the web app asks for it once).
       - key: DOS_API_TOKEN
         generateValue: true
+      - key: DOS_PSEUDONYM_KEY
+        generateValue: true
+      # Daily cap on model spend (the app's default); model calls stop for the day once reached.
+      - key: DOS_DAILY_LLM_BUDGET_USD
+        value: "5"
+      # Keys are entered on the service's Environment page, never in this file.
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: EXA_API_KEY

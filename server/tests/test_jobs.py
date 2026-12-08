@@ -41,3 +41,21 @@ def test_expired_lease_is_reclaimed(conn):
     conn.execute("UPDATE jobs SET lease_until='2000-01-01T00:00:00Z' WHERE id=?", (jid,))
     j = jobs.claim(conn, "w2")
     assert j and j["id"] == jid
+
+
+def test_a_fresh_store_reads_paeval_before_any_schedule(conn):
+    from doddy_os import worker
+    worker.ensure_schedules(conn)
+    first = worker.bootstrap_empty_store(conn)
+    assert first and not first["deduped"]
+    assert worker.bootstrap_empty_store(conn)["deduped"]  # a restart does not queue a second read
+    worker.tick_schedules(conn)  # every schedule is due on a fresh store
+    j = jobs.claim(conn, "w1")
+    assert j["kind"] == "paeval_ingest" and j["requested_by"] == "bootstrap"
+
+
+def test_a_store_holding_paeval_data_is_not_bootstrapped(conn):
+    from doddy_os import worker
+    conn.execute("INSERT INTO meta(key,value) VALUES('paeval_as_of','2026-12-08')")
+    assert worker.bootstrap_empty_store(conn) is None
+    assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0

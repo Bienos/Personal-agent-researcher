@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 189 passed |
+| Backend tests (`pytest -q tests`) | 192 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed, where its name was found (whose page, first-matched date, near misses) |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -180,6 +180,15 @@ A mixed batch was made due and drained through the job queue (`run-jobs 40 --mon
 Forecasts after the run: `cadence:v2` made 6 predictions (p 0.36–0.95, each with its basis). 43 products were skipped for fewer than 4 event-days or a window under 60 days. A re-run made no duplicates.
 
 ## Partial
+- **Hosting on Render (ADR 0009).** `Dockerfile` plus `render.yaml`: one service, starter plan (0.5 CPU, 512 MB), 5 GB disk, Frankfurt, token-gated. Verified locally in the same image under `--memory 512m --cpus 0.5` on a fresh disk:
+  - healthy 1.5 s after start;
+  - PAEval ingested first by the empty-store bootstrap, and a restart does not queue it again;
+  - memory peaked at 415 MB (cgroup maximum), with about 340 MB resident during jobs and no OOM;
+  - the heavy jobs on a copy of the development store peaked at 399 MB;
+  - the model loads with no network;
+  - in a browser, the token prompt rejects a wrong token, accepts the right one, and the pages load with no errors.
+
+  Two bugs found while doing this are fixed and tested. The DODDY scan crashed when no clone was present (`test_inventory_is_stored_when_the_doddy_clone_is_absent`). The model was downloaded again on every start. Live status on Render: see "Deployment" in `docs/BACKLOG.md`.
 - **Security finding "prompt injection".** The wrapper is defused, model text is wrapped, and follow-ups are gated. A model is still told the content is untrusted rather than being structurally isolated (no separate tool-less model call for extraction). This is acceptable while no model key is configured; revisit when one is.
 - **Evidence-audit MEDIUM/LOW items**
 
