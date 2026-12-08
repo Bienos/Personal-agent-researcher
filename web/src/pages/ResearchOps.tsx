@@ -8,11 +8,12 @@ import { qs, useApi, useApiMutation } from "../lib/api";
 import { CATEGORY_META, fmtAgo, fmtDate, PALETTE, pct } from "../lib/format";
 import { Drawer, fmtInterval, Json, JobStatus, KV, MutationError, SectionTitle, TableWrap } from "./b/common";
 import { Claims, Contradictions, Monitors, Providers, QuestionDrawer } from "./ops/Evidence";
+import { ClaimReview } from "./ops/Review";
 import { safeHref } from "../lib/format";
 
-type TabId = "jobs" | "research" | "monitors" | "claims" | "contradictions" | "providers" | "schedules" | "metrics" | "proposals" | "findings";
+type TabId = "jobs" | "research" | "monitors" | "claims" | "review" | "contradictions" | "providers" | "schedules" | "metrics" | "proposals" | "findings";
 const JOB_KINDS = ["paeval_ingest", "paeval_history", "briefing", "opportunities", "metrics", "doddy_ingest", "director_plan",
-  "monitor_provision", "consumer_analysis", "forecast"];
+  "monitor_provision", "consumer_analysis", "forecast", "claim_review_sample"];
 const ALL_KINDS = ["research", ...JOB_KINDS];
 const STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"];
 
@@ -24,13 +25,14 @@ export default function ResearchOps() {
         subtitle="The autonomous research loop: jobs and their traces, research questions, the Director, adaptive schedules, quality metrics, self-improvement proposals and findings." />
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: "jobs", label: "Jobs" }, { id: "research", label: "Research questions" }, { id: "monitors", label: "Monitors" },
-        { id: "claims", label: "Claims & verification" }, { id: "contradictions", label: "Contradictions" }, { id: "providers", label: "Provider yield" },
+        { id: "claims", label: "Claims & verification" }, { id: "review", label: "Claim review" }, { id: "contradictions", label: "Contradictions" }, { id: "providers", label: "Provider yield" },
         { id: "schedules", label: "Schedules" }, { id: "metrics", label: "Metrics" }, { id: "proposals", label: "Improvement proposals" }, { id: "findings", label: "Findings" },
       ]} />
       {tab === "jobs" && <Jobs />}
       {tab === "research" && <Research />}
       {tab === "monitors" && <Monitors />}
       {tab === "claims" && <Claims />}
+      {tab === "review" && <ClaimReview />}
       {tab === "contradictions" && <Contradictions />}
       {tab === "providers" && <Providers />}
       {tab === "schedules" && <Schedules />}

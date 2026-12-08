@@ -53,6 +53,11 @@ def compute(conn: sqlite3.Connection, persist: bool = True) -> dict:
         "cost_per_new_source": round(jobs[3] / new, 4) if new else None,
         "by_area": by_area, "blind_spots": sorted(set(AREAS) - covered - {"research_gaps"}),
     }
+    from ..research import review
+    rs = review.stats(conn)
+    # precision per extractor version, from human verdicts only (never blended across versions)
+    m["extractor_precision"] = {k: {x: v.get(x) for x in ("reviewed", "correct", "precision", "ci95", "gate")} for k, v in rs["extractors"].items()}
+    m["current_extractor"] = rs["current_extractor"]
     if persist:
         conn.execute("INSERT INTO research_metrics(at,window,metrics) VALUES(?,?,?)", (now_iso(), "all", dumps(m)))
     return m
@@ -69,6 +74,10 @@ def propose(conn: sqlite3.Connection, m: dict | None = None) -> list[dict]:
         props.append(("deduplication", "Tighten near-duplicate threshold from 0.6 to 0.5 Jaccard", f"duplicate rate {m['duplicate_rate']}"))
     for b in m.get("blind_spots", [])[:5]:
         props.append(("coverage", f"Schedule first investigation for blind spot '{b}'", "area never investigated"))
+    cur = (m.get("extractor_precision") or {}).get(m.get("current_extractor") or "")
+    if cur and cur.get("gate") == "fail":
+        props.append(("extraction", f"Revise extractor {m['current_extractor']}: reviewed precision is below the gate",
+                      f"precision {cur['precision']} (95% CI {cur['ci95']}) on {cur['reviewed']} human-reviewed claims"))
     if m.get("unsupported_claim_rate") and m["unsupported_claim_rate"] > 0:
         props.append(("evaluation_criteria", "Reject findings without sources at write time", f"unsupported claim rate {m['unsupported_claim_rate']}"))
     out = []

@@ -64,6 +64,16 @@ const vc = await (await fetch(BASE + "/api/landscapes/agent_builders/changes?lim
 const feedItems = await page.locator('[data-testid="landscape-changes"] li').count();
 check(feedItems === vc.items.length && vc.items.every((x) => x.kind === "vendor_change"), `"What changed" lists vendor changes only by default (${feedItems})`);
 
+// claim precision review: the queue and per-extractor precision come from the API (nothing hard-coded)
+await page.goto(BASE + "/research-ops", { waitUntil: "networkidle" });
+await page.getByRole("tab", { name: "Claim review" }).click().catch(() => page.getByText("Claim review").first().click());
+await page.waitForTimeout(700);
+const rq = await (await fetch(BASE + "/api/research/claim-reviews?state=pending&limit=100")).json();
+const rs = await (await fetch(BASE + "/api/research/claim-reviews/stats")).json();
+check(await page.locator('[data-testid="extractor-precision"] > div').count() === Object.keys(rs.extractors).length,
+  `claim review shows precision per extractor (${Object.keys(rs.extractors).join(", ")})`);
+check(await page.locator('[data-testid="review-queue"] > li').count() === rq.items.length, `claim review queue lists the pending sample (${rq.items.length})`);
+
 // briefing history: earlier versions of today's briefing stay readable (derived from the API)
 const bh = await (await fetch(BASE + "/api/briefing")).json();
 if ((bh.versions ?? []).length > 1) {

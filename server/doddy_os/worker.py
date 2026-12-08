@@ -35,6 +35,8 @@ DEFAULT_SCHEDULES = [
     ("monitor-provision", "monitor_provision", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.5, "Create monitors for newly tracked products, repos and feeds"),
     ("consumer-voice", "consumer_analysis", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.7, "Cluster user complaints and unmet demand; growth vs previous run"),
     ("forecasts", "forecast", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.6, "Generate base-rate predictions, auto-resolve due ones, score Brier"),
+    ("claim-review-sample", "claim_review_sample", {"n": 30}, 7 * 86400, 7 * 86400, 7 * 86400, 0.5,
+     "Sample 30 of our extractor's claims into the weekly precision review queue"),
     ("landscape-agent-builders", "landscape_refresh", {"landscape": "agent_builders"}, 7 * 86400, 2 * 86400, 14 * 86400, 0.6,
      "Agent-builder platforms (Viktor and comparables): re-read vendor pages, record what changed"),
 ]
@@ -157,6 +159,12 @@ def h_forecast(conn, job, save):
     return {"generated": made, "resolved": resolved, "accuracy": forecast.accuracy(conn)}, 0.4
 
 
+def h_claim_review(conn, job, save):
+    from .research import review
+    r = review.sample(conn, int(job["payload"].get("n", 30)), job["payload"].get("extractor"))
+    return r, 0.3
+
+
 def h_landscape(conn, job, save):
     def beat():
         if not save(None):
@@ -169,7 +177,7 @@ HANDLERS = {"paeval_ingest": h_paeval_ingest, "paeval_history": h_paeval_history
             "director_plan": h_director, "briefing": h_briefing, "opportunities": h_opportunities, "metrics": h_metrics,
             "doddy_ingest": h_doddy, "doddy_scan": h_doddy, "monitor": h_monitor, "monitor_provision": h_monitor_provision,
             "consumer_analysis": h_consumer, "forecast": h_forecast,
-            "landscape_refresh": h_landscape}
+            "landscape_refresh": h_landscape, "claim_review_sample": h_claim_review}
 
 
 def _save_or_cancel(save, cp):

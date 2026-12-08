@@ -5,14 +5,14 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 157 passed |
+| Backend tests (`pytest -q tests`) | 161 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
 | Evidence-integrity audit | 4 HIGH fixed and tested; MEDIUM/LOW: see table below |
 
 ## Done (verified)
-- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (6 so far) with FK-checked table rebuilds.
+- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (7 so far) with FK-checked table rebuilds.
 - **PAEval ingestion and history crawl.** Read-only; fingerprints skip unchanged content.
 - **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v5`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
 - **Monitors.** 183 durable monitors across 7 kinds, with adaptive intervals, backoff and auto-disable. Exercised live this session against real sources (see Monitor status).
@@ -57,6 +57,13 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.
 - **Security** (ADR 0007): token-gated API, loopback default bind, CSP, SSRF guard, defused untrusted wrapper, approval-gated model follow-ups, http(s)-only links, keyed pseudonyms, bounded inputs, audited writes.
 - **Dashboard.** 21 workspaces plus product detail. Founder-questions home; research ops (jobs, questions with approve/reject, monitors, claims, contradictions, providers, schedules, metrics, proposals, findings); predictions; consumer clusters; token dialog; authenticated exports.
+- **Claim precision review loop** (`research/review.py`, migration 7, Research Ops → Claim review).
+  - Each week a reproducible random sample of 30 claims from our own extractor goes into a review queue. PAEval's structured data is never sampled, and a claim is never sampled twice.
+  - A person marks each claim: correct, wrong type, wrong product, wrong category, or not a claim. Every verdict is audited, including changes.
+  - Precision is computed per extractor version, never blended, with a 95% Wilson interval.
+  - The gate (at least 30 reviews and precision of 0.8 or more) reports `insufficient_reviews`, `pass` or `fail`. A failing current extractor becomes an `extraction` improvement proposal, and precision is part of the research metrics.
+  - Tested (`tests/test_review.py`, 4 tests) and checked in e2e.
+  - The first live sample (job #75, 2026-W50) holds 30 of the 159 `rule:v5` claims, waiting for a person to review.
 - **Briefings.** Bounded window and stale findings excluded.
   - Every generated briefing is its own row in `briefing_versions` (migration 6, append-only). Regenerating a day supersedes the current version rather than rewriting it.
   - Versions kept before migration 6 were backfilled.

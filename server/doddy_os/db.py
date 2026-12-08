@@ -755,6 +755,24 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX ix_briefing_versions_current ON briefing_versions(date, superseded_at);
     """,
+    # 7 — claim precision review: weekly samples of our extractor's claims, reviewed by a person. claim_id has no
+    #     foreign key on purpose: a reviewed claim may later be archived (its id is never reused), and the review stays.
+    """
+    CREATE TABLE claim_reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        claim_id INTEGER NOT NULL,
+        extractor TEXT NOT NULL,              -- claims.extracted_by when sampled
+        claim_snapshot TEXT NOT NULL,         -- the claim as it was shown to the reviewer
+        batch TEXT NOT NULL,                  -- ISO week of the sample, e.g. 2026-W50
+        sampled_at TEXT NOT NULL,
+        verdict TEXT CHECK (verdict IN ('correct','wrong_type','wrong_entity','wrong_category','not_a_claim')),
+        note TEXT,
+        reviewed_by TEXT,
+        reviewed_at TEXT,
+        UNIQUE (claim_id)
+    );
+    CREATE INDEX ix_claim_reviews_queue ON claim_reviews(extractor, verdict);
+    """,
 ]
 
 

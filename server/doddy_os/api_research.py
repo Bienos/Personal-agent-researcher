@@ -342,3 +342,49 @@ def landscape_refresh(name: str, request: Request, conn=Depends(_db)):
                      dedupe_key=f"landscape:{name}")
     audit(conn, actor, "landscape.refresh", name, r)
     return r
+
+
+# --------------------------------------------------------------------------- claim precision review
+class ReviewSample(BaseModel):
+    n: int = Field(30, ge=1, le=200)
+    extractor: str | None = Field(None, max_length=60)
+
+
+class ReviewVerdict(BaseModel):
+    verdict: str = Field(..., max_length=40)
+    note: str | None = Field(None, max_length=500)
+
+
+@router.get("/api/research/claim-reviews")
+def claim_reviews(state: str = Query("pending", pattern="^(pending|reviewed|all)$"), extractor: str | None = None,
+                  limit: int = Query(100, ge=1, le=500), conn=Depends(_db)):
+    from .research import review
+    return {"items": review.items(conn, state, extractor, limit)}
+
+
+@router.get("/api/research/claim-reviews/stats")
+def claim_review_stats(conn=Depends(_db)):
+    from .research import review
+    return review.stats(conn)
+
+
+@router.post("/api/research/claim-reviews/sample")
+def claim_review_sample(body: ReviewSample, request: Request, conn=Depends(_db)):
+    from .research import review
+    actor = _w(request)
+    r = review.sample(conn, body.n, body.extractor)
+    audit(conn, actor, "claim_review.sample", r["batch"], r)
+    return r
+
+
+@router.post("/api/research/claim-reviews/{rid}")
+def claim_review_verdict(rid: int, body: ReviewVerdict, request: Request, conn=Depends(_db)):
+    from .research import review
+    actor = _w(request)
+    try:
+        r = review.record_verdict(conn, rid, body.verdict, body.note, actor)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not r:
+        raise HTTPException(404, "review not found")
+    return r
