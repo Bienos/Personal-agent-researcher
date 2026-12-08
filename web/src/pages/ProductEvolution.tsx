@@ -11,8 +11,8 @@ import { ProductMultiPicker } from "./a/ProductPicker";
 import { convergenceOption, heatmapOption, SignalLegend, slugOf, Table } from "./a/shared";
 
 const KIND_META: Record<string, { label: string; color: string; confirmed: boolean }> = {
-  milestone: { label: "Milestone", color: "#16a34a", confirmed: true },
-  release: { label: "Release", color: "#2563eb", confirmed: true },
+  milestone: { label: "Vendor milestone", color: "#16a34a", confirmed: true },
+  release: { label: "Vendor release", color: "#2563eb", confirmed: true },
   news: { label: "Reported (news)", color: "#d97706", confirmed: false },
 };
 
@@ -146,7 +146,7 @@ function Timeline({ d, products, since, set, kinds, setKinds, text, setText }: {
                       <div className={`rounded-lg p-3 bg-panel border ${m.confirmed ? "border-line" : "border-dashed border-amber-500/50"}`}>
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                           <span className="num text-[12px] text-faint w-24">{fmtDate(e.date)}</span>
-                          <Badge color={m.color}>{m.confirmed ? "Confirmed · " : ""}{m.label}</Badge>
+                          <Badge color={m.color} title={m.confirmed ? "Confirmed by the vendor (official source)" : "Reported by third parties; not vendor-confirmed"}>{m.label}</Badge>
                           <CategoryPill category={e.category} />
                           <Link to={`/competitors/${slugOf(e.product_id)}`} className="font-medium hover:underline">{e.product}</Link>
                           {e.tag && <Badge>{e.tag}</Badge>}

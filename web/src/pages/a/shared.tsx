@@ -74,7 +74,7 @@ export function convergenceOption(conv: { domain: string; share: number; support
     series: [{
       type: "bar", barMaxWidth: 14,
       data: rows.map((r) => ({ value: r.share, itemStyle: { color: SIGNAL_COLOR[r.signal] ?? "#64748b", borderRadius: [0, 3, 3, 0] } })),
-      label: { show: true, position: "right", fontSize: 10, formatter: (p: any) => rows[p.dataIndex].signal.slice(0, 5) + "." },
+      label: { show: true, position: "right", fontSize: 10, textBorderWidth: 0, formatter: (p: any) => rows[p.dataIndex].signal.slice(0, 5) + "." },
       markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#94a3b8" }, label: { fontSize: 9, formatter: "{b}" },
         data: [{ xAxis: 0.25, name: "≤25% differentiating" }, { xAxis: 0.6, name: "≥60% commoditising" }] },
     }],

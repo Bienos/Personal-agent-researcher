@@ -43,11 +43,11 @@ export default function FailureAtlas() {
                   <Chart height={Math.max(300, modes.length * 22 + 30)} ariaLabel="Bar chart of failure modes by number of reports"
                     option={{
                       tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-                      grid: { left: 8, right: 30, top: 8, bottom: 8, containLabel: true },
+                      grid: { left: 8, right: 30, top: 30, bottom: 8, containLabel: true },
                       xAxis: { type: "value", minInterval: 1 },
                       yAxis: { type: "category", data: chartRows.map((m: any) => m.name), axisLabel: { fontSize: 10.5, width: 150, overflow: "truncate" } },
                       series: [
-                        { name: "user reports", type: "bar", barMaxWidth: 14, data: chartRows.map((m: any) => m.reports), itemStyle: { color: "#f87171", borderRadius: [0, 3, 3, 0] }, label: { show: true, position: "right", fontSize: 10 } },
+                        { name: "user reports", type: "bar", barMaxWidth: 14, data: chartRows.map((m: any) => m.reports), itemStyle: { color: "#f87171", borderRadius: [0, 3, 3, 0] }, label: { show: true, position: "right", fontSize: 10, textBorderWidth: 0 } },
                         { name: "lab observations", type: "bar", barMaxWidth: 14, data: chartRows.map((m: any) => m.lab_observations ?? 0), itemStyle: { color: "#38bdf8" } },
                       ],
                     }}

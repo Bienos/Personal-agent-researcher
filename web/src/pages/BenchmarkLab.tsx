@@ -92,7 +92,7 @@ function Leaderboard({ l }: { l: any }) {
               </td>
               <td className="num text-dim whitespace-nowrap">{r.ci_low !== null ? `${r.ci_low}–${r.ci_high}` : hasCI ? "—" : ""}</td>
               <td className="text-dim text-[11.5px]">{r.coverage ?? "—"}</td>
-              <td><SourceLink url={r.url} label="↗" /></td>
+              <td><SourceLink url={r.url} label="src" /></td>
             </tr>
           ))}
         </Table>
@@ -105,7 +105,7 @@ function Leaderboard({ l }: { l: any }) {
 function Methodology({ docs }: { docs: any[] }) {
   if (!docs.length) return <Note>No methodology documents.</Note>;
   return (
-    <div className="grid xl:grid-cols-2 gap-4">
+    <div className="grid xl:grid-cols-2 gap-4 items-start">
       {docs.map((d) => (
         <Card key={d.id} title={d.title} subtitle={<>{d.kind} · {d.published ? fmtDate(d.published) : "date n/a"}</>} actions={<SourceLink url={d.url} />}>
           {d.summary && <p className="text-[12.5px] mb-3">{d.summary}</p>}
@@ -129,7 +129,7 @@ function Studies({ docs }: { docs: any[] }) {
         <label className="inline-flex items-center gap-1.5 text-[12.5px] text-dim"><Search size={13} /><Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search studies" aria-label="Search studies" /></label>
         <span className="text-[12px] text-faint">{shown.length} shown · studies are single-source evidence with stated limits; not leaderboard scores.</span>
       </div>
-      <div className="grid xl:grid-cols-2 gap-4">
+      <div className="grid xl:grid-cols-2 gap-4 items-start">
         {shown.map((d) => (
           <Card key={d.id} title={d.title} subtitle={<>{fmtDate(d.published)} · {(d.attrs?.level ?? "study").replace(/_/g, " ")}</>} actions={<SourceLink url={d.url} />}>
             <div className="space-y-2.5 text-[12.5px]">

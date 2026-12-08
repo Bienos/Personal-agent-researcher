@@ -15,7 +15,6 @@ const polColor = (p: number | null | undefined) => (p === -1 ? POLARITY_COLOR.ne
 function stacked(labels: string[], rows: { negative?: number; mixed?: number; positive?: number }[]) {
   return {
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-    legend: { top: 0, data: POL.map((p) => p.k) },
     grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
     xAxis: { type: "value", minInterval: 1 },
     yAxis: { type: "category", data: labels, axisLabel: { fontSize: 10.5, width: 130, overflow: "truncate" } },

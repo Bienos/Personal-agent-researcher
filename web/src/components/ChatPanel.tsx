@@ -1,5 +1,5 @@
 import { Send, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { Badge, CategoryPill, Spinner } from "./ui";
@@ -36,6 +36,12 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
       setBusy(false);
     }
   };
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
   if (!open) return null;
   return (
     <aside className="fixed z-40 right-0 top-0 bottom-0 w-full max-w-lg bg-panel border-l border-line flex flex-col shadow-2xl" aria-label="Ask the intelligence base">

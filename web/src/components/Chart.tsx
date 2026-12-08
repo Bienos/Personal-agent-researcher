@@ -34,6 +34,9 @@ export function Chart({ option, height = 300, onEvents, ariaLabel }: { option: a
   }
   if (option.tooltip) merged.tooltip = { ...base.tooltip, ...option.tooltip };
   if (option.grid) merged.grid = { ...base.grid, ...option.grid };
+  const withInk = (o: any) => ({ ...o, textStyle: { color: ink, ...(o?.textStyle ?? {}) } });
+  if (option.legend) merged.legend = Array.isArray(option.legend) ? option.legend.map((l: any) => withInk({ ...base.legend, ...l })) : withInk({ ...base.legend, ...option.legend });
+  if (option.visualMap) merged.visualMap = Array.isArray(option.visualMap) ? option.visualMap.map(withInk) : withInk(option.visualMap);
   return (
     <div role="img" aria-label={ariaLabel}>
       <ReactECharts option={merged} style={{ height, width: "100%" }} notMerge lazyUpdate onEvents={onEvents} opts={{ renderer: "canvas" }} />

@@ -1,6 +1,7 @@
 // Browser end-to-end smoke test against the FastAPI-served build.
 // Usage: BASE=http://127.0.0.1:8000 node e2e/smoke.mjs   (exit code 1 on any failure)
-import { chromium } from "playwright";
+import { createRequire } from "module";
+const { chromium } = createRequire(import.meta.url)("playwright"); // globally installed in CI/dev images
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:8000";
 const ROUTES = ["/", "/market", "/competitors", "/capabilities", "/evolution", "/consumers", "/architecture", "/memory-lab",
@@ -49,7 +50,9 @@ const box = page.getByLabel("Question");
 await box.fill("What are users complaining about?");
 await box.press("Enter");
 await page.waitForTimeout(2500);
-check((await page.locator("a[href^='http']").count()) > 0, "chat answer shows source citations");
+check((await page.locator("aside a[href^='http']").count()) > 0, "chat answer shows source citations");
+await page.keyboard.press("Escape");
+check((await page.locator('aside[aria-label="Ask the intelligence base"]').count()) === 0, "Escape closes the chat panel");
 
 // theme toggle persists
 const before = await page.evaluate(() => document.documentElement.dataset.theme);

@@ -231,9 +231,9 @@ function ComponentGraph({ components, patterns, selected, onSelect }: { componen
     const links = patterns.flatMap((p) => p.doddy_components.filter((c) => compIds.has(c.id)).map((c) => ({ source: `p:${p.id}`, target: `c:${c.id}` })));
     return {
       tooltip: {},
-      legend: { data: ["DODDY component", ...areas.map((a) => `pattern · ${a}`)], bottom: 0, itemWidth: 10, itemHeight: 8 },
+      legend: { data: ["DODDY component", ...areas.map((a) => `pattern · ${a}`)], top: 0, itemWidth: 10, itemHeight: 8 },
       series: [{
-        type: "graph", layout: "circular", circular: { rotateLabel: true }, roam: true, draggable: false,
+        type: "graph", layout: "circular", circular: { rotateLabel: true }, top: 70, bottom: 40, left: 90, right: 90, roam: true, draggable: false,
         data: nodes, links,
         categories: [{ name: "DODDY component", itemStyle: { color: PALETTE[0] } }, ...areas.map((a, i) => ({ name: `pattern · ${a}`, itemStyle: { color: PALETTE[(i + 1) % PALETTE.length] } }))],
         lineStyle: { color: "source", opacity: 0.35, curveness: 0.25 },

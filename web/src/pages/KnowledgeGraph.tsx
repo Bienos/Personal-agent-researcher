@@ -64,7 +64,7 @@ export default function KnowledgeGraph() {
       </div>
       <div className="flex flex-wrap items-center gap-1.5 mb-3" role="group" aria-label="Relationship filter">
         <span className="text-[12px] text-dim mr-1">Relationships:</span>
-        {RELS.map((r) => {
+        {[...new Set([...RELS, ...(g.data?.edges ?? []).map((e) => e.rel), ...rels])].map((r) => {
           const on = rels.length === 0 || rels.includes(r);
           return (
             <button key={r} aria-pressed={rels.includes(r)}

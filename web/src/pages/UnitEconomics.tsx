@@ -17,7 +17,11 @@ export default function UnitEconomics() {
   const [sens, setSens] = useState<"price" | "success">("price");
   const r = useMemo(() => compute(inp), [inp]);
   const k = cur === "PLN" ? fx : 1;
-  const money = (v: number, d = 2) => (isFinite(v) ? `${(v * k).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })} ${cur === "PLN" ? "zł" : "$"}` : "∞");
+  const money = (v: number, d = 2) => {
+    if (!isFinite(v)) return "∞";
+    const n = Math.abs(v * k).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+    return `${v < 0 ? "-" : ""}${cur === "PLN" ? `${n} zł` : `$${n}`}`;
+  };
   const set = (key: keyof EconInputs, v: number | boolean) => setInp({ ...inp, [key]: v });
 
   const ctx: Ctx = { inp, set, k, cur };
@@ -108,7 +112,7 @@ export default function UnitEconomics() {
           <Card title="Monthly cost stack per user" subtitle={`Revenue ${money(inp.price)} · COGS ${money(r.cogs)} · break-even price ${money(r.breakEvenPrice)}`}>
             <Chart height={130} ariaLabel="Stacked bar of per-user monthly costs and contribution" option={{
               tooltip: { trigger: "item", formatter: (p: any) => `${p.seriesName}: ${money(p.value)}` },
-              legend: { top: 0 }, grid: { left: 8, right: 16, top: 30, bottom: 8, containLabel: true },
+              grid: { left: 8, right: 16, top: 30, bottom: 8, containLabel: true },
               xAxis: { type: "value", axisLabel: { formatter: (v: number) => (v * k).toFixed(1) } }, yAxis: { type: "category", data: ["per user"] },
               series: [
                 { name: "LLM", type: "bar", stack: "s", data: [r.llm], itemStyle: { color: "#a78bfa" } },
@@ -128,7 +132,6 @@ export default function UnitEconomics() {
             actions={<Select label="Vary" value={sens} onChange={(v) => setSens(v as any)} options={[{ value: "price", label: "Price" }, { value: "success", label: "Success rate" }]} />}>
             <Chart height={320} ariaLabel={`Gross margin and cost per successful task versus ${sens}`} option={{
               tooltip: { trigger: "axis", valueFormatter: undefined },
-              legend: { top: 0, data: ["Gross margin", "Cost / successful task", "LTV/CAC"] },
               grid: { left: 8, right: 8, top: 32, bottom: 24, containLabel: true },
               xAxis: { type: "category", name: sens === "price" ? `price (${cur})` : "success rate", nameLocation: "middle", nameGap: 26,
                 data: sensData.map((d) => (sens === "price" ? (d.x * k).toFixed(1) : `${Math.round(d.x * 100)}%`)) },

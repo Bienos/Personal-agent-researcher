@@ -112,13 +112,15 @@ def velocity(conn: sqlite3.Connection, days: int = 90) -> list[dict]:
 def event_heatmap(conn: sqlite3.Connection, weeks: int = 16) -> dict:
     start = datetime.now(timezone.utc).date() - timedelta(weeks=weeks)
     grid: dict[str, Counter] = defaultdict(Counter)
-    for r in conn.execute("""SELECT e.name, o.as_of FROM observations o JOIN entities e ON e.id=o.entity_id
+    ids: dict[str, str] = {}
+    for r in conn.execute("""SELECT e.id, e.name, o.as_of FROM observations o JOIN entities e ON e.id=o.entity_id
                              WHERE o.attribute LIKE 'event:%' AND o.valid_to IS NULL AND o.as_of >= ?""", (start.isoformat(),)):
         d = date.fromisoformat(r["as_of"][:10])
         wk = (d - timedelta(days=d.weekday())).isoformat()
         grid[r["name"]][wk] += 1
+        ids[r["name"]] = r["id"]
     weeks_l = sorted({w for c in grid.values() for w in c})
-    return {"weeks": weeks_l, "rows": [{"product": p, "counts": [grid[p].get(w, 0) for w in weeks_l]}
+    return {"weeks": weeks_l, "rows": [{"product": p, "product_id": ids[p], "counts": [grid[p].get(w, 0) for w in weeks_l]}
                                        for p in sorted(grid, key=lambda p: -sum(grid[p].values()))[:30]]}
 
 

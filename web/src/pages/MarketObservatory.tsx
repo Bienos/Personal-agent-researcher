@@ -48,8 +48,7 @@ export default function MarketObservatory() {
           const hm = { weeks: d.heatmap.weeks, rows: (d.heatmap.rows as any[]).filter((r) => !filtered || (byName[r.product] && match(byName[r.product]))) };
 
           const mapOption = {
-            legend: { top: 0, data: groups },
-            grid: { left: 8, right: 24, top: 36, bottom: 8, containLabel: true },
+            grid: { left: 44, right: 24, top: 36, bottom: 32, containLabel: true },
             tooltip: {
               trigger: "item",
               formatter: (p: any) => {
@@ -57,7 +56,7 @@ export default function MarketObservatory() {
                 return `<b>${m.name}</b><br/>${m.group} · ${m.region}<br/>capability breadth: ${m.breadth}<br/>evidence records: ${m.evidence}<br/>dated events: ${m.events}<br/>user reports: ${m.feedback}${m.scored ? "<br/>has external benchmark scores" : ""}<br/><i>click to open profile</i>`;
               },
             },
-            xAxis: { type: "value", name: "capability breadth (domains supported)", nameLocation: "middle", nameGap: 24, minInterval: 1 },
+            xAxis: { type: "value", name: "capability breadth (domains supported)", nameLocation: "middle", nameGap: 24, minInterval: 1, min: -0.5, max: (v: any) => Math.ceil(v.max) },
             yAxis: { type: "log", name: "evidence records (log)", nameLocation: "middle", nameGap: 36, min: 1 },
             series: groups.map((g, i) => ({
               name: g, type: "scatter",

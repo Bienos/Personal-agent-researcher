@@ -1,5 +1,5 @@
 import { GitFork, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { BookmarkButton } from "../components/Actions";
 import { Chart } from "../components/Chart";
