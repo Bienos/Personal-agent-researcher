@@ -91,6 +91,7 @@ def fake_web(tmp_path, monkeypatch):
 
     monkeypatch.setattr(L, "fetch", fake_fetch)
     monkeypatch.setattr(L, "page_text", lambda body, url: body.replace("<html><body><p>", "").replace("</p></body></html>", ""))
+    monkeypatch.setattr(L, "FOUND_VIA_MIN_CHARS", 20)  # the fake pages are tiny; test_a_thin_found_via_page_is_not_read checks it
     return web, fetched
 
 
@@ -472,7 +473,8 @@ def test_names_on_a_found_via_page_are_matched_as_written_and_in_context():
     # seen live on hostinger.com (2026-12-08): a longer name may be another product, so it is kept as a near miss, not counted
     gem = [{"slug": "gemini-enterprise", "name": "Google Gemini Enterprise", "maker": "Google"}]
     assert L.names_on_page("Gemini Enterprise Agent Platform", gem) == {"gemini-enterprise": {"near_miss": {
-        "quote": "Gemini Enterprise Agent Platform", "as_written": "Gemini Enterprise", "longer": "Gemini Enterprise Agent Platform"}}}
+        "quote": "Gemini Enterprise Agent Platform", "as_written": "Gemini Enterprise", "longer": "Gemini Enterprise Agent Platform",
+        "only_inside": True}}}
     assert set(L.names_on_page("Gemini Enterprise suits Google Workspace teams.", gem)) == {"gemini-enterprise"}
 
 
@@ -494,7 +496,7 @@ def test_found_via_names_hold_against_the_second_audit_probes():
     # a generic suffix, a table row, a list entry, a product cue, a rename, the maker's possessive: these are the company
     for text, slug in (("Gumloop Pricing: plans start at $37 per month for AI workflows.", "gumloop"),
                        ("Tasklet Review: an AI agent that runs in the cloud", "tasklet"),
-                       ("Dust | $29 per user | 14-day trial", "dust"),
+                       ("Tool | Price | Trial\nDust | $29 per user | 14-day trial", "dust"),  # a table row under a tools header
                        ("n8n Cloud starts at $24 per month for workflow automation.", "n8n"),
                        ("Relay.app Pricing", "relay-app"),
                        ("1. Lindy", "lindy"),
@@ -507,7 +509,10 @@ def test_found_via_names_hold_against_the_second_audit_probes():
     # a longer capitalised name is shown to the analyst as a near miss, never counted
     near = L.names_on_page("Agentforce Agent Builder lets admins create AI agents in Salesforce.", cos)
     assert near == {"agentforce": {"near_miss": {"quote": "Agentforce Agent Builder lets admins create AI agents in Salesforce.",
-                                                 "as_written": "Agentforce", "longer": "Agentforce Agent Builder"}}}
+                                                 "as_written": "Agentforce", "longer": "Agentforce Agent Builder", "only_inside": True}}}
+    # "only" is claimed only when every occurrence on the page is inside the longer name
+    both = L.names_on_page("Dust Studio lets you build AI agents. We moved our whole team to Dust last year and it stuck.", cos)
+    assert both["dust"]["near_miss"]["only_inside"] is False
     # a customer's quoted words are used only when the page's own sentences do not name the company
     page = "“Viktor is the AI agent builder we stuck with.” — a customer\nViktor is an AI coworker that lives in Slack."
     assert L.names_on_page(page, cos)["viktor"]["quote"] == "Viktor is an AI coworker that lives in Slack."
@@ -522,7 +527,8 @@ def test_found_via_pages_are_read_and_a_failed_read_keeps_what_they_said(conn, f
     acme = next(c for c in m["companies"] if c["slug"] == "acme")
     assert acme["found_via"]["quotes"][0]["url"] == "https://list.example/" and acme["found_via"]["category"] == "independent_observation"
     assert next(c for c in m["companies"] if c["slug"] == "gone")["found_via"]["quotes"] == []
-    assert m["found_via_read"]["pages"] == [{"url": "https://list.example/", "status": "ok", "names": ["acme"]}]
+    assert [{k: p[k] for k in ("url", "status", "names")} for p in m["found_via_read"]["pages"]] == [
+        {"url": "https://list.example/", "status": "ok", "names": ["acme"]}]
     del web["https://list.example/"]                       # the roundup cannot be read next time
     s = L.refresh(conn)
     assert s["found_via_not_read"] == 1
@@ -533,6 +539,83 @@ def test_found_via_pages_are_read_and_a_failed_read_keeps_what_they_said(conn, f
     n = len(fetched)
     L.refresh(conn, only=["acme"])                         # a partial refresh does not re-read the roundups
     assert "https://list.example/" not in fetched[n:]
+
+
+def test_found_via_names_hold_against_the_third_audit_probes():
+    cos = json.loads((Path(L.__file__).parents[2] / "seed" / "agent_builders.json").read_text())["companies"]
+
+    def hits(text):
+        return {k for k, v in L.names_on_page(text, cos).items() if "quote" in v}
+
+    for text in (
+        # people with job titles: the product word is only a modifier, or a job title is in the phrase
+        "Viktor is a software engineer who builds AI agents.", "Remy is a platform engineer at Stripe working on AI.",
+        "Lindy is an automation consultant who reviews AI tools.", "Remy is a freelance writer covering AI tools and SaaS.",
+        "We spoke to Remy, a founder whose startup sells AI tools.", "Viktor, a software engineer at an AI startup, tested every tool.",
+        "Remy, the platform lead at Acme, picked the AI agent builder.", "Lindy, the agent who handled my insurance claim, uses AI tools.",
+        "Dust, the startup founder's dog, sleeps under the desk.",
+        # people doing things
+        "Remy runs our AI tools review team.", "Viktor helps readers pick AI tools every week.",
+        "Lindy offers her take on the best AI agent builders.",
+        # other companies' AgentKits that mention OpenAI
+        "Inngest released AgentKit, a TypeScript framework for building multi-agent networks with OpenAI models.",
+        "AgentKit, the open-source framework from Inngest, supports OpenAI, Anthropic and Gemini models.",
+        "The AgentKit framework from Coinbase supports OpenAI models.",
+        "Coinbase's open-source AgentKit, a framework for AI agents, works with OpenAI.",
+        # bylines, author boxes, team tables
+        "Viktor", "Remy.", "Viktor:", "Viktor | Author", "Remy | Head of Product | Acme", "Name | Role\nRemy | Head of Product",
+        # another company's product further back, ordinary words, other things
+        "Make.com's AI tool Viktor is a platform for agents.", "Dust tools and cleaning apps are part of every AI lab budget.",
+        "OpenClaw is an open-source platform game based on Captain Claw.", "Relevance AI matters for search engines.",
+        "Jane, formerly Lindy's head of growth, now runs AI at Acme.",
+    ):
+        assert hits(text) == set(), text
+    # a name line counts when the next line describes a product
+    assert hits("Viktor\nAn AI coworker that lives in Slack.") == {"viktor"}
+
+
+def test_a_thin_found_via_page_is_not_read_and_a_dropped_page_takes_its_quotes(conn, fake_web):
+    web, _ = fake_web
+    pad = " Filler text about software." * 30
+    web["https://list.example/"] = "<html><body><p>The best AI agent builders: Acme Agents leads for small teams." + pad + "</p></body></html>"
+    L.refresh(conn)
+    acme = lambda: next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")["found_via"]  # noqa: E731
+    assert acme()["quotes"]
+    web["https://list.example/"] = "<html><body><p>Please accept cookies to continue reading this page.</p></body></html>"
+    s = L.refresh(conn)                                    # under a quarter of the last good read: not read
+    assert s["found_via_not_read"] == 1 and L.matrix(conn)["found_via_read"]["pages"][0]["status"] == "thin"
+    assert acme()["quotes"] and acme()["category"] == "independent_observation"  # kept, not dropped
+    f = L.SEEDS["agent_builders"]
+    sd = json.loads(f.read_text())
+    sd["discovered_via"] = ["https://other.example/"]       # the analyst replaces the page
+    f.write_text(json.dumps(sd))
+    web["https://other.example/"] = "<html><body><p>Our notes on automation." + pad + "</p></body></html>"
+    L.refresh(conn)
+    assert acme()["quotes"] == []                          # the dropped page's quote goes with it
+    last = conn.execute("SELECT origin FROM changes WHERE key='agent_builders:_found_via' ORDER BY id DESC LIMIT 1").fetchone()
+    assert last["origin"] == L.ORIGIN_REASSESSED           # a new page list is a re-assessment, not a change on a page
+
+
+def test_a_found_via_page_returning_after_a_rule_change_is_a_reassessment(conn, fake_web, monkeypatch):
+    web, _ = fake_web
+    f = L.SEEDS["agent_builders"]
+    sd = json.loads(f.read_text())
+    sd["discovered_via"] = ["https://list.example/", "https://acme.example/blog"]
+    f.write_text(json.dumps(sd))
+    web["https://list.example/"] = "<html><body><p>The best AI agent builders: Acme Agents leads for small teams.</p></body></html>"
+    web["https://acme.example/blog"] = "<html><body><p>Acme Agents is now in beta.</p></body></html>"
+    L.refresh(conn)
+    first = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")["found_via"]["quotes"][0]["first_read"]
+    saved = web.pop("https://list.example/")
+    monkeypatch.setattr(L, "FOUND_VIA_RULES", "next-rules")   # the rules change while the page is down
+    L.refresh(conn)
+    web["https://list.example/"] = saved.replace("leads for small teams", "is the pick for small teams")  # back, reworded
+    L.refresh(conn)
+    origins = [r["origin"] for r in conn.execute("SELECT origin FROM changes WHERE key='agent_builders:_found_via' AND entity_id=? ORDER BY id",
+                                                  (next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")["id"],))]
+    assert origins[1:] == [L.ORIGIN_REASSESSED, L.ORIGIN_REASSESSED]
+    q = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")["found_via"]["quotes"][0]
+    assert q["first_read"] == first and "is the pick" in q["text"]  # the page has matched since its first read
 
 
 def test_found_via_writes_nothing_when_no_page_can_be_read(conn, fake_web):

@@ -80,11 +80,11 @@ await page.getByLabel("Filter companies").fill("");
     const txt = await page.locator('[data-testid="found-via-named"]').innerText();
     if (co === withQuote) {
       const q = co.found_via.quotes[0];
-      check(txt.includes(q.own_site ? `${co.name}'s own page` : "a third-party page") && txt.includes(`first read ${q.first_read}`),
-        `a Found-via quote for ${co.name} says whose page it is and when it was first read`);
+      check(txt.includes(q.own_site ? `${co.name}'s own page` : "a third-party page") && txt.includes(`first matched on this page ${q.first_read}`),
+        `a Found-via quote for ${co.name} says whose page it is and when the page first matched it`);
     } else {
       const nm = co.found_via.near_misses[0];
-      check(txt.includes(`only as part of “${nm.longer}”`) && !co.found_via.quotes.some((q) => q.url === nm.url),
+      check(txt.includes(nm.only_inside ? `only as part of “${nm.longer}”` : `was found inside “${nm.longer}”`) && !co.found_via.quotes.some((q) => q.url === nm.url),
         `a near miss for ${co.name} (“${nm.longer}”) is shown and not counted`);
     }
     await page.keyboard.press("Escape");

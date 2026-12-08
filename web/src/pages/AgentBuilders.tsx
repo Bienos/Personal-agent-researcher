@@ -12,7 +12,7 @@ type Cell = {
   variants?: { stated: boolean; value: any; as_written?: string }[];
 };
 type Page = { url: string; status: string; detail?: string };
-type NamedIn = { url: string; text: string; as_written: string; first_read?: string; own_site?: boolean; current_rules?: boolean; longer?: string };
+type NamedIn = { url: string; text: string; as_written: string; first_read?: string; own_site?: boolean; current_rules?: boolean; longer?: string; only_inside?: boolean };
 type FoundViaRead = { at: string; pages: FoundViaPage[] };
 type FoundViaPage = { url: string; status: string; names?: string[]; detail?: string };
 type Inclusion = { tier: "builds_agents" | "is_an_agent" | null; words?: string | null; quotes: Quote[]; as_of?: string; category?: string; source_urls?: string[] };
@@ -249,7 +249,7 @@ function FoundVia({ co, fv }: { co: Company; fv: FoundViaRead | null }) {
               <blockquote key={i} className="border-l-2 border-line pl-3">
                 <div>“{q.text}”</div>
                 <div className="mt-1 text-faint text-[12px]">
-                  <SourceLink url={q.url} label={pageLabel(q.url)} /> · {whose(q)}{q.first_read ? ` · first read ${q.first_read}` : ""}
+                  <SourceLink url={q.url} label={pageLabel(q.url)} /> · {whose(q)}{q.first_read ? ` · first matched on this page ${q.first_read}` : ""}
                   {notRead.has(q.url) ? " · this page could not be read on the last refresh, so this is what it said before" : ""}
                   {q.current_rules === false ? " · matched under earlier matching rules" : ""}
                 </div>
@@ -257,16 +257,22 @@ function FoundVia({ co, fv }: { co: Company; fv: FoundViaRead | null }) {
             ))}
           </div>
         </>
+      ) : anyRead ? (
+        <div>Not matched as written on the “Found via” pages that could be read. The naming rule is narrow (the name as written; a
+          one-word name also needs a product cue next to it), so a page may still mention it in another way.</div>
       ) : (
-        <div>Not matched as written on the “Found via” pages that could be read. The naming rule is narrow (the name, as written, with a
-          product cue), so a page may still mention it in another way.</div>
+        <div>No “Found via” page could be read on the last refresh{fv ? ` (${fv.at.slice(0, 10)})` : ""}, and none matched it on earlier reads.</div>
       )}
       {f?.near_misses?.length ? (
         <div data-testid="found-via-near-misses" className="space-y-2">
           {f.near_misses.map((q, i) => (
             <div key={i} className="text-dim">
-              “{q.as_written}” appears on <SourceLink url={q.url} label={pageLabel(q.url)} /> only as part of “{q.longer}”, which may be
-              another product's name, so it is not counted: “{q.text}”
+              {q.only_inside
+                ? <>“{q.as_written}” appears on <SourceLink url={q.url} label={pageLabel(q.url)} /> only as part of “{q.longer}”,</>
+                : <>On <SourceLink url={q.url} label={pageLabel(q.url)} />, “{q.as_written}” was found inside “{q.longer}” (its other mentions
+                  there did not meet the naming rule),</>}{" "}
+              which may be a different name altogether (another product, company or person), so it is not counted: “{q.text}”
+              {notRead.has(q.url) ? <span className="text-faint"> (this page could not be read on the last refresh, so this is what it said before)</span> : null}
             </div>
           ))}
         </div>
