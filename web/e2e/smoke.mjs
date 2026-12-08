@@ -54,6 +54,39 @@ check((await page.locator("aside a[href^='http']").count()) > 0, "chat answer sh
 await page.keyboard.press("Escape");
 check((await page.locator('aside[aria-label="Ask the intelligence base"]').count()) === 0, "Escape closes the chat panel");
 
+// research ops: monitors, claims drawer, contradictions, question tree drawer
+await page.goto(BASE + "/research-ops", { waitUntil: "networkidle" });
+await page.getByRole("tab", { name: "Monitors" }).click();
+await page.waitForSelector("text=/Vendor feeds|HN mentions/", { timeout: 15000 });
+check((await page.locator("table.data tbody tr").count()) > 0, "Research Ops › Monitors lists monitors");
+await page.getByRole("tab", { name: "Claims & verification" }).click();
+await page.waitForSelector("table.data tbody tr", { timeout: 15000 });
+await page.locator("table.data tbody tr").first().locator("td button").first().click();
+await page.waitForSelector('[role="dialog"] blockquote', { timeout: 10000 });
+check((await page.locator('[role="dialog"] a[href^="http"]').count()) > 0, "claim drawer shows the claim with its source link");
+await page.keyboard.press("Escape");
+await page.getByRole("tab", { name: "Contradictions" }).click();
+await page.waitForSelector("text=/open|No contradictions/", { timeout: 10000 });
+check((await page.locator('[role="alert"]').count()) === 0, "Contradictions tab renders without errors");
+await page.getByRole("tab", { name: "Provider yield" }).click();
+await page.waitForSelector("text=/Provider yield|No provider calls/", { timeout: 10000 });
+check((await page.locator('[role="alert"]').count()) === 0, "Provider yield tab renders");
+await page.getByRole("tab", { name: "Research questions" }).click();
+await page.waitForSelector("table.data tbody tr td button", { timeout: 15000 });
+await page.locator("table.data tbody tr td button").first().click();
+await page.waitForSelector('[role="dialog"]', { timeout: 10000 });
+check(/Research question #\d+/.test(await page.locator('[role="dialog"] h2').first().innerText()), "question opens its detail drawer (tree, trace, claims)");
+await page.keyboard.press("Escape");
+
+// forecasts and complaint clusters
+await page.goto(BASE + "/evolution", { waitUntil: "networkidle" });
+await page.getByRole("tab", { name: "Predictions" }).click();
+await page.waitForSelector("text=How these forecasts are made", { timeout: 10000 });
+check((await page.locator("text=/cadence:v1|adoption:v1|analyst/").count()) > 0, "predictions show their forecasting method");
+await page.goto(BASE + "/consumers", { waitUntil: "networkidle" });
+await page.waitForSelector("text=Complaint & unmet-demand clusters", { timeout: 10000 });
+check((await page.locator("text=/statements/").count()) > 0, "consumer page shows complaint/demand clusters");
+
 // theme toggle persists
 const before = await page.evaluate(() => document.documentElement.dataset.theme);
 await page.getByRole("button", { name: /theme/i }).first().click();

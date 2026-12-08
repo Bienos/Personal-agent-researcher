@@ -273,3 +273,16 @@ def test_research_v2_api(seeded_path):
     assert c.get("/api/research/providers").status_code == 200
     assert c.get("/api/metric-series").status_code == 200
     assert c.get("/api/research/questions/999999").status_code == 404
+
+
+def test_user_voice_claims_need_a_named_product(conn, fake_embed):
+    eid = _product(conn, "acme", "Acme Agent")
+    other = _product(conn, "beta", "Beta Agent")
+    text = "Acme Agent was mentioned once. Separately, it now lets you connect Gmail. I can now see why people avoid this."
+    kw = dict(title="Show HN: a Roku remote", kind="discussion", published=None, document_id=None, mentions=[eid, other], subject_id=eid)
+    cl = X.extract(conn, text=text, url="https://news.ycombinator.com/item?id=1", **kw)
+    assert all(c.entity_id is None or c.entity_id in c.entities for c in cl)       # no inheritance from a passing mention
+    assert not any(c.text.startswith("I can now") for c in cl)                     # first person is not a capability
+    titled = X.extract(conn, text="It now lets you connect Gmail and Slack.", url="https://news.ycombinator.com/item?id=2",
+                       **{**kw, "title": "Acme Agent adds connectors"})
+    assert titled and titled[0].entity_id == eid                                   # thread about the subject: inherit

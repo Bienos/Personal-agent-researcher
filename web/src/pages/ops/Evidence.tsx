@@ -1,0 +1,354 @@
+import { GitFork, Play, Power, Scale, Search } from "lucide-react";
+import { useState } from "react";
+import { Chart } from "../../components/Chart";
+import { Badge, Button, Card, CategoryPill, Empty, Input, Note, Q, Select, SourceLink, Stat, Textarea } from "../../components/ui";
+import { qs, useApi, useApiMutation } from "../../lib/api";
+import { fmtAgo, fmtDate, pct } from "../../lib/format";
+import { Drawer, fmtInterval, fmtNum, JobStatus, KV, MutationError, SectionTitle, TableWrap } from "../b/common";
+
+export const VERIFICATION_META: Record<string, { label: string; color: string; hint: string }> = {
+  primary_confirmed: { label: "primary-confirmed", color: "#16a34a", hint: "Re-found on the vendor's own page" },
+  primary: { label: "primary", color: "#0d9488", hint: "Stated on an official vendor domain (a vendor claim, not independent proof)" },
+  corroborated: { label: "corroborated", color: "#0284c7", hint: "Independent domains report the same thing" },
+  unverified: { label: "unverified", color: "#94a3b8", hint: "Single non-vendor source" },
+  contradicted: { label: "contradicted", color: "#dc2626", hint: "Conflicts with another claim about the same product" },
+};
+
+export function VerificationBadge({ v }: { v?: string | null }) {
+  const m = VERIFICATION_META[v ?? "unverified"] ?? VERIFICATION_META.unverified;
+  return <Badge color={m.color} title={m.hint}>{m.label}</Badge>;
+}
+
+const TYPES = ["", "capability", "launch", "pricing", "limitation", "complaint", "demand", "security_incident", "deprecation", "funding",
+  "research_result", "partnership", "metric", "other"];
+
+/* ------------------------------------------------------------------------------------------- claims explorer */
+
+export function Claims() {
+  const [f, setF] = useState({ type: "", verification: "", origin: "research", q: "" });
+  const [page, setPage] = useState(0);
+  const [open, setOpen] = useState<number | null>(null);
+  const url = `/api/research/claims?${qs({ ...f, limit: 50, offset: page * 50 })}`;
+  const q = useApi<any>(url);
+  const set = (k: string, v: string) => { setF({ ...f, [k]: v }); setPage(0); };
+  return (
+    <div className="space-y-4">
+      <Card pad={false}>
+        <div className="flex flex-wrap gap-2 items-center p-3 border-b border-line">
+          <div className="relative"><Search size={13} className="absolute left-2 top-2.5 text-faint" />
+            <Input className="pl-7 w-60" placeholder="Search claim text…" aria-label="Search claims" value={f.q} onChange={(e) => set("q", e.target.value)} /></div>
+          <Select label="Type" value={f.type} onChange={(v) => set("type", v)} options={TYPES.map((t) => ({ value: t, label: t ? t.replace(/_/g, " ") : "All types" }))} />
+          <Select label="Verification" value={f.verification} onChange={(v) => set("verification", v)}
+            options={[{ value: "", label: "Any" }, ...Object.entries(VERIFICATION_META).map(([k, m]) => ({ value: k, label: m.label }))]} />
+          <Select label="Origin" value={f.origin} onChange={(v) => set("origin", v)}
+            options={[{ value: "", label: "All" }, { value: "research", label: "Research & monitors" }, { value: "paeval", label: "PAEval records" }]} />
+        </div>
+        <Q q={q} rows={8}>
+          {(d) => (
+            <>
+              <div className="flex flex-wrap gap-1.5 px-3 pt-3">
+                {Object.entries(d.facets.verification).map(([k, n]: any) => (
+                  <button key={k} onClick={() => set("verification", f.verification === k ? "" : k)} aria-pressed={f.verification === k}>
+                    <Badge color={VERIFICATION_META[k]?.color}>{VERIFICATION_META[k]?.label ?? k} · {n}</Badge></button>))}
+                <span className="w-2" />
+                {Object.entries(d.facets.type).slice(0, 10).map(([k, n]: any) => (
+                  <button key={k} onClick={() => set("type", f.type === k ? "" : k)} aria-pressed={f.type === k}><Badge>{k.replace(/_/g, " ")} · {n}</Badge></button>))}
+              </div>
+              {!d.items.length ? <Empty title="No claims match">Widen the filters. Research jobs and monitors add claims as they run.</Empty> : (
+                <TableWrap>
+                  <table className="data">
+                    <thead><tr><th>Claim</th><th>Type</th><th>Evidence</th><th>Verification</th><th>Entity</th><th>Source</th><th>Date</th></tr></thead>
+                    <tbody>
+                      {d.items.map((c: any) => (
+                        <tr key={c.id} className="cursor-pointer hover:bg-panel2" onClick={() => setOpen(c.id)}>
+                          <td className="min-w-[340px] text-[12.5px]"><button className="text-left hover:underline" onClick={(e) => { e.stopPropagation(); setOpen(c.id); }}>{c.text}</button></td>
+                          <td><Badge>{c.claim_type.replace(/_/g, " ")}</Badge></td>
+                          <td><CategoryPill category={c.category} /></td>
+                          <td><VerificationBadge v={c.verification} />{c.corroborations > 0 && <span className="num text-[11px] text-faint ml-1">×{c.corroborations}</span>}</td>
+                          <td className="text-[12px]">{c.entity_id?.split(":")[1] ?? "—"}</td>
+                          <td onClick={(e) => e.stopPropagation()}><SourceLink url={c.source_url} /></td>
+                          <td className="num text-[12px] whitespace-nowrap">{fmtDate(c.published ?? c.created_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              )}
+              <div className="flex items-center gap-2 p-3 text-[12px] text-faint">
+                <span>{fmtNum(d.total)} claims · showing {page * 50 + 1}–{Math.min(d.total, page * 50 + 50)}</span>
+                <Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+                <Button size="sm" disabled={(page + 1) * 50 >= d.total} onClick={() => setPage(page + 1)}>Next</Button>
+              </div>
+              <div className="px-3 pb-3"><Note>{d.note}</Note></div>
+            </>
+          )}
+        </Q>
+      </Card>
+      <ClaimDrawer id={open} onClose={() => setOpen(null)} />
+    </div>
+  );
+}
+
+export function ClaimDrawer({ id, onClose }: { id: number | null; onClose: () => void }) {
+  const q = useApi<any>(id ? `/api/research/claims/${id}` : null);
+  return (
+    <Drawer open={id !== null} onClose={onClose} title={`Claim #${id ?? ""}`}>
+      <Q q={q} rows={6}>
+        {(c) => (
+          <div className="space-y-4 text-[13px]">
+            <blockquote className="border-l-2 border-accent pl-3 leading-relaxed">{c.text}</blockquote>
+            <div className="flex flex-wrap gap-1.5"><Badge>{c.claim_type}</Badge><CategoryPill category={c.category} /><VerificationBadge v={c.verification} />
+              {c.domain && <Badge>{c.domain}</Badge>}{c.polarity !== 0 && <Badge color={c.polarity > 0 ? "#16a34a" : "#dc2626"}>{c.polarity > 0 ? "positive" : "negative"}</Badge>}</div>
+            <div>
+              <KV k="Source"><SourceLink url={c.source_url} label={c.source_url} /></KV>
+              <KV k="Entity">{c.entity_id ?? "—"} {c.entities?.length > 1 && <span className="text-faint">(also mentions {c.entities.filter((e: string) => e !== c.entity_id).join(", ")})</span>}</KV>
+              <KV k="Published">{fmtDate(c.published)} · extracted {fmtAgo(c.created_at)} by <span className="num">{c.extracted_by}</span></KV>
+              <KV k="Corroborations">{c.corroborations} independent domain{c.corroborations === 1 ? "" : "s"}</KV>
+              {c.numbers?.length > 0 && <KV k="Numbers">{c.numbers.map((n: any) => <Badge key={n.text}>{n.text}</Badge>)}</KV>}
+              {c.question_id && <KV k="Research question">#{c.question_id}</KV>}
+              {c.monitor_id && <KV k="Monitor">{c.monitor_id}</KV>}
+            </div>
+            {c.document && <div><SectionTitle>Source document</SectionTitle><div className="text-[12.5px]">{c.document.title}</div>
+              <div className="text-[11.5px] text-faint">{c.document.attrs?.evidence_kind} · role {c.document.attrs?.role ?? "monitor"}</div></div>}
+            {c.contradictions?.length > 0 && <div><SectionTitle>Contradictions</SectionTitle>{c.contradictions.map((x: any) => <ContradictionCard key={x.id} x={x} />)}</div>}
+            {c.same_entity_type?.length > 0 && (
+              <div><SectionTitle>Other {c.claim_type} claims about this entity</SectionTitle>
+                <ul className="space-y-1.5">{c.same_entity_type.map((o: any) => (
+                  <li key={o.id} className="text-[12.5px]"><VerificationBadge v={o.verification} /> {o.text} <SourceLink url={o.source_url} /></li>))}</ul></div>
+            )}
+          </div>
+        )}
+      </Q>
+    </Drawer>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------- contradictions */
+
+function ContradictionCard({ x, onResolve }: { x: any; onResolve?: (x: any) => void }) {
+  return (
+    <div className="border border-line rounded-lg p-3 mb-2">
+      <div className="flex flex-wrap items-center gap-1.5 mb-2">
+        <Badge color={{ numeric: "#dc2626", status: "#d97706", temporal_supersession: "#0284c7", claim_vs_experience: "#a855f7" }[x.kind as string]}>{x.kind.replace(/_/g, " ")}</Badge>
+        <Badge color={x.status === "open" ? "#d97706" : "#64748b"}>{x.status}</Badge>
+        <span className="num text-[11px] text-faint">similarity {Number(x.similarity).toFixed(2)}</span>
+        <span className="text-[12px] text-dim">{x.explanation}</span>
+      </div>
+      <div className="grid md:grid-cols-2 gap-2">
+        {[x.a, x.b].map((s: any) => (
+          <div key={s.id} className="bg-panel2 rounded-md p-2 text-[12.5px]">
+            <div className="flex flex-wrap gap-1 mb-1"><CategoryPill category={s.category} /><span className="text-[11px] text-faint">{fmtDate(s.published)}</span></div>
+            <div>{s.text}</div><SourceLink url={s.url} />
+          </div>
+        ))}
+      </div>
+      {x.resolution && <div className="text-[12px] text-dim mt-2">Resolution: {x.resolution}</div>}
+      {onResolve && x.status === "open" && <div className="mt-2"><Button size="sm" onClick={() => onResolve(x)}><Scale size={12} />Review</Button></div>}
+    </div>
+  );
+}
+
+export function Contradictions() {
+  const [status, setStatus] = useState("open");
+  const q = useApi<any>(`/api/research/contradictions?${qs({ status })}`);
+  const upd = useApiMutation("PATCH", (b: any) => `/api/research/contradictions/${b.id}`, ["/api/research/contradictions", "/api/research/claims"]);
+  const [sel, setSel] = useState<any>(null);
+  const [note, setNote] = useState("");
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 items-center">
+        <Select label="Status" value={status} onChange={setStatus} options={[{ value: "open", label: "Open" }, { value: "resolved", label: "Resolved" }, { value: "dismissed", label: "Dismissed" }, { value: "", label: "All" }]} />
+      </div>
+      <Q q={q} rows={5}>
+        {(d) => (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {["open", "resolved", "dismissed"].map((s) => <Stat key={s} label={s} value={d.stats[s] ?? 0} />)}
+              <Stat label="Kinds" value={Object.keys(d.kinds).length} hint={Object.entries(d.kinds).map(([k, n]) => `${k} ${n}`).join(" · ") || "none"} />
+            </div>
+            {!d.items.length ? (
+              <Empty title="No contradictions in this view">The detector compares claims about the same product only: prices with the same unit, opposite capability statements (similarity ≥ 0.55), and a vendor capability against a user complaint that names the product. Zero is a legitimate result.</Empty>
+            ) : d.items.map((x: any) => <ContradictionCard key={x.id} x={x} onResolve={(c) => { setSel(c); setNote(c.resolution ?? ""); }} />)}
+          </>
+        )}
+      </Q>
+      <Drawer open={!!sel} onClose={() => setSel(null)} title="Review contradiction">
+        {sel && (
+          <div className="space-y-3">
+            <ContradictionCard x={sel} />
+            <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Which statement holds, and why (cite the primary source)…" aria-label="Resolution note" />
+            <div className="flex gap-2">
+              <Button variant="primary" disabled={upd.isPending || note.trim().length < 5} onClick={() => upd.mutate({ id: sel.id, body: { status: "resolved", resolution: note.trim() } }, { onSuccess: () => setSel(null) })}>Mark resolved</Button>
+              <Button disabled={upd.isPending} onClick={() => upd.mutate({ id: sel.id, body: { status: "dismissed", resolution: note.trim() || "not a real conflict" } }, { onSuccess: () => setSel(null) })}>Dismiss (false positive)</Button>
+            </div>
+            <MutationError error={upd.error} />
+          </div>
+        )}
+      </Drawer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------- monitors */
+
+const MON_LABEL: Record<string, string> = {
+  vendor_feed: "Vendor feeds", app_store: "App Store", hn_mentions: "HN mentions", github_repo: "GitHub repos", package: "Package downloads",
+  science: "Science (arXiv + OpenAlex)", voice: "User voice",
+};
+
+export function Monitors() {
+  const [kind, setKind] = useState("");
+  const q = useApi<any>(`/api/monitors?${qs({ kind })}`, { refetchInterval: 20000 } as any);
+  const toggle = useApiMutation("PATCH", (b: any) => `/api/monitors/${encodeURIComponent(b.id)}`, ["/api/monitors"]);
+  const run = useApiMutation("POST", (b: any) => `/api/monitors/${encodeURIComponent(b.id)}/run`, ["/api/monitors", "/api/jobs"]);
+  const series = useApi<any>("/api/metric-series");
+  return (
+    <div className="space-y-4">
+      <Q q={q} rows={6}>
+        {(d) => (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+              {d.summary.map((s: any) => (
+                <button key={s.kind} onClick={() => setKind(kind === s.kind ? "" : s.kind)} aria-pressed={kind === s.kind} className="text-left">
+                  <Stat label={MON_LABEL[s.kind] ?? s.kind} value={`${s.ran}/${s.total}`}
+                    hint={<>{fmtNum(s.new_items)} new of {fmtNum(s.items)} · {s.erroring ? <span className="text-red-500">{s.erroring} erroring</span> : "no errors"}</>} />
+                </button>
+              ))}
+            </div>
+            <Card pad={false} title={`Monitors${kind ? ` · ${MON_LABEL[kind] ?? kind}` : ""}`} subtitle="Each monitor runs as its own job. The interval adapts to yield (share of new items), failures back off exponentially, and a monitor is disabled after 3 permanent failures. 'ran/total' counts monitors that have run at least once.">
+              <TableWrap>
+                <table className="data">
+                  <thead><tr><th>Monitor</th><th>Kind</th><th>Status</th><th className="text-right">Runs</th><th className="text-right">New / items</th><th className="text-right">Yield</th><th>Interval</th><th>Next</th><th /></tr></thead>
+                  <tbody>
+                    {d.items.slice(0, 300).map((m: any) => (
+                      <tr key={m.id} className={m.enabled ? "" : "opacity-60"}>
+                        <td className="text-[12.5px]"><div>{m.config?.name ?? m.target}</div><div className="num text-[11px] text-faint">{m.id}</div></td>
+                        <td><Badge>{MON_LABEL[m.kind] ?? m.kind}</Badge></td>
+                        <td>{!m.enabled ? <Badge color="#64748b">disabled</Badge> : m.last_status === "error" ? <Badge color="#dc2626" title={m.last_error}>error</Badge> : m.last_status ? <Badge color="#16a34a">ok</Badge> : <Badge>pending</Badge>}
+                          {m.last_error && <div className="text-[11px] text-red-500 max-w-[260px] truncate" title={m.last_error}>{m.last_error}</div>}</td>
+                        <td className="num text-right">{m.runs}</td>
+                        <td className="num text-right">{m.new_items_total} / {m.items_total}</td>
+                        <td className="num text-right">{Number(m.yield_ema).toFixed(2)}</td>
+                        <td className="num text-[12px]">{fmtInterval(m.interval_s)}</td>
+                        <td className="num text-[12px] whitespace-nowrap">{m.last_run ? `ran ${fmtAgo(m.last_run)}` : "never"}<div className="text-faint">{fmtDate(m.next_run)}</div></td>
+                        <td className="whitespace-nowrap">
+                          <Button size="sm" variant="ghost" title="Run now" disabled={run.isPending || !m.enabled} onClick={() => run.mutate({ id: m.id, body: {} })}><Play size={12} /></Button>
+                          <Button size="sm" variant="ghost" title={m.enabled ? "Disable" : "Enable"} disabled={toggle.isPending} onClick={() => toggle.mutate({ id: m.id, body: { enabled: !m.enabled } })}><Power size={12} /></Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+              <div className="p-3"><MutationError error={run.error ?? toggle.error} /></div>
+            </Card>
+          </>
+        )}
+      </Q>
+      <Card title="Collected metric series" subtitle="Time series written by monitors (one point per day per metric).">
+        <Q q={series} rows={3}>
+          {(s) => !s.metrics.length ? <Empty title="No metric series yet" /> : (
+            <div className="flex flex-wrap gap-2">{s.metrics.map((m: any) => <Badge key={m.metric}>{m.metric} · {m.entities} entities · {m.points} pts · latest {fmtDate(m.latest)}</Badge>)}</div>
+          )}
+        </Q>
+      </Card>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------- providers */
+
+export function Providers() {
+  const q = useApi<any>("/api/research/providers");
+  return (
+    <Q q={q} rows={5}>
+      {(d) => !d.items.length ? <Empty title="No provider calls recorded yet" /> : (
+        <div className="grid xl:grid-cols-2 gap-4">
+          <Card title="Provider yield" subtitle={d.note}>
+            <Chart height={260} ariaLabel="Bar chart of provider yield" option={{
+              tooltip: { trigger: "axis" }, grid: { left: 110, right: 20, top: 10, bottom: 30 },
+              xAxis: { type: "value", max: 1 }, yAxis: { type: "category", data: d.items.map((p: any) => p.provider) },
+              series: [{ type: "bar", data: d.items.map((p: any) => p.yield), itemStyle: { color: "#0284c7" } }],
+            }} />
+          </Card>
+          <Card title="Calls, latency and errors" pad={false}>
+            <TableWrap>
+              <table className="data">
+                <thead><tr><th>Provider</th><th className="text-right">Calls</th><th className="text-right">Errors</th><th className="text-right">New / results</th><th className="text-right">p50</th><th className="text-right">p95</th><th>Last</th></tr></thead>
+                <tbody>{d.items.map((p: any) => (
+                  <tr key={p.provider}><td>{p.provider}</td><td className="num text-right">{p.calls}</td>
+                    <td className={`num text-right ${p.errors ? "text-red-500" : ""}`}>{p.errors}</td>
+                    <td className="num text-right">{p.new_results} / {p.results}</td><td className="num text-right">{p.p50_ms ?? "—"} ms</td>
+                    <td className="num text-right">{p.p95_ms ?? "—"} ms</td><td className="text-[12px]">{fmtAgo(p.last_call)}</td></tr>))}
+                </tbody>
+              </table>
+            </TableWrap>
+          </Card>
+        </div>
+      )}
+    </Q>
+  );
+}
+
+/* ------------------------------------------------------------------------------------------- question detail */
+
+export function QuestionDrawer({ id, onClose, onOpen }: { id: number | null; onClose: () => void; onOpen: (id: number) => void }) {
+  const q = useApi<any>(id ? `/api/research/questions/${id}` : null);
+  const [claim, setClaim] = useState<number | null>(null);
+  return (
+    <Drawer open={id !== null} onClose={onClose} title={`Research question #${id ?? ""}`} width="max-w-3xl">
+      <Q q={q} rows={8}>
+        {(d) => {
+          const job = d.jobs?.[0];
+          return (
+            <div className="space-y-4 text-[13px]">
+              <div className="text-[15px] font-medium leading-snug">{d.question}</div>
+              <div className="flex flex-wrap gap-1.5"><Badge>{d.area}</Badge><Badge>{d.status}</Badge><Badge>depth {d.depth ?? 0}</Badge>
+                {d.voi !== null && d.voi !== undefined && <Badge color="#0284c7" title="value of information">VOI {Number(d.voi).toFixed(2)}</Badge>}</div>
+              <div className="text-dim">{d.rationale}</div>
+              {(d.parent?.length > 0 || d.children?.length > 0) && (
+                <div><SectionTitle><GitFork size={11} className="inline" /> Investigation tree</SectionTitle>
+                  {d.parent?.map((p: any) => <button key={p.id} className="block text-left text-[12.5px] hover:underline" onClick={() => onOpen(p.id)}>↑ #{p.id} {p.question}</button>)}
+                  {d.children?.map((c: any) => <button key={c.id} className="block text-left text-[12.5px] hover:underline pl-4" onClick={() => onOpen(c.id)}>↳ #{c.id} {c.question} <span className="text-faint">({c.status})</span></button>)}
+                </div>
+              )}
+              {d.answer && <div><SectionTitle>Answer</SectionTitle><div className="whitespace-pre-wrap border-l-2 border-line pl-3">{d.answer}</div></div>}
+              {job && (
+                <div>
+                  <SectionTitle>Latest run · job #{job.id} <JobStatus status={job.status} /></SectionTitle>
+                  {job.metrics && Object.keys(job.metrics).length > 0 && (
+                    <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3">
+                      {[["calls", job.metrics.provider_calls], ["cache hits", job.metrics.cache_hits], ["sources", job.metrics.sources],
+                        ["dropped", job.metrics.irrelevant_dropped], ["claims", job.metrics.claims], ["info gain", pct(job.metrics.information_gain)]].map(([k, v]) => (
+                        <div key={k as string} className="bg-panel2 rounded-md p-2 text-center"><div className="num font-semibold">{v ?? "—"}</div><div className="text-[10.5px] text-faint">{k}</div></div>))}
+                    </div>
+                  )}
+                  {job.roles?.length > 0 && (
+                    <table className="data mb-3"><thead><tr><th>Micro-agent</th><th>Providers</th><th className="text-right">Budget</th><th className="text-right">Results</th><th className="text-right">New</th></tr></thead>
+                      <tbody>{job.roles.map((r: any) => <tr key={r.role}><td>{r.label ?? r.role}</td><td className="text-[12px]">{(r.providers ?? []).join(", ")}</td>
+                        <td className="num text-right">{r.budget}</td><td className="num text-right">{r.results ?? "—"}</td><td className="num text-right">{r.new ?? "—"}</td></tr>)}</tbody></table>
+                  )}
+                  {job.trace?.length > 0 && (
+                    <ol className="border-l border-line pl-3 space-y-1">{job.trace.map((t: any, i: number) => (
+                      <li key={i} className="text-[12px]"><span className="num text-faint">{t.at?.slice(11, 19)}</span> <b>{t.stage}</b>{" "}
+                        <span className="text-dim">{Object.entries(t).filter(([k]) => !["stage", "at", "roles"].includes(k)).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v).slice(0, 80) : v}`).join(" · ")}</span></li>))}</ol>
+                  )}
+                  {job.error && <div className="text-red-500 text-[12px] mt-2">{job.error}</div>}
+                </div>
+              )}
+              {d.findings?.length > 0 && <div><SectionTitle>Findings ({d.findings.length})</SectionTitle>
+                <ul className="space-y-1.5">{d.findings.map((f: any) => <li key={f.id}><CategoryPill category={f.category} /> <span className="num text-faint">{pct(f.confidence)}</span> {f.claim}
+                  {(f.source_urls ?? []).slice(0, 2).map((u: string) => <SourceLink key={u} url={u} />)}</li>)}</ul></div>}
+              {d.claims?.length > 0 && <div><SectionTitle>Extracted claims ({d.claims.length})</SectionTitle>
+                <ul className="space-y-1">{d.claims.map((c: any) => <li key={c.id} className="text-[12.5px]"><VerificationBadge v={c.verification} /> <Badge>{c.claim_type}</Badge>{" "}
+                  <button className="text-left hover:underline" onClick={() => setClaim(c.id)}>{c.text}</button></li>)}</ul></div>}
+              {d.contradictions?.length > 0 && <div><SectionTitle>Contradictions</SectionTitle>{d.contradictions.map((x: any) => <ContradictionCard key={x.id} x={x} />)}</div>}
+            </div>
+          );
+        }}
+      </Q>
+      <ClaimDrawer id={claim} onClose={() => setClaim(null)} />
+    </Drawer>
+  );
+}
+

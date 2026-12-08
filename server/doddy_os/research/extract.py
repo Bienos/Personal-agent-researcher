@@ -56,7 +56,7 @@ NUM_RX = re.compile(r"(?P<cur>[$€£])\s?(?P<amt>\d[\d,]*(?:\.\d+)?)\s?(?P<cmag
 BOILER = re.compile(r"cookie|subscribe to (our|the) newsletter|sign up for|all rights reserved|privacy policy|terms of (service|use)|javascript|"
                     r"itunes account|apple id|auto-?renew|renews automatically|automatically renew|forfeited|account settings after purchase|"
                     r"charged to your|subscription (period|length)|&#x27;|<p>|bug fixes and (performance |stability )?improvements|"
-                    r"thanks for (trying|using)|minor (bug fixes|improvements|updates)|we update the app regularly", re.I)
+                    r"thanks for (trying|using)|minor (bug fixes|improvements|updates)|we update the app regularly|^release notes:|may roll out (slowly|gradually) over time", re.I)
 # hosts that publish other people's content: never a primary source for the host's owner
 PLATFORM_HOSTS = {"apps.apple.com", "itunes.apple.com", "play.google.com", "github.com", "gist.github.com", "news.ycombinator.com",
                   "arxiv.org", "export.arxiv.org", "openalex.org", "doi.org", "medium.com", "substack.com", "youtube.com", "x.com",
@@ -128,8 +128,44 @@ def category_for(kind: str, claim_type: str, is_primary: bool) -> str:
     return "third_party_report"
 
 
+PAPER_TYPES = {"research_result", "limitation", "metric", "security_incident"}
+PRODUCT_STATEMENTS = {"capability", "launch", "pricing", "limitation", "deprecation", "partnership", "metric"}
+FIRST_PERSON = re.compile(r"^(i|i'm|i've|i'd|me|my)\b", re.I)
 NAV = re.compile(r"\b(pricing page|see (our )?pricing|view pricing|learn more|read more|click here|get started|book a demo|contact sales|"
                  r"details are (on|in)|below\.?$|is below)\b", re.I)
+
+
+OBJECT_RX = r"(works? with|integrat\w* (with|into)|supports?|connects? (to|with)|compatible with|plugs? into|built on|powered by|alternative to|instead of|like|than|vs\.?|versus)\b[^.;]{0,80}?\b"
+
+
+def _only_as_object(conn, s: str, eid: str) -> bool:
+    """True when every mention of the entity is the object of an integration/comparison phrase
+    ("works with Claude Code", "an alternative to Lindy"): the sentence is about something else."""
+    from .pipeline import _alias_cache
+    low = norm_alias(s)
+    aliases = [a for a, e, _ in _alias_cache(conn) if e == eid and f" {a} " in f" {low} "]
+    if not aliases:
+        return False
+    for a in aliases:
+        first = f" {low} ".find(f" {a} ")
+        if not re.search(OBJECT_RX + re.escape(a) + r"\b", low[: first + len(a) + 1]):
+            return False
+    return True
+
+
+def app_is_vendors(conn, attrs: dict) -> bool:
+    """An App Store listing counts for an entity only if its seller is that entity's vendor."""
+    meta = attrs.get("meta") or {}
+    seller = norm_alias(meta.get("seller") or "")
+    ents = attrs.get("entities") or []
+    if not seller or not ents:
+        return False
+    for e in ents:
+        r = conn.execute("SELECT name, json_extract(attrs,'$.vendor') FROM entities WHERE id=?", (e,)).fetchone()
+        for v in (r[1], r[0]) if r else ():
+            if v and norm_alias(v).split(" ")[0] in seller:
+                return True
+    return False
 
 
 def classify(s: str, kind: str) -> tuple[str, int, float] | None:
@@ -137,6 +173,13 @@ def classify(s: str, kind: str) -> tuple[str, int, float] | None:
     if kind not in USER_VOICE and (s.rstrip().endswith("?") or NAV.search(s)):
         return None
     found = [(t, pol) for t, rx, pol in PATTERNS if rx.search(s)]
+    if kind in USER_VOICE:
+        # launches come from vendors and news, not from forum chatter ("before the ChatGPT release…");
+        # "I can now see why…" is a person talking, not a product capability
+        drop = {"launch", "deprecation", "funding", "partnership"} | ({"capability"} if FIRST_PERSON.match(s.strip()) else set())
+        found = [(t, pol) for t, pol in found if t not in drop]
+    if kind == "paper":  # papers report results and limitations; "this paper introduces X" is not a product launch
+        found = [(t, pol) for t, pol in found if t in PAPER_TYPES]
     if not found:
         return None
     types = [t for t, _ in found]
@@ -185,16 +228,25 @@ def extract(conn: sqlite3.Connection, *, text: str, title: str, url: str, kind: 
     owners = set() if dom in PLATFORM_HOSTS else {e for e, ds in official.items() if any(dom == d or dom.endswith("." + d) for d in ds)}
     owner = subject_id if subject_id in owners else (sorted(owners)[0] if owners else None)
     out: list[Claim] = []
+    title_ents = set(_mentions(conn, title or "")) if kind in USER_VOICE else set()
     body = sentences(f"{title}. {text}" if title and kind not in ("user_comment", "app_review") else text)
     for s in body:
         c = classify(s, kind)
         if not c:
             continue
         ctype, pol, score = c
-        ents = _mentions(conn, s) or []
-        ent = (ents[0] if ents else None) or (subject_id if subject_id and subject_id in mentions else None) or owner
-        if not ent and mentions and ctype not in ("research_result", "demand"):
-            ent = mentions[0]
+        ents = [e for e in (_mentions(conn, s) or []) if not _only_as_object(conn, s, e)]
+        ent = ents[0] if ents else None
+        if not ent and kind in USER_VOICE:
+            # threads wander between topics: inherit the subject only when the thread title is about it
+            if subject_id and subject_id in title_ents:
+                ent = subject_id
+        elif not ent and kind != "paper":  # a paper is about its method, never about a product it cites
+            ent = (subject_id if subject_id and subject_id in mentions else None) or owner
+            if not ent and len(set(mentions)) == 1 and ctype not in ("research_result", "demand"):
+                ent = mentions[0]  # single-topic document
+        if not ent and ctype in PRODUCT_STATEMENTS and kind in USER_VOICE:
+            continue  # a product statement about no identifiable product is noise
         primary = bool(owners) and (ent in owners or ent is None)
         nums = numbers(s)
         sc = score + (0.4 if ent else 0) + (0.3 if nums else 0)
@@ -266,16 +318,19 @@ def rebuild(conn: sqlite3.Connection) -> dict:
         removed = conn.execute("""DELETE FROM claims WHERE extracted_by LIKE 'rule:%' AND id NOT IN
                                   (SELECT claim_a FROM contradictions UNION SELECT claim_b FROM contradictions)""").rowcount
         conn.execute("UPDATE claims SET verification=CASE WHEN is_primary=1 THEN 'primary' ELSE 'unverified' END, corroborations=0")
-        new = 0
+        new = skipped_apps = 0
         for d in conn.execute("""SELECT id, title, url, body, published, attrs FROM documents
                                  WHERE json_extract(attrs,'$.evidence_kind') IS NOT NULL AND body IS NOT NULL""").fetchall():
             a = json.loads(d["attrs"])
             kind = a.get("evidence_kind")
+            if kind == "app" and not app_is_vendors(conn, a):
+                skipped_apps += 1
+                continue  # same-named app from another developer: not evidence about the tracked product
             ents = _mentions(conn, f"{d['title']} {d['body']}")
             cl = extract(conn, text=d["body"], title=d["title"], url=d["url"], kind=kind, published=d["published"], document_id=d["id"],
                          mentions=ents, official=official)
             new += len(store(conn, cl, question_id=a.get("question_id"), monitor_id=a.get("monitor")))
     from . import verify as V
     ids = [r[0] for r in conn.execute("SELECT id FROM claims")]  # verification state was reset for every claim above
-    return {"removed": removed, "re_extracted": new, "corroboration": V.corroborate(conn, ids),
+    return {"removed": removed, "re_extracted": new, "skipped_third_party_apps": skipped_apps, "corroboration": V.corroborate(conn, ids),
             "contradictions": V.find_contradictions(conn, ids)}

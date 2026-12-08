@@ -8,6 +8,7 @@ import { qs, useApi } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { useProducts } from "./a/ProductPicker";
 import { POLARITY_COLOR } from "./a/shared";
+import { VoiceClusters } from "./ops/Voice";
 
 const POL = [{ k: "negative", v: -1 }, { k: "mixed", v: 0 }, { k: "positive", v: 1 }] as const;
 const polColor = (p: number | null | undefined) => (p === -1 ? POLARITY_COLOR.negative : p === 1 ? POLARITY_COLOR.positive : POLARITY_COLOR.mixed);
@@ -46,6 +47,7 @@ export default function ConsumerIntelligence() {
         <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
         <div><b>Selected reports, not a survey.</b> {cq.data?.caveat ?? "Reports are manually selected and not statistically representative."} Counts show what was collected, not prevalence among users. Self-reports are unverified.</div>
       </div>
+      <div className="mb-4"><VoiceClusters /></div>
       <Q q={cq} rows={8}>
         {(d) => {
           const clusters = [...d.clusters].sort((a: any, b: any) => a.total - b.total);

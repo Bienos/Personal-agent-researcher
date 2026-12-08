@@ -7,9 +7,11 @@ import { Badge, Button, Card, CategoryPill, Empty, Input, Note, PageHeader, Q, S
 import { qs, useApi, useApiMutation } from "../lib/api";
 import { CATEGORY_META, fmtAgo, fmtDate, PALETTE, pct } from "../lib/format";
 import { Drawer, fmtInterval, Json, JobStatus, KV, MutationError, SectionTitle, TableWrap } from "./b/common";
+import { Claims, Contradictions, Monitors, Providers, QuestionDrawer } from "./ops/Evidence";
 
-type TabId = "jobs" | "research" | "schedules" | "metrics" | "proposals" | "findings";
-const JOB_KINDS = ["paeval_ingest", "paeval_history", "briefing", "opportunities", "metrics", "doddy_ingest", "director_plan"];
+type TabId = "jobs" | "research" | "monitors" | "claims" | "contradictions" | "providers" | "schedules" | "metrics" | "proposals" | "findings";
+const JOB_KINDS = ["paeval_ingest", "paeval_history", "briefing", "opportunities", "metrics", "doddy_ingest", "director_plan",
+  "monitor_provision", "consumer_analysis", "forecast"];
 const ALL_KINDS = ["research", ...JOB_KINDS];
 const STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"];
 
@@ -20,11 +22,16 @@ export default function ResearchOps() {
       <PageHeader icon={<Activity size={18} />} title="Research Ops"
         subtitle="The autonomous research loop: jobs and their traces, research questions, the Director, adaptive schedules, quality metrics, self-improvement proposals and findings." />
       <Tabs value={tab} onChange={setTab} tabs={[
-        { id: "jobs", label: "Jobs" }, { id: "research", label: "Research questions" }, { id: "schedules", label: "Schedules" },
-        { id: "metrics", label: "Metrics & providers" }, { id: "proposals", label: "Improvement proposals" }, { id: "findings", label: "Findings" },
+        { id: "jobs", label: "Jobs" }, { id: "research", label: "Research questions" }, { id: "monitors", label: "Monitors" },
+        { id: "claims", label: "Claims & verification" }, { id: "contradictions", label: "Contradictions" }, { id: "providers", label: "Provider yield" },
+        { id: "schedules", label: "Schedules" }, { id: "metrics", label: "Metrics" }, { id: "proposals", label: "Improvement proposals" }, { id: "findings", label: "Findings" },
       ]} />
       {tab === "jobs" && <Jobs />}
       {tab === "research" && <Research />}
+      {tab === "monitors" && <Monitors />}
+      {tab === "claims" && <Claims />}
+      {tab === "contradictions" && <Contradictions />}
+      {tab === "providers" && <Providers />}
       {tab === "schedules" && <Schedules />}
       {tab === "metrics" && <Metrics />}
       {tab === "proposals" && <Proposals />}
@@ -224,6 +231,7 @@ function Research() {
   const req = useApiMutation("POST", () => "/api/research/requests", ["/api/research/questions", "/api/jobs"]);
   const plan = useApiMutation("POST", () => "/api/director/plan", ["/api/research/questions", "/api/jobs"]);
   const [planRes, setPlanRes] = useState<any>(null);
+  const [openQ, setOpenQ] = useState<number | null>(null);
   const areaLabel = Object.fromEntries((areas.data ?? []).map((a) => [a.id, a.label]));
   return (
     <div className="space-y-3">
@@ -282,7 +290,7 @@ function Research() {
                     {list.map((x) => (
                       <tr key={x.id}>
                         <td className="num">{x.id}</td>
-                        <td className="min-w-[320px]"><div>{x.question}</div><div className="text-faint text-[11.5px]">{x.rationale}</div>
+                        <td className="min-w-[320px]"><button className="text-left hover:underline" onClick={() => setOpenQ(x.id)}>{x.question}</button><div className="text-faint text-[11.5px]">{x.rationale}</div>
                           {x.answer && <div className="text-[12px] text-dim mt-1 border-l-2 border-line pl-2">{x.answer}</div>}</td>
                         <td className="text-[12px]">{areaLabel[x.area] ?? x.area}</td>
                         <td><Badge color={{ open: "#0284c7", investigating: "#d97706", answered: "#16a34a" }[x.status as string] ?? "#64748b"}>{x.status}</Badge></td>
@@ -299,6 +307,7 @@ function Research() {
           }}
         </Q>
       </Card>
+      <QuestionDrawer id={openQ} onClose={() => setOpenQ(null)} onOpen={setOpenQ} />
     </div>
   );
 }
