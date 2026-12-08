@@ -22,7 +22,7 @@
 │   research/director.py (VOI) → research/pipeline.py (micro-agents) → connectors/providers │
 │   research/monitors.py  vendor feeds · App Store · HN mentions · GitHub · packages ·       │
 │                         science (relevance-gated) · consumer voice                         │
-│   research/extract.py (rule:v5 claims) · verify.py (corroboration, primary, contradictions)│
+│   research/extract.py (rule:v6 claims) · verify.py (corroboration, primary, contradictions)│
 │   llm.py  tiered models, cache, budget, cost log, untrusted() wrapping                     │
 ├────────────────────────────────────────────────────────────────────────────────────────────┤
 │ store.py temporal writes → db.py (SQLite WAL, versioned migrations, FK-checked rebuilds)    │
@@ -85,15 +85,17 @@ Providers that need credentials report a key state. Exa is on with `EXA_API_KEY`
    - PAEval versus PAEval
 
    Counts are recomputed idempotently. Primary verification requires the vendor sentence's own type and polarity to match, plus every number in the claim.
-5. **Claim extraction** (`extract.py`, `rule:v5`). Precision-first rules, for example:
+5. **Claim extraction** (`extract.py`, `rule:v6`). Precision-first rules, for example:
    - pricing needs a price context
    - user voice cannot launch, fund or partner, or report research
    - questions are not complaints
    - hypotheticals are not incidents
-   - papers yield results and limitations only
+   - papers yield results and limitations only; what the authors introduce ("we propose …", "we present …") is not a result
    - integration objects ("works with X") are not subjects
    - off-topic gripes are dropped
    - legal and pre-release disclaimers on vendor pages are dropped
+
+   `rebuild` re-derives claims after a rule change and archives (never deletes) only claims from documents it examined; a document whose evidence kind cannot be told is left as it is.
 
    The subject is chosen by: research subject, then earliest mention, then a product before its maker, then the longest alias. An ambiguous domain owner is never guessed.
 

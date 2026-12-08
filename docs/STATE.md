@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 199 passed |
+| Backend tests (`pytest -q tests`) | 201 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed, where its name was found (whose page, first-matched date, near misses) |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -15,7 +15,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Done (verified)
 - **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (8 so far) with FK-checked table rebuilds.
 - **PAEval ingestion and history crawl.** Read-only; fingerprints skip unchanged content.
-- **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v5`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
+- **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v6`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
 - **Monitors.** 183 durable monitors across 7 kinds, with adaptive intervals, backoff and auto-disable. Exercised live this session against real sources (see Monitor status).
 - **Evidence integrity** (ADR 0007):
   - Permanent claim ids.
@@ -194,9 +194,12 @@ Forecasts after the run: `cadence:v2` made 6 predictions (p 0.36–0.95, each wi
 
 ## Data quality snapshot (development store, 2026-12-08)
 Counts from the store in the sandbox; the Render store started empty and builds its own. Measured, not estimated.
-- **Claims: 1,292, every one with a source URL.** 996 come from PAEval's structured facts and feedback (762 of the facts are primary). 296 were extracted by `rule:v5` from papers, repositories and web pages, 19 of them primary, from 19 source domains. Categories: 781 vendor claims, 217 scientific findings, 167 user experiences, 47 third-party reports, 35 independent observations, 45 unknown.
+- **Claims: 1,292, every one with a source URL.** 996 come from PAEval's structured facts and feedback (762 of the facts are primary). 296 were extracted by rule from papers, repositories and web pages (this store is still at `rule:v5`; it has not been rebuilt), 19 of them primary, from 19 source domains. Categories: 781 vendor claims, 217 scientific findings, 167 user experiences, 47 third-party reports, 35 independent observations, 45 unknown.
 - **No claim has a primary-source verification recorded, and none is corroborated by a second domain.** The verification code is tested, but it has not run live (it needs the network), so the "verified" ranks in findings rest on source type alone.
-- **`rule:v5` precision is unknown.** The 30 sampled claims have no human verdict yet. A random look at the 296 shows the typical weakness: sentences lifted from paper abstracts that carry little meaning alone ("In this paper, we present …" labelled `scientific_finding`).
+- **Rule-extraction precision is unknown.** The 30 sampled `rule:v5` claims have no human verdict yet. A random look at the 296 showed the typical weakness: sentences lifted from paper abstracts that describe the authors' own work ("we propose …", "we present …") labelled `scientific_finding`.
+- **`rule:v6` (written and tested this session; not yet applied to this store).** A paper sentence is kept only when it reports a result or a limit ("we show / find / demonstrate / observe / report …", "improves … by 15", "achieves 80"), not when it only says what the authors introduce. A multi-digit bug is fixed along the way: `improves … by 15.3%` and `achieves 80%` never matched before, because the pattern allowed a single digit.
+  - Measured by running `rebuild` on a copy of this store: 296 rule claims became 178. The pass archived 138: 119 scientific findings (118 are "we propose / introduce / present …" sentences; the other is a marketing sentence), 17 third-party reports from other developers' apps (the existing rule that an app of the same name from another developer is not evidence), and 2 user experiences dropped by the existing precision filters (a pricing remark that names no product; a question). 20 claims were derived again from older documents (next bullet). I read samples of the kept and the dropped scientific claims; the kept ones look like results, but that is my reading, not a person's verdict.
+  - Found while checking: `rebuild` skipped documents stored before `evidence_kind` was recorded, and then archived their claims as "no longer extracted", although nothing had been re-examined (13 documents here, 11 of them repositories). It now re-derives such a document with its provider's kind, and archives only claims from documents it examined. A document whose kind cannot be told keeps its claims. Test: `test_rebuild_rederives_old_documents_and_never_archives_what_it_did_not_examine`, which fails on the old code. A store built by the current pipeline (the Render store) always records the kind, so it was not affected.
 - **Findings: 122,** confidence 0.40 to 0.75 (mean 0.46), 19 stale, 58 of them third-party reports and only 3 independent observations. **Contradictions recorded: 0.**
 - **Model calls: 0** in this store. On the live service the key is set; no model answer has been checked yet.
 

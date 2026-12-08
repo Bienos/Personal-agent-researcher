@@ -164,6 +164,28 @@ def test_rebuild_keeps_ids_and_archives_instead_of_deleting(conn, fake_embed):
     assert nxt > old                                                                    # archived ids are never reissued
 
 
+def test_rebuild_rederives_old_documents_and_never_archives_what_it_did_not_examine(conn, fake_embed):
+    """A discovery document stored before `evidence_kind` was recorded used to be skipped by rebuild, and then its
+    claims were archived as 'no longer extracted' although nothing had been re-examined."""
+    eid = _product(conn, "acme", "Acme Agent", "https://acme.ai/")
+    body = "Acme Agent now supports calendar scheduling for all users. Acme Agent Pro costs $30/month."
+    # (a) older discovery document: no evidence_kind, but the provider that fetched it is known
+    conn.execute("""INSERT INTO documents(id,kind,title,url,body,attrs,origin,first_seen,last_seen)
+                    VALUES('disc:legacy','discovered','Acme update','https://acme.ai/blog/legacy',?, '{"question_id": null}', 'web_page',
+                           '2026-01-01T00:00:00+00:00','2026-01-01')""", (body,))
+    # (b) a document whose kind cannot be told, holding a claim an older extractor made
+    conn.execute("""INSERT INTO documents(id,kind,title,url,body,attrs,origin,first_seen,last_seen)
+                    VALUES('disc:mystery','discovered','Odd','https://acme.ai/blog/odd',?, '{}', 'no_such_provider',
+                           '2026-01-01T00:00:00+00:00','2026-01-01')""", (body,))
+    held = X.store(conn, [X.Claim(text="Acme Agent Pro costs $30/month", claim_type="pricing", polarity=0, source_url="https://acme.ai/blog/odd",
+                                  entity_id=eid, document_id="disc:mystery", extracted_by="rule:v1")])[0]
+    r = X.rebuild(conn)
+    assert conn.execute("SELECT COUNT(*) FROM claims WHERE document_id='disc:legacy'").fetchone()[0] > 0   # re-derived with kind 'web'
+    assert conn.execute("SELECT 1 FROM claims WHERE id=?", (held,)).fetchone()                            # not examined, so not archived
+    assert r["archived"] == 0
+    assert conn.execute("SELECT COUNT(*) FROM claims_archive WHERE id=?", (held,)).fetchone()[0] == 0
+
+
 # --------------------------------------------------------------------------- forecasts (audit #4, #8)
 def test_metric_forecast_ignores_pre_prediction_data(conn):
     from doddy_os.intel import forecast
@@ -388,7 +410,7 @@ def test_rule_v5_drops_vendor_legal_disclaimers():
             "Microsoft makes no warranties, express or implied, with respect to the information provided here. "
             "Acme Agent now runs prompts on a schedule so recurring tasks happen automatically.")
     kept = X.sentences(page)
-    assert X.EXTRACTOR == "rule:v5"
+    assert X.EXTRACTOR == "rule:v6"
     assert not any("prerelease" in t or "warranties" in t for t in kept)
     assert any("runs prompts on a schedule" in t for t in kept)  # the product statement on the same page survives
 
@@ -610,3 +632,19 @@ def test_a_complaints_question_naming_a_product_with_no_reports_says_so_and_show
     assert all(i["kind"] == "feedback" for i in r["items"])
     plain = chat.answer(seeded, "What are users complaining about?", use_model=False)
     assert plain["intent"] == "complaints" and "No user reports are recorded" not in plain["answer"]
+
+
+def test_rule_v6_keeps_paper_results_but_not_the_authors_description_of_their_own_work():
+    """122 of 217 rule-extracted paper claims in the first live store were "We introduce X"; those say what the paper does, not what it found."""
+    described = ["We introduce VLX-Decide, a System 1 decision model that maps an instruction and multimodal context to a probability distribution.",
+                 "In this paper, we present our study using a realistic benchmark, TravelPlanner, where an agent must meet multiple constraints.",
+                 "To mitigate these vulnerabilities, we propose MemGate, a lightweight memory plug-in for trustworthy memory search."]
+    found = ["Experiments on Mem-PAL show that PRISM consistently outperforms representative memory-augmented baselines.",
+             "We find that retaining experience does not consistently outperform independent sampling across the tested models.",
+             "We propose Argus, a runtime defense for agents, which improves attack detection by 31% over the strongest baseline.",
+             "The model achieves 85% task success on the benchmark, up from 62% for the previous best system."]   # multi-digit numbers matched too
+    for sent in described:
+        assert X.classify(sent, "paper") is None, sent
+    for sent in found:
+        r = X.classify(sent, "paper")
+        assert r and r[0] == "research_result", sent

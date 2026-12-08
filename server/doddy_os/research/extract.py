@@ -17,7 +17,7 @@ from .. import embed, llm
 from ..db import dumps, now_iso, stable_hash
 from ..store import norm_alias
 
-EXTRACTOR = "rule:v5"
+EXTRACTOR = "rule:v6"  # v6: "we propose / introduce / present X" describes the authors' work, not a result, so it is no longer a finding
 
 P = lambda s: re.compile(s, re.I)  # noqa: E731
 PATTERNS: list[tuple[str, re.Pattern, int]] = [
@@ -34,7 +34,7 @@ PATTERNS: list[tuple[str, re.Pattern, int]] = [
     # a currency amount alone is not pricing (demo UI text such as "Invoice #1042 · $4,200"); it needs a price context
     ("pricing", P(r"([$€£]\s?\d[\d,.]*\s*(/|per\s)\s?(mo(nth)?|yr|year|user|seat|week)\b|[$€£]\s?\d[\d,.]*\s?(a|per) (month|year)|\b(costs?|priced at|price[sd]? at|for just|starts? at|starting at|plans? (start|from)|subscription (costs?|is|of))\s[^.]{0,20}[$€£]\s?\d|\bper (month|year|user|seat)\b|\bsubscription\b|\bpricing\b|\bfree (tier|plan|trial)\b|\bpaid plan\b|\bpremium (plan|tier)\b)"), 0),
     ("limitation", P(r"\b(not (yet )?(available|supported)|doesn'?t support|does not support|limited to|only available|only works|waitlist|unavailable in|not available in|requires? an? (paid|pro))\b"), -1),
-    ("research_result", P(r"\b(we (propose|introduce|present|show|find|demonstrate)|results (show|indicate|suggest)|outperform(s|ed)?|state[- ]of[- ]the[- ]art|improv(es|ed|ing) .{0,40}by \d|achiev(es|ed|ing) \d)\b"), 0),
+    ("research_result", P(r"\b(we (show|find|demonstrate|observe|report)|results (show|indicate|suggest)|outperform(s|ed)?|state[- ]of[- ]the[- ]art|improv(es|ed|ing) .{0,40}by \d+|achiev(es|ed|ing) \d+)\b"), 0),
     ("capability", P(r"\b(can now|now (lets|allows|supports|can)|supports?|integrat(es|ed|ion) with|is able to|lets (you|users)|allows (you|users)|connects? (to|with)|works with|automatically)\b"), 1),
     ("partnership", P(r"\b(partner(s|ed|ship)? with|teams? up with|in collaboration with)\b"), 1),
     ("metric", P(r"\b\d[\d,.]*\s?(k|m|million|billion|%|percent)?\s?(users|customers|downloads|installs|stars|subscribers|tasks|requests|accuracy|success rate)\b"), 0),
@@ -404,9 +404,14 @@ def rebuild(conn: sqlite3.Connection) -> dict:
     Non-destructive: a claim the new extractor still produces keeps its id, created_at and verification history
     (its derived fields are refreshed); a claim it no longer produces is archived (row kept, id never reissued,
     citing findings flagged stale); claims without a source document (e.g. primary-source confirmations) and
-    claims cited by reviewed contradictions are untouched. Subjects come from the document's monitor/question."""
+    claims cited by reviewed contradictions are untouched. Subjects come from the document's monitor/question.
+
+    Only claims from documents this pass actually examined can be archived. A document stored before `evidence_kind`
+    was recorded is re-derived with its provider's kind (`origin`); one whose kind cannot be told is left alone, with
+    its claims, rather than treated as having produced nothing."""
     import json
     from ..db import tx
+    from ..connectors.providers import PROVIDERS
     from .pipeline import _mentions
     official = official_domains(conn)
     mon_subject = {r[0]: r[1] for r in conn.execute("SELECT id, entity_id FROM monitors")}
@@ -414,11 +419,16 @@ def rebuild(conn: sqlite3.Connection) -> dict:
     with tx(conn):
         conn.execute("DELETE FROM contradictions WHERE status='open'")  # open (unreviewed) contradictions are derived; re-found below
         seen: set[int] = set()
+        examined: set[str] = set()  # documents this pass re-derived (or deliberately dropped): only their claims may be archived
         new = refreshed = skipped_apps = 0
-        for d in conn.execute("""SELECT id, title, url, body, published, attrs, first_seen FROM documents
-                                 WHERE json_extract(attrs,'$.evidence_kind') IS NOT NULL AND body IS NOT NULL""").fetchall():
+        for d in conn.execute("""SELECT id, title, url, body, published, attrs, first_seen, origin FROM documents
+                                 WHERE body IS NOT NULL AND (json_extract(attrs,'$.evidence_kind') IS NOT NULL OR id LIKE 'disc:%')""").fetchall():
             a = json.loads(d["attrs"])
-            kind = a.get("evidence_kind")
+            known = PROVIDERS.get(d["origin"])
+            kind = a.get("evidence_kind") or (known.evidence_kind if known else None)  # older discovery documents carry no kind
+            if not kind:
+                continue
+            examined.add(d["id"])
             if kind == "app" and not app_is_vendors(conn, a):
                 skipped_apps += 1
                 continue  # same-named app from another developer: not evidence about the tracked product
@@ -440,8 +450,8 @@ def rebuild(conn: sqlite3.Connection) -> dict:
             seen.update(ids)
             seen.update(touched)
         keep = {r[0] for r in conn.execute("SELECT claim_a FROM contradictions UNION SELECT claim_b FROM contradictions")}
-        gone = [r[0] for r in conn.execute("SELECT id FROM claims WHERE extracted_by LIKE 'rule:%' AND document_id IS NOT NULL")
-                if r[0] not in seen and r[0] not in keep]
+        gone = [r[0] for r in conn.execute("SELECT id, document_id FROM claims WHERE extracted_by LIKE 'rule:%' AND document_id IS NOT NULL")
+                if r[0] not in seen and r[0] not in keep and r[1] in examined]
         archived = archive(conn, gone, f"no longer extracted by {EXTRACTOR}")
     from . import verify as V
     ids = [r[0] for r in conn.execute("SELECT id FROM claims")]
