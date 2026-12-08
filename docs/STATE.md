@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 193 passed |
+| Backend tests (`pytest -q tests`) | 199 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, why each agent builder is listed, where its name was found (whose page, first-matched date, near misses) |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -192,7 +192,20 @@ A mixed batch was made due and drained through the job queue (`run-jobs 40 --mon
 
 Forecasts after the run: `cadence:v2` made 6 predictions (p 0.36–0.95, each with its basis). 43 products were skipped for fewer than 4 event-days or a window under 60 days. A re-run made no duplicates.
 
+## Data quality snapshot (development store, 2026-12-08)
+Counts from the store in the sandbox; the Render store started empty and builds its own. Measured, not estimated.
+- **Claims: 1,292, every one with a source URL.** 996 come from PAEval's structured facts and feedback (762 of the facts are primary). 296 were extracted by `rule:v5` from papers, repositories and web pages, 19 of them primary, from 19 source domains. Categories: 781 vendor claims, 217 scientific findings, 167 user experiences, 47 third-party reports, 35 independent observations, 45 unknown.
+- **No claim has a primary-source verification recorded, and none is corroborated by a second domain.** The verification code is tested, but it has not run live (it needs the network), so the "verified" ranks in findings rest on source type alone.
+- **`rule:v5` precision is unknown.** The 30 sampled claims have no human verdict yet. A random look at the 296 shows the typical weakness: sentences lifted from paper abstracts that carry little meaning alone ("In this paper, we present …" labelled `scientific_finding`).
+- **Findings: 122,** confidence 0.40 to 0.75 (mean 0.46), 19 stale, 58 of them third-party reports and only 3 independent observations. **Contradictions recorded: 0.**
+- **Model calls: 0** in this store. On the live service the key is set; no model answer has been checked yet.
+
 ## Partial
+- **Answer voice and Polish questions** (`llm.VOICE`, `llm.plain_text`, `chat.english_query`; tests in `tests/test_integrity.py`).
+  - The model is asked to write like a colleague: direct answer first, short paragraphs, about 120 words (200 at most), sources in plain words, no filler, plain text only, in the language of the question. Its text is cleaned of markdown before it reaches a page, because chat and briefing show text as typed. The evidence rules did not change (use only the items, cite `[n]`, say what is unknown), and a test pins them.
+  - Found by running a real Polish question: the router reads English cues and the embedding model is English, so a Polish question returned unrelated evidence. When a model exists, a cheap call (the fast tier) now rewrites a Polish question as an English search question; the answer is still written from the original. A Polish question with no Polish letter and none of the listed function words is searched as typed. Without a model the answer stays English retrieval lines.
+  - Found in the same run: a complaints question naming a product with no reports (such as DODDY) returned "no evidence". It now shows market-wide reports and says so.
+  - **Verified:** the tests, plus a stand-in model (a fresh agent given the exact prompt on real data). The first prompt gave 450 words in long paragraphs, so the length rule was added; the second gave about 150 words in short paragraphs. **Not verified:** the live Sonnet answer in the deployed app (the key is not in this session).
 - **Security finding "prompt injection".** The wrapper is defused, model text is wrapped, and follow-ups are gated. A model is still told the content is untrusted rather than being structurally isolated (no separate tool-less model call for extraction). This is acceptable while no model key is configured; revisit when one is.
 - **Evidence-audit MEDIUM/LOW items**
 

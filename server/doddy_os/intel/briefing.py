@@ -72,9 +72,11 @@ def build(conn: sqlite3.Connection, day: str | None = None, tz: str | None = Non
         try:
             digest = dumps({k: content[k] for k in ("significant_changes", "market_events", "threats", "opportunities", "findings")})[:20000]
             content["executive_summary"] = llm.complete(
-                conn, "Write a 6-bullet executive briefing for the DODDY founders using ONLY these items; cite product names and dates; "
-                      "mark predictions as predictions.\n" + llm.untrusted("briefing-items", digest, 20000),
-                purpose="daily_briefing", tier="default", max_tokens=700)
+                conn, "Write a 6-point executive briefing for the DODDY founders using ONLY these items. Lead each point with what "
+                      "changed and why it matters to DODDY, name the product and the date, and mark predictions as predictions. "
+                      "Write in English, one '- ' line per point.\n" + llm.untrusted("briefing-items", digest, 20000),
+                purpose="daily_briefing", tier="default", max_tokens=700, system=llm.VOICE)
+            content["executive_summary"] = llm.plain_text(content["executive_summary"])
             content["summary_mode"] = "model (grounded in listed items)"
         except (llm.LLMUnavailable, llm.BudgetExceeded) as e:
             content["summary_error"] = str(e)

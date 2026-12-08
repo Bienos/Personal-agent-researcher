@@ -78,6 +78,43 @@ SYSTEM_GUARD = (
 )
 
 
+# How the model should sound when it writes for a person (chat answers, the daily briefing). Only the voice
+# changes here: the evidence rules in SYSTEM_GUARD and in each prompt (use only the items, cite them, say what
+# is unknown) stay as they are.
+VOICE = (
+    "Voice: write like a sharp colleague talking to a founder, not like a report. "
+    "Open with the direct answer in one or two plain sentences, then give the support. "
+    "Short beats thorough: about 120 words for most questions and 200 at most, so do not walk through every item; "
+    "pick the two or three patterns that matter and give one example each. "
+    "Use paragraphs of one to three sentences separated by a blank line; use a list with '- ' only for three or more "
+    "parallel items, one line each. "
+    "Plain text only: no markdown symbols (no **, #, backticks or tables), because the page shows text exactly as typed. "
+    "No filler openers such as 'Certainly' or 'Great question', and no closing offers. "
+    "Say where each fact comes from in plain words ('the vendor says', 'a user reported', 'a paper found', 'my inference'), "
+    "never with internal labels such as vendor_claim. Keep each citation mark [n] right after the fact it supports. "
+    "Warmth never replaces accuracy: say plainly when something is unknown or rests on one source, and never sound "
+    "more certain than the evidence is."
+)
+REPLY_IN_QUESTION_LANGUAGE = (
+    " Reply in the language the question is written in (a Polish question gets a Polish answer); "
+    "keep product names, titles and quotations exactly as they appear in the evidence."
+)
+
+_MD_BOLD = re.compile(r"(\*\*|__)(.+?)\1", re.S)
+_MD_HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+", re.M)
+_MD_BULLET = re.compile(r"^([ \t]*)[*\u2022][ \t]+", re.M)
+
+
+def plain_text(text: str) -> str:
+    """The page shows model text as typed, so markdown symbols would appear literally. Removes bold marks,
+    heading hashes, backticks and star bullets, and keeps the words, [n] citation marks and line breaks."""
+    t = _MD_BOLD.sub(lambda m: m.group(2), text or "")
+    t = _MD_HEADING.sub("", t)
+    t = _MD_BULLET.sub(r"\1- ", t)
+    t = t.replace("`", "")
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+
 def complete(conn: sqlite3.Connection, prompt: str, *, purpose: str, tier: str = "default", system: str | None = None,
              max_tokens: int = 1500, job_id: int | None = None, use_cache: bool = True, json_mode: bool = False) -> str:
     if not available():

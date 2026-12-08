@@ -49,15 +49,21 @@ def route(conn: sqlite3.Connection, q: str) -> tuple[str, list[dict], list[dict]
         return "velocity", items, cites
     if any(k in ql for k in ("complain", "complaint", "frustrat", "users say", "feedback")):
         pid = _product_in(conn, q)
-        sql = "SELECT * FROM feedback WHERE polarity<=0"
-        args: list = []
-        if pid:
-            sql += " AND product_id=?"
-            args.append(pid.split(":", 1)[1])
-        for f in conn.execute(sql + " ORDER BY COALESCE(date,checked_at) DESC LIMIT 15", args):
+
+        def complaints(product: str | None) -> list:
+            sql, args = "SELECT * FROM feedback WHERE polarity<=0", []
+            if product:
+                sql += " AND product_id=?"
+                args.append(product.split(":", 1)[1])
+            return conn.execute(sql + " ORDER BY COALESCE(date,checked_at) DESC LIMIT 15", args).fetchall()
+        rows = complaints(pid)
+        intent = "complaints"
+        if pid and not rows:  # e.g. DODDY named as who the answer is for: this store holds no reports about it (its users' data is kept apart)
+            rows, intent = complaints(None), "complaints_all"
+        for f in rows:
             items.append({"kind": "feedback", **dict(f)})
             cites.append(_cite(f"{f['product_id']}: {f['topic']}", f["url"], f["date"] or f["checked_at"], "user_experience", f["id"], "user_experience"))
-        return "complaints", items, cites
+        return intent, items, cites
     if any(k in ql for k in ("market gap", "largest gap", "opportunit")):
         for o in opportunities.list_scored(conn)[:6]:
             items.append({"kind": "opportunity", "id": o["id"], "title": o["title"], "score": o["score"],
@@ -142,8 +148,39 @@ def _hydrate(conn, h) -> tuple[dict | None, dict | None]:
     return None, None
 
 
+_POLISH_LETTERS = re.compile(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]")
+_POLISH_WORDS = re.compile(r"\b(czy|jak|jakie|jaki|jaka|się|sie|jest|są|dla|nie|oraz|który|które|dlaczego|kiedy|gdzie|czego|możemy|"
+                           r"powinniśmy|użytkownicy|uzytkownicy|konkurencja|najczęściej|najczesciej)\b", re.I)
+
+
+def looks_polish(q: str) -> bool:
+    # these function words do not occur in English, so one is enough; a Polish question with neither a Polish
+    # letter nor one of them is searched as typed
+    return bool(_POLISH_LETTERS.search(q) or _POLISH_WORDS.search(q))
+
+
+def english_query(conn: sqlite3.Connection, q: str) -> str:
+    """Evidence is indexed in English and the router reads English cues, so a Polish question is first rewritten
+    as an English search question by the cheap model. The answer is still written from the original question.
+    Without a model, or on any failure, the question is used as asked."""
+    if not (llm.available() and looks_polish(q)):
+        return q
+    try:
+        t = llm.complete(
+            conn, "Rewrite this question as one short English question for searching a knowledge base about personal AI "
+                  "agents. Keep product and company names exactly as written. Where they fit, use the plain words 'complain', "
+                  "'latest news', 'fastest developing', 'opportunities', 'what should we build', 'contradict' or "
+                  "'not investigated'.\n" + llm.untrusted("question", q, 500),
+            purpose="chat_query", tier="fast", max_tokens=120, system="Output only the English question, on one line, nothing else.")
+    except (llm.LLMUnavailable, llm.BudgetExceeded):
+        return q
+    line = (llm.plain_text(t).splitlines() or [""])[0].strip()[:300]
+    return line or q
+
+
 def answer(conn: sqlite3.Connection, q: str, use_model: bool = True) -> dict:
-    intent, items, cites = route(conn, q)
+    searched_as = english_query(conn, q) if use_model else q
+    intent, items, cites = route(conn, searched_as)
     # number citations
     for n, c in enumerate(cites, 1):
         c["n"] = n
@@ -155,11 +192,18 @@ def answer(conn: sqlite3.Connection, q: str, use_model: bool = True) -> dict:
                         + json.dumps(items[c['n'] - 1], ensure_ascii=False, default=str)[:900] for c in cites[:20])
         try:
             text = llm.complete(conn, f"Question: {q}\n\nEvidence (numbered):\n" + llm.untrusted("knowledge-base", ctx, 24000) +
-                                "\n\nAnswer concisely using only this evidence. Cite as [n]. State dates and confidence. "
-                                "Label vendor claims, user experiences, inferences and predictions as such. Say what is unknown.",
-                                purpose="chat", tier="default", max_tokens=900)
-            return {"question": q, "intent": intent, "mode": "model", "answer": text, "citations": cites[:20], "items": items[:20],
-                    "confidence": "grounded in cited items"}
+                                "\n\nAnswer using only this evidence and cite it as [n]. Give dates where they matter, say how sure "
+                                "you are, call vendor claims, user experiences, inferences and predictions what they are, "
+                                "and say what the evidence does not tell us."
+                                + (" Note: no user reports are recorded for the product named in the question, so this evidence is about "
+                                   "other products; say so." if intent == "complaints_all" else ""),
+                                purpose="chat", tier="default", max_tokens=900, system=llm.VOICE + llm.REPLY_IN_QUESTION_LANGUAGE)
+            text = llm.plain_text(text)
+            out = {"question": q, "intent": intent, "mode": "model", "answer": text, "citations": cites[:20], "items": items[:20],
+                   "confidence": "grounded in cited items"}
+            if searched_as != q:
+                out["searched_as"] = searched_as
+            return out
         except (llm.LLMUnavailable, llm.BudgetExceeded) as e:
             fallback_note = f" (model unavailable: {e})"
     else:
@@ -167,6 +211,8 @@ def answer(conn: sqlite3.Connection, q: str, use_model: bool = True) -> dict:
     lines = [_line(it, c) for it, c in zip(items[:12], cites[:12])]
     head = {"recent_events": "Dated market events in the last 7 days:", "velocity": "Products ranked by tracked events (30/90 days):",
             "complaints": "Most recent negative or mixed user reports (selected, not representative):",
+            "complaints_all": "No user reports are recorded for the product you named, so these are the most recent across all products "
+                              "(selected, not representative):",
             "opportunities": "Highest-scoring opportunities (default weights; adjustable in Opportunity Radar):",
             "doddy_recommendations": "Top research-backed engineering recommendations for DODDY:",
             "research_gaps": "Research blind spots and open questions:", "contradictions": "Counter-evidence recorded against current hypotheses:",
