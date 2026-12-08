@@ -302,3 +302,35 @@ def test_a_value_that_flips_back_is_labelled_as_varying_not_as_another_change(co
     from doddy_os.intel.landscape import NOT_A_MARKET_CHANGE_SQL
     n = conn.execute(f"SELECT COUNT(*) FROM changes c WHERE c.origin='landscape:alternating' AND {NOT_A_MARKET_CHANGE_SQL}").fetchone()[0]
     assert n == 0  # alternation stays out of the global feed and the briefing
+
+
+def test_new_wording_for_the_same_assessment_is_reworded_not_a_vendor_change(conn, fake_web):
+    web, _ = fake_web
+    L.refresh(conn)
+    web["https://acme.example/"] = "<html><body><p>Your AI employee in Slack. It remembers what you like.</p></body></html>"
+    s = L.refresh(conn)
+    assert s["reworded"] >= 1 and s["changed"] == s["reworded"]  # the memory cell is still stated: only the quote changed
+    assert L.changes(conn) == []                                  # no vendor change
+    assert "agent_builders:memory" in [c["key"] for c in L.changes(conn, kinds=("reworded",))]
+    from doddy_os.intel.landscape import NOT_A_MARKET_CHANGE_SQL
+    assert conn.execute(f"SELECT COUNT(*) FROM changes c WHERE c.origin='landscape:reworded' AND {NOT_A_MARKET_CHANGE_SQL}").fetchone()[0] == 0
+    mem = next(c for c in L.matrix(conn)["companies"] if c["slug"] == "acme")["cells"]["memory"]
+    assert mem["stated"] and "what you like" in mem["quotes"][0]["text"]  # the store keeps the latest wording
+
+
+def test_browser_tab_state_is_not_agent_memory():
+    # seen live on docs.gumloop.com (2026-12-08): the browser extension keeps tabs, which says nothing about the agent's memory
+    assert "memory" not in stated(cells("Gumloop remembers your open tabs for each agent."))
+    assert "memory" in stated(cells("Your agent remembers your preferences across conversations."))
+
+
+def test_a_rule_change_re_assesses_only_that_dimension(conn, fake_web, monkeypatch):
+    import re as _re
+    L.refresh(conn)
+    # tighten the memory rule (as the 2026-12-08 browser-tabs fix did): its fingerprint changes, the others do not
+    monkeypatch.setitem(L.EXCLUDE, "memory", _re.compile(r"\bpreferences\b", _re.I))
+    monkeypatch.setitem(L.RULES, "memory", L._rules_fingerprint("memory"))
+    s = L.refresh(conn)
+    assert s["reassessed"] == 1 and s["changed"] == 1          # only the memory cell, and not as a vendor change
+    assert L.changes(conn) == []
+    assert [c["key"] for c in L.changes(conn, kinds=("reassessed",))] == ["agent_builders:memory"]

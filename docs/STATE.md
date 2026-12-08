@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 168 passed |
+| Backend tests (`pytest -q tests`) | 171 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -42,10 +42,18 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - First reads, and changes caused by a method or page-list change, are logged as `first_recorded` or `reassessed`, not as vendor changes. They stay out of `/api/changes` and the briefing.
     - A seed `entity_id` missing from the store falls back to a platform entity.
     - **Price tests.** A cell that goes back to a value it held in the last 30 days is logged as `alternating` (origin `landscape:alternating`, significance 0.2), not as another vendor change. The matrix marks it with "~", and the drawer lists the values seen. Like reassessments, it stays out of the global change feed and the briefing. The flip away from a value is still a vendor change the first time, because one read can't tell a test from a decision.
+    - **Rewordings.** A cell whose assessment is unchanged (stated, value, in progress) but whose quoted wording differs is logged as `reworded` (origin `landscape:reworded`). It stays out of the vendor-change view, the global feed and the briefing. Before this, one Lindy page variant put 8 wording-only rows into the global feed; those were relabelled, with an audit entry each.
+    - **Rule fingerprints.** Every observation records a fingerprint of the patterns that decide its dimension. A pattern fix re-assesses only that dimension's cells instead of showing as a vendor change. The first read with fingerprints (#84) re-assessed all 225 cells once.
+  - **Coverage (2026-12-08).** Added the vendor's own product, docs, security and integrations pages for Gumloop, Agentforce, Dust and n8n. Each was chosen from links on the vendor's own pages; no customer stories.
+    - Stated cells: Gumloop 4 → 8, Agentforce 3 → 6, Dust 5 → 7, n8n 7 → 9.
+    - Rejected: Gemini Enterprise's connectors page redirects to another domain and was refused; n8n's privacy page describes telemetry, which read as "triggers" and "memory" (2 false positives).
+    - Fixed: "remembers your open tabs" no longer counts as memory.
   - **Live reads on 2026-12-08** (robots.txt honoured throughout):
     - #71: first read, 28 of 28 pages.
     - #73: 29 of 29 pages.
     - #74 (method v2): 29 of 29 pages, 225 cells re-recorded as `reassessed`. The only vendor change in the log is Lindy's price.
+    - #83 (new pages): 41 of 42 pages, 75 cells re-assessed. Lindy served another variant: its price went back to $49.99/mo (a vendor change: the earlier $49.99 was read under method v1) and "describe to build" became stated. The other 8 Lindy rows were wording only.
+    - #84 (rule fingerprints): 40 of 40 pages, 225 cells re-assessed, no vendor changes.
     - Two #73 rows caused by my own seed and regex edits (Viktor, Copilot Studio) were relabelled `reassessed`, with an audit-log entry each.
   - Live signals seen:
     - Relay.app says it shut down in September 2026.
@@ -53,7 +61,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
     - MindStudio says it is now Remy.
     - Viktor states "SOC 2 Type 1" and says its Type II audit is in progress.
     - Lindy's pricing page alternated between $29.99/mo and $49.99/mo across reads.
-  - Tested by `tests/test_landscape.py` (17 tests, including every audit probe and alternation) and e2e (in-progress cell drawer; vendor-changes-only feed). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
+  - Tested by `tests/test_landscape.py` (21 tests, including every audit probe, alternation, rewording and rule fingerprints) and e2e (in-progress cell drawer; vendor-changes-only feed). No live cell has alternated under method v2 yet, so the "~" marker has only been seen in tests.
 - **Exa ready for a key.** Exa turns on when `EXA_API_KEY` is set, or when a network secret for `api.exa.ai` (header `x-api-key`) reaches it, verified by `python -m doddy_os check-providers`, `POST /api/research/providers/check` or the "Check Exa key" button. Without a key, Exa answers 401 or 402 (an offer to pay per request), and the app records "no key". It never pays. The live check on 2026-12-08 reported `no_key`. Tested.
 - **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.

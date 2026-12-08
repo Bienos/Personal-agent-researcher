@@ -28,8 +28,9 @@ from ..store import record_observation, upsert_entity, upsert_source
 
 SEEDS = {"agent_builders": ROOT / "server" / "seed" / "agent_builders.json"}
 ORIGIN = "landscape"
-ORIGIN_REASSESSED = "landscape:reassessed"  # a cell changed because the method or the page list changed, not the vendor
+ORIGIN_REASSESSED = "landscape:reassessed"  # a cell changed because the method, the page list or its rules changed, not the vendor
 ORIGIN_ALTERNATING = "landscape:alternating"  # the page went back to a value it showed recently (an A/B test or page variant)
+ORIGIN_REWORDED = "landscape:reworded"  # same assessment (stated, value, in progress), only the quoted wording differs
 ALTERNATION_DAYS = 30
 METHOD = "landscape:v2"
 MAX_QUOTES = 3
@@ -122,7 +123,8 @@ NO_NEGATION = {"entry_price", "integrations", "lifecycle"}  # "not per seat", "n
 NO_HEDGE = {"lifecycle"}
 EXCLUDE = {  # sentence-level exclusions for a dimension (seen live or in the audit probes)
     "integrations": _rx(r"(?<![-\w])(built|created|made|launched|published|generated)\b|\bup to\b|\btop \d|\blimits?\b|\bmax(imum)?\b"),
-    "memory": _rx(r"\b\d+\s?(gb|mb|tb|gib)\b|\bram\b|\bmemory (usage|limits?|leaks?)\b"),
+    # hardware memory, and browser state ("remembers your open tabs", seen live on gumloop.com 2026-12-08)
+    "memory": _rx(r"\b\d+\s?(gb|mb|tb|gib)\b|\bram\b|\bmemory (usage|limits?|leaks?)\b|\b(open )?tabs?\b"),
     "entry_price": _rx(r"\b(save|saving|savings|discount\w*|add-?ons?|add on|additional|extra|top[- ]?ups?|overages?|valued at|raised|funding)\b|%\s*off\b"),
 }
 INTEGRATION_CONTEXT = _rx(r"\b(connect\w*|integrat\w*|works? (with|across)|across|plugs? into|syncs? with|talks? to)\b")
@@ -136,6 +138,20 @@ NOT_A_NEW_NAME = {"Available", "Live", "Generally", "Open", "Part", "Free", "Inc
                   "Certified", "In", "On", "The", "Also", "Even", "Here", "Ready", "Powered", "Faster", "Better", "Smarter", "Easier",
                   "Cheaper", "More", "Fully", "Officially", "Native", "Built", "Available."}
 PER_RANK = {"month": 0, "user": 1, "seat": 1, "member": 1, "pack/month": 2}
+
+
+def _rules_fingerprint(did: str) -> str:
+    """A fingerprint of the patterns that decide one dimension: its own pattern and exclusion, which guards apply to it,
+    and the guards every dimension shares. METHOD covers the code; this covers the patterns. A cell whose fingerprint
+    changed is re-assessed rather than reported as a vendor change, and only that dimension's cells are affected."""
+    pat = next(rx for d, _l, _h, rx in DIMENSIONS if d == did)
+    shared = [NEGATION, NOT_NEGATION, HEDGE, QUOTED, BOUNDARY, INTEGRATION_CONTEXT, PLAN_WORDS, VOICE]
+    parts = [pat.pattern, EXCLUDE[did].pattern if did in EXCLUDE else "", str(did in NO_NEGATION), str(did in NO_HEDGE), CHAT,
+             json.dumps(sorted(NOT_A_NEW_NAME))] + [r.pattern for r in shared]
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:12]
+
+
+RULES = {d[0]: _rules_fingerprint(d[0]) for d in DIMENSIONS}
 CUR_RANK = {"$": 0, "€": 1, "£": 2}
 
 
@@ -413,7 +429,7 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
     companies = ensure_entities(conn, landscape)
     robots: dict = {}
     summary = {"landscape": landscape, "companies": 0, "pages_ok": 0, "pages_failed": 0, "robots_disallowed": 0, "robots_unavailable": 0,
-               "added": 0, "changed": 0, "unchanged": 0, "reassessed": 0, "alternating": 0, "kept_page_failed": 0, "skipped_no_pages": [], "at": now_iso()}
+               "added": 0, "changed": 0, "unchanged": 0, "reassessed": 0, "alternating": 0, "reworded": 0, "kept_page_failed": 0, "skipped_no_pages": [], "at": now_iso()}
     state = _read_state(conn, landscape)
     for c in companies:
         if only and c["slug"] not in only:
@@ -471,18 +487,20 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
                     summary["kept_page_failed"] += 1  # the page that said it was not read this time: keep what it said
                     continue
                 flip = (pv.get("stated"), pv.get("value"), pv.get("pending_only")) != (cell["stated"], cell["value"], cell["pending_only"])
-                method_changed = bool(prev) and (pv.get("method"), pv.get("pages_hash")) != (METHOD, pages_hash)
+                method_changed = bool(prev) and (pv.get("method"), pv.get("pages_hash"), pv.get("rules")) != (METHOD, pages_hash, RULES[did])
                 if not prev:
                     sig, origin = 0.1, ORIGIN  # first recorded: a baseline, not a vendor change
                 elif method_changed:
                     sig, origin = 0.15, ORIGIN_REASSESSED
                 elif flip and _seen_recently(conn, c["id"], key, cell):
                     sig, origin = 0.2, ORIGIN_ALTERNATING  # back to a recent value: the page varies between reads
+                elif not flip:
+                    sig, origin = 0.1, ORIGIN_REWORDED  # copy edits and page variants: kept in history, not a vendor change
                 else:
-                    sig, origin = ((0.7 if did == "lifecycle" else 0.55) if flip else 0.15), ORIGIN
+                    sig, origin = (0.7 if did == "lifecycle" else 0.55), ORIGIN
                 category, status = _category(cell)
                 urls = sorted({q["url"] for q in cell["quotes"] + cell.get("pending", [])}) or ok_urls
-                st = record_observation(conn, c["id"], f"landscape.{landscape}", key, {**cell, "method": METHOD, "pages_hash": pages_hash},
+                st = record_observation(conn, c["id"], f"landscape.{landscape}", key, {**cell, "method": METHOD, "pages_hash": pages_hash, "rules": RULES[did]},
                                         category=category, origin=origin, status=status, source_urls=urls, as_of=read_at[:10],
                                         extra={"pages_checked": checked}, significance=sig)
                 summary[st] += 1
@@ -490,6 +508,8 @@ def refresh(conn: sqlite3.Connection, landscape: str = "agent_builders", only: l
                     summary["reassessed"] += 1
                 if st == "changed" and origin == ORIGIN_ALTERNATING:
                     summary["alternating"] += 1
+                if st == "changed" and origin == ORIGIN_REWORDED:
+                    summary["reworded"] += 1
     state["at"] = summary["at"]
     conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                  (f"landscape_read:{landscape}", json.dumps(state)))
@@ -515,6 +535,7 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
                 continue
             v.pop("method", None)
             v.pop("pages_hash", None)
+            v.pop("rules", None)
             cells[dim] = {**v, "category": r["category"], "status": r["status"], "as_of": r["as_of"], "since": r["valid_from"],
                           "source_urls": loads(r["source_urls"], [])}
             if var := _variants(conn, eid, r["key"]):
@@ -536,26 +557,28 @@ def matrix(conn: sqlite3.Connection, landscape: str = "agent_builders") -> dict:
                     "not mean the product lacks it. No model was used and nothing is scored or ranked."}
 
 
-CHANGE_KINDS = ("vendor_change", "first_recorded", "reassessed", "alternating")
+CHANGE_KINDS = ("vendor_change", "first_recorded", "reassessed", "alternating", "reworded")
 
 
 def changes(conn: sqlite3.Connection, landscape: str = "agent_builders", limit: int = 100,
             kinds: tuple[str, ...] = ("vendor_change",)) -> list[dict]:
     """The landscape's change log. kind: vendor_change (a later read of the same pages, with the same method, found something
-    different), first_recorded (the first read of a cell), reassessed (the method or the page list changed), alternating
-    (the page went back to a value it showed recently: likely an A/B test or a page variant)."""
+    different), first_recorded (the first read of a cell), reassessed (the method, the page list or the dimension's rules changed), alternating
+    (the page went back to a value it showed recently: likely an A/B test or a page variant), reworded (same assessment,
+    different quoted wording)."""
     from ..db import rows
     kinds = tuple(k for k in kinds if k in CHANGE_KINDS) or ("vendor_change",)
     marks = ",".join("?" * len(kinds))
     return rows(conn.execute(f"""SELECT * FROM (
                                    SELECT c.entity_id, e.name, c.key, c.change_type, c.old_value, c.new_value, c.significance, c.detected_at,
-                                          c.source_urls, CASE WHEN c.origin=? THEN 'reassessed' WHEN c.origin=? THEN 'alternating' WHEN c.change_type='added' THEN 'first_recorded'
+                                          c.source_urls, CASE WHEN c.origin=? THEN 'reassessed' WHEN c.origin=? THEN 'alternating' WHEN c.origin=? THEN 'reworded'
+                                          WHEN c.change_type='added' THEN 'first_recorded'
                                           ELSE 'vendor_change' END AS kind, c.id AS cid
                                    FROM changes c JOIN entities e ON e.id=c.entity_id
                                    WHERE c.origin LIKE 'landscape%' AND c.key LIKE ? AND c.key != ?
                                    AND NOT (c.change_type='added' AND c.new_value LIKE '[not\\_stated]%' ESCAPE '\\'))
                                  WHERE kind IN ({marks}) ORDER BY cid DESC LIMIT ?""",
-                             (ORIGIN_REASSESSED, ORIGIN_ALTERNATING, f"{landscape}:%", f"{landscape}:_coverage", *kinds, min(limit, 500))),
+                             (ORIGIN_REASSESSED, ORIGIN_ALTERNATING, ORIGIN_REWORDED, f"{landscape}:%", f"{landscape}:_coverage", *kinds, min(limit, 500))),
                 ("source_urls",))
 
 

@@ -24,7 +24,9 @@ The founder asked for a comparison of companies where you can create AI agents, 
   - The first read of a cell is significance 0.1.
   - Only a later read of the same pages with the same method is a vendor change.
   - A value that returns to one the cell held in the last 30 days is logged as `landscape:alternating` (a likely A/B test or page variant), not as another vendor change.
-  - Reassessments, alternations, first reads, coverage updates and "not stated" results stay out of the global change feed and the briefing.
+  - A change in the quoted wording alone, with the same assessment, is logged as `landscape:reworded`.
+  - Each observation also records a fingerprint of its dimension's patterns, so a pattern fix re-assesses only that dimension.
+  - Reassessments, alternations, rewordings, first reads, coverage updates and "not stated" results stay out of the global change feed and the briefing.
 - **Partial failures keep the past.** A cell whose quoted page could not be read keeps its previous observation. Coverage, with each page's status, is always recorded.
 - **Fetch limits.** robots.txt that answers 5xx or cannot be reached means the page is not read this run. A redirect to another registrable domain is refused.
 - **No model, no scores, no ranking.** The page shows quotes. Nothing is combined into a score.

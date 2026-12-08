@@ -23,7 +23,7 @@ type Matrix = {
 };
 type Change = {
   entity_id: string; name: string; key: string; change_type: string; old_value?: string | null; new_value?: string | null;
-  detected_at: string; source_urls: string[]; kind: "vendor_change" | "first_recorded" | "reassessed" | "alternating";
+  detected_at: string; source_urls: string[]; kind: "vendor_change" | "first_recorded" | "reassessed" | "alternating" | "reworded";
 };
 
 const SHORT: Record<string, string> = {
@@ -32,12 +32,13 @@ const SHORT: Record<string, string> = {
   self_host_open: "Self-host / OSS", model_choice: "Several models", compliance: "Compliance", free_start: "Free start",
   entry_price: "Lowest price", lifecycle: "Lifecycle",
 };
-const KIND_LABEL: Record<Change["kind"], string> = { vendor_change: "vendor change", first_recorded: "first recorded", reassessed: "re-assessed", alternating: "varies between reads" };
+const KIND_LABEL: Record<Change["kind"], string> = { vendor_change: "vendor change", first_recorded: "first recorded", reassessed: "re-assessed", alternating: "varies between reads", reworded: "reworded" };
 const KIND_HELP: Record<Change["kind"], string> = {
   vendor_change: "A later read of the same pages, with the same method, found something different.",
   first_recorded: "The first time this cell was read. Not a change by the vendor.",
   reassessed: "The reading method or the list of pages changed. Not a change by the vendor.",
   alternating: "The page went back to a value it showed recently: likely an A/B test or a page variant, not a decision.",
+  reworded: "Same assessment, different wording on the page: a copy edit or a page variant. Not a vendor change.",
 };
 
 function priceText(v: any): string {
@@ -84,7 +85,7 @@ function parseChange(v?: string | null): string {
 export default function AgentBuilders() {
   const q = useApi<Matrix>("/api/landscapes/agent_builders");
   const [showAll, setShowAll] = useState(false);
-  const kinds = showAll ? "vendor_change,first_recorded,reassessed,alternating" : "vendor_change";
+  const kinds = showAll ? "vendor_change,first_recorded,reassessed,alternating,reworded" : "vendor_change";
   const ch = useApi<{ items: Change[] }>(`/api/landscapes/agent_builders/changes?limit=40&kinds=${kinds}`);
   const refresh = useApiMutation("POST", () => "/api/landscapes/agent_builders/refresh", ["/api/jobs"]);
   const [text, setText] = useState("");
@@ -172,7 +173,7 @@ export default function AgentBuilders() {
               </Card>
               <Card title="What changed" subtitle={showAll ? "All entries, including first reads and re-assessments after a method change." : "Vendor changes only: a later read of the same pages, with the same method, found something different. Old values are kept."}
                 actions={<label className="inline-flex items-center gap-1.5 text-[12.5px] text-dim">
-                  <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> include first reads and re-assessments</label>}>
+                  <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> include first reads, re-assessments and rewordings</label>}>
                 <Q q={ch} rows={4}>
                   {(cd) => !cd.items.length ? <div className="text-[13px] text-dim">No vendor changes yet. A change appears when a later read of the same pages finds different wording, prices or status.</div> : (
                     <ul className="space-y-1.5 text-[12.5px]" data-testid="landscape-changes">

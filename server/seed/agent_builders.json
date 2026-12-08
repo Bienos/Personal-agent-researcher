@@ -52,7 +52,10 @@
       "kind": "automation platform",
       "pages": [
         "https://www.gumloop.com",
-        "https://www.gumloop.com/pricing"
+        "https://www.gumloop.com/pricing",
+        "https://www.gumloop.com/connectors",
+        "https://docs.gumloop.com/core-concepts/agents",
+        "https://www.gumloop.com/enterprise"
       ]
     },
     {
@@ -82,7 +85,9 @@
       "kind": "workflow automation platform",
       "pages": [
         "https://n8n.io",
-        "https://n8n.io/pricing/"
+        "https://n8n.io/pricing/",
+        "https://n8n.io/enterprise",
+        "https://docs.n8n.io/build/ways-of-building-workflows/n8n-assistant"
       ]
     },
     {
@@ -92,7 +97,10 @@
       "kind": "AI agent platform",
       "pages": [
         "https://dust.tt",
-        "https://dust.tt/home/pricing"
+        "https://dust.tt/home/pricing",
+        "https://dust.tt/home/product",
+        "https://dust.tt/home/security",
+        "https://dust.tt/integrations"
       ]
     },
     {
@@ -112,7 +120,10 @@
       "kind": "enterprise platform",
       "pages": [
         "https://www.salesforce.com/agentforce/",
-        "https://www.salesforce.com/agentforce/pricing/"
+        "https://www.salesforce.com/agentforce/pricing/",
+        "https://www.salesforce.com/agentforce/agent-builder",
+        "https://www.salesforce.com/agentforce/how-it-works",
+        "https://www.salesforce.com/agentforce/mcp-support"
       ]
     },
     {

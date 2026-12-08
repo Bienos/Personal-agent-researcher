@@ -3,7 +3,9 @@
 Ordered by value. Pick the first unblocked item. Move it to `docs/STATE.md` only once a test or the browser shows it working.
 
 ## Next (unblocked)
-1. **Landscape coverage.** Add each company's docs or features page where marketing pages are thin (Gumloop, Gemini Enterprise), and consider tracking `platform` entities in research mentions once alias ambiguity is handled ("Dust", "Relay", "Viktor" are common words or names).
+1. **Landscape coverage, continued.**
+   - Gemini Enterprise and Copilot Studio still have thin pages. Gemini's connectors page redirects off-site, and Copilot Studio's candidate product page may be the same page after a redirect; find on-domain docs pages for both.
+   - Consider tracking `platform` entities in research mentions once alias ambiguity is handled ("Dust", "Relay", "Viktor" are common words or names).
 2. **Landscape audit leftovers.**
    - A per-company inclusion quote (why each company is in the list).
    - The roundup pages in "Found via" are not read; reading them would let the selection cite its sources directly.
