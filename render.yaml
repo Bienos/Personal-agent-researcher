@@ -11,7 +11,6 @@ services:
   - type: web
     name: doddy-intelligence-os
     runtime: docker
-    repo: https://github.com/Bienos/personal-agent-researcher
     branch: claude/doddy-intelligence-os-rwiasg
     region: frankfurt
     plan: starter
