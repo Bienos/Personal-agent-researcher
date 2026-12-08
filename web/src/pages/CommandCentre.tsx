@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useApi, useApiMutation } from "../lib/api";
 import { fmtAgo, fmtDate } from "../lib/format";
 import { Badge, Bar, Button, Card, CategoryPill, Empty, Note, PageHeader, Q, SourceLink, Stat } from "../components/ui";
+import { FounderQuestions } from "./ops/Founder";
 
 export default function CommandCentre() {
   const q = useApi<any>("/api/overview", { refetchInterval: 30_000 });
@@ -13,6 +14,7 @@ export default function CommandCentre() {
         subtitle="Daily briefing, significant changes, opportunities, threats and research activity across the personal-agent market."
         actions={<Button onClick={() => gen.mutate({} as any)} disabled={gen.isPending}><RefreshCw size={13} className={gen.isPending ? "animate-spin" : ""} />Regenerate briefing</Button>} />
       {gen.error && <div className="mb-3"><Note>Briefing generation failed: {gen.error.message}</Note></div>}
+      <div className="mb-4"><FounderQuestions /></div>
       <Q q={q} rows={8}>
         {(d) => {
           const b = d.briefing;

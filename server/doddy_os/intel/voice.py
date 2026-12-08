@@ -18,6 +18,8 @@ from .. import embed
 from ..db import dumps, now_iso, tx
 from .taxonomy import classify_failures
 
+GENERIC = {"built", "build", "using", "use", "used", "like", "just", "really", "thing", "things", "people", "way", "time", "make",
+           "want", "need", "got", "get", "going", "know", "think", "app", "apps", "tool", "tools", "problem", "every", "everything"}
 DIST = {"complaint": 0.55, "demand": 0.6}  # cosine distance thresholds (1 - similarity)
 
 
@@ -33,7 +35,17 @@ def _label(texts_by_cluster: list[list[str]]) -> list[list[str]]:
     out = []
     for i in range(X.shape[0]):
         row = X[i].toarray()[0]
-        out.append([str(t) for t in terms[np.argsort(-row)[:5]] if row[np.argsort(-row)[0]] > 0])
+        picked: list[str] = []
+        for t in terms[np.argsort(-row)]:
+            if row[list(terms).index(t)] <= 0 or len(picked) == 5:
+                break
+            t = str(t)
+            if t in GENERIC or any(w in GENERIC for w in t.split()):
+                continue
+            if any(t[:5] == p[:5] or t in p or p in t for p in picked):  # forget/forgets, weekly/weekly allowance
+                continue
+            picked.append(t)
+        out.append(picked)
     return out
 
 

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from . import jobs
 from .db import audit, now_iso, rows
-from .intel import forecast, voice
+from .intel import forecast, founder, voice
 from .research import agents
 from .research.monitors import KINDS
 
@@ -261,3 +261,10 @@ def forecasts_run(actor=Depends(_w), conn=Depends(_db)):
     audit(conn, actor, "forecast.run", None, r)
     return r
 
+
+
+# --------------------------------------------------------------------------- founder questions
+@router.get("/api/founder")
+def founder_questions(conn=Depends(_db)):
+    return {"questions": founder.answers(conn), "generated_at": now_iso(),
+            "note": "Computed from stored data on request; every item links to its source or to the workspace holding the evidence."}

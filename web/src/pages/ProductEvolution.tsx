@@ -54,7 +54,8 @@ export default function ProductEvolution() {
                             <td><button className="hover:underline text-left font-medium" onClick={() => { set("products", slugOf(v.product_id)); setTab("timeline"); }}>{v.product}</button></td>
                             <td className="num">{v.events_30d}</td>
                             <td className="num">{v.events_90d}</td>
-                            <td className="num"><span className={v.acceleration > 2 ? "text-emerald-500" : v.acceleration < 0.75 ? "text-red-500" : ""}>{v.acceleration.toFixed(1)}×</span>
+                            <td className="num">{v.acceleration === null || v.acceleration === undefined ? <span className="text-faint" title="No events before the last 30 days are tracked, so there is no baseline">—</span> :
+                              <span className={v.acceleration > 2 ? "text-emerald-500" : v.acceleration < 0.75 ? "text-red-500" : ""}>{v.acceleration.toFixed(1)}×</span>}
                               {v.events_90d === v.events_30d && <span className="text-faint" title="no events in prior 60d"> *</span>}</td>
                             <td><div className="flex flex-wrap gap-1">{Object.entries(v.by_kind).map(([k, n]) => <Badge key={k} color={KIND_META[k]?.color}>{k} {String(n)}</Badge>)}</div></td>
                           </tr>

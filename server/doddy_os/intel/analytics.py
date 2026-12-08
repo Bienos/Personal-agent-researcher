@@ -105,7 +105,8 @@ def velocity(conn: sqlite3.Connection, days: int = 90) -> list[dict]:
         if age <= 30:
             c30[r["entity_id"]] += 1
     return sorted([{"product_id": k, "product": names[k], "events_30d": c30[k], "events_90d": c90[k], "by_kind": dict(kinds[k]),
-                    "acceleration": round(c30[k] / max(0.5, (c90[k] - c30[k]) / 2), 2)} for k in c90],
+                    # 30-day rate vs the prior 60 days' monthly rate; None without a baseline (no earlier events), never a fake ratio
+                    "acceleration": round(c30[k] / ((c90[k] - c30[k]) / 2), 2) if c90[k] > c30[k] else None} for k in c90],
                   key=lambda x: (-x["events_30d"], -x["events_90d"]))
 
 

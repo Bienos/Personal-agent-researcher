@@ -46,13 +46,32 @@ await page.keyboard.press("Escape");
 
 // chat (⌘J)
 await page.keyboard.press("Control+j");
-const box = page.getByLabel("Question");
+const box = page.getByLabel("Question", { exact: true });
 await box.fill("What are users complaining about?");
 await box.press("Enter");
 await page.waitForTimeout(2500);
 check((await page.locator("aside a[href^='http']").count()) > 0, "chat answer shows source citations");
 await page.keyboard.press("Escape");
 check((await page.locator('aside[aria-label="Ask the intelligence base"]').count()) === 0, "Escape closes the chat panel");
+
+// founder questions on the home page, and charts actually draw (tree-shaken ECharts registry)
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.waitForSelector('section[aria-label="Founder questions"]', { timeout: 15000 });
+check((await page.locator('section[aria-label="Founder questions"] h2').count()) === 6, "home answers six founder questions with evidence links");
+const CHART_ROUTES = { "/market": [1], "/capabilities": [1], "/evolution": [1, "Velocity"], "/evolution#conv": [1, "Convergence"], "/failures": [1],
+  "/graph": [1], "/economics": [1], "/research-ops#prov": [1, "Provider yield"], "/opportunities": [1], "/open-source": [1], "/doddy": [1] };
+for (const [key, [min, tab]] of Object.entries(CHART_ROUTES)) {
+  const r = key.split("#")[0];
+  const errs = [];
+  const h = (m) => { if (m.type() === "error" || /ECharts|not (imported|registered)/i.test(m.text())) errs.push(m.text().slice(0, 120)); };
+  page.on("console", h);
+  await page.goto(BASE + r, { waitUntil: "networkidle" });
+  if (tab) await page.getByRole("tab", { name: tab }).click();
+  await page.waitForTimeout(800);
+  const drawn = await page.locator('div[role="img"] canvas').count();
+  page.off("console", h);
+  check(drawn >= min && errs.length === 0, `${r}${tab ? " › " + tab : ""} draws ${drawn} chart(s)${errs.length ? " — " + errs.join(" | ") : ""}`);
+}
 
 // research ops: monitors, claims drawer, contradictions, question tree drawer
 await page.goto(BASE + "/research-ops", { waitUntil: "networkidle" });

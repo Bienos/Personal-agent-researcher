@@ -1,6 +1,18 @@
-import ReactECharts from "echarts-for-react";
+import ReactEChartsCore from "echarts-for-react/lib/core";
+import { BarChart, GraphChart, HeatmapChart, LineChart, PieChart, RadarChart, ScatterChart } from "echarts/charts";
+import {
+  AriaComponent, DatasetComponent, GridComponent, LegendComponent, MarkLineComponent, RadarComponent, TitleComponent,
+  TooltipComponent, VisualMapComponent,
+} from "echarts/components";
+import * as echarts from "echarts/core";
+import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useState } from "react";
 import { PALETTE } from "../lib/format";
+
+// Tree-shaken registry: only the series and components the workspaces use (keeps the chart chunk small).
+// Adding a new series type or component to any chart requires registering it here.
+echarts.use([BarChart, LineChart, PieChart, ScatterChart, HeatmapChart, GraphChart, RadarChart, GridComponent, TooltipComponent,
+  LegendComponent, TitleComponent, VisualMapComponent, DatasetComponent, MarkLineComponent, RadarComponent, AriaComponent, CanvasRenderer]);
 
 function useThemeName() {
   const [t, setT] = useState(document.documentElement.dataset.theme || "dark");
@@ -39,7 +51,7 @@ export function Chart({ option, height = 300, onEvents, ariaLabel }: { option: a
   if (option.visualMap) merged.visualMap = Array.isArray(option.visualMap) ? option.visualMap.map(withInk) : withInk(option.visualMap);
   return (
     <div role="img" aria-label={ariaLabel}>
-      <ReactECharts option={merged} style={{ height, width: "100%" }} notMerge lazyUpdate onEvents={onEvents} opts={{ renderer: "canvas" }} />
+      <ReactEChartsCore echarts={echarts} option={merged} style={{ height, width: "100%" }} notMerge lazyUpdate onEvents={onEvents} opts={{ renderer: "canvas" }} />
     </div>
   );
 }
