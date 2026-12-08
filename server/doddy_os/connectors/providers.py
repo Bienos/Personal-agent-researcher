@@ -330,21 +330,88 @@ def stable_author(name: str | None) -> str | None:
     return hmac.new(pseudonym_key(), name.encode(), "sha256").hexdigest()[:12] if name else None
 
 
+# Provider state (e.g. "a key reached Exa through the environment proxy") lives in the meta table, cached here.
+_STATE: dict[str, dict] = {}
+
+
+def load_state(conn: sqlite3.Connection) -> dict[str, dict]:
+    import json
+    for k, v in conn.execute("SELECT key, value FROM meta WHERE key LIKE 'provider_state:%'"):
+        _STATE[k.split(":", 1)[1]] = json.loads(v)
+    return _STATE
+
+
+def set_state(conn: sqlite3.Connection, name: str, status: str, detail: str) -> dict:
+    import json
+    from ..db import now_iso
+    prev = _STATE.get(name) or {}
+    st = {"status": status, "detail": detail[:500], "checked_at": now_iso(),
+          "verified_at": now_iso() if status == "verified" else prev.get("verified_at")}
+    conn.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                 (f"provider_state:{name}", json.dumps(st)))
+    _STATE[name] = st
+    return st
+
+
 class Exa(Provider):
+    """Exa web search. The key comes from EXA_API_KEY, or from a network secret the environment's proxy injects into
+    requests to api.exa.ai (header x-api-key); in that case we send a placeholder the proxy replaces, and Exa is
+    enabled only after `check()` has seen a real answer. Without a key Exa answers 401 or 402 (an offer to pay per
+    request with x402); both count as "no key". This application never pays for a request on its own."""
     name, evidence_kind, cost_per_query_usd = "exa", "web", 0.005
-    needs = "EXA_API_KEY"
+    needs = ("Exa API key: set EXA_API_KEY, or save it as a network secret for api.exa.ai (header x-api-key), "
+             "then run `python -m doddy_os check-providers`")
+    URL = "https://api.exa.ai/search"
+    PLACEHOLDER = "injected-by-environment-proxy"
+    NO_KEY = {401: "no_key", 402: "payment_required", 403: "no_key"}
+
+    def mode(self) -> str | None:
+        if settings.exa_api_key:
+            return "env_key"
+        return "proxy_secret" if (_STATE.get("exa") or {}).get("status") == "verified" else None
 
     def available(self):
-        return bool(settings.exa_api_key)
+        return self.mode() is not None
+
+    def describe(self) -> dict:
+        return {**super().describe(), "mode": self.mode(), "state": _STATE.get("exa")}
+
+    def _post(self, body: dict, timeout: float = 60) -> httpx.Response:
+        return httpx.post(self.URL, headers={"x-api-key": settings.exa_api_key or self.PLACEHOLDER}, json=body, timeout=timeout)
+
+    def _no_key(self, conn, r: httpx.Response) -> dict:
+        status = self.NO_KEY[r.status_code]
+        why = ("Exa asked for payment per request (HTTP 402, x402); no key reached it. Nothing was paid."
+               if status == "payment_required" else f"Exa rejected the request (HTTP {r.status_code}): no valid key reached it.")
+        return set_state(conn, "exa", status, why)
+
+    def check(self, conn) -> dict:
+        """One minimal search (1 result, no contents) to see whether a key reaches Exa. Costs one request on that key."""
+        try:
+            r = self._post({"query": "personal AI agent", "numResults": 1}, timeout=30)
+        except httpx.HTTPError as e:
+            return set_state(conn, "exa", "error", f"{type(e).__name__}: {e}")
+        if r.status_code in self.NO_KEY:
+            return self._no_key(conn, r)
+        if r.status_code == 200 and isinstance(r.json().get("results"), list):
+            return set_state(conn, "exa", "verified", f"key accepted ({'EXA_API_KEY' if settings.exa_api_key else 'proxy network secret'})")
+        return set_state(conn, "exa", "error", f"unexpected HTTP {r.status_code}")
 
     def search(self, conn, query, limit=10):
         if not self.available():
             return []
-        r = httpx.post("https://api.exa.ai/search", headers={"x-api-key": settings.exa_api_key},
-                       json={"query": query, "numResults": limit, "contents": {"text": {"maxCharacters": 3000}}}, timeout=60)
+        r = self._post({"query": query, "numResults": limit, "contents": {"text": {"maxCharacters": 3000}}})
+        if r.status_code in self.NO_KEY:  # key removed or expired: stop using Exa until a check passes again
+            raise RuntimeError(self._no_key(conn, r)["detail"])
         r.raise_for_status()
         return [Item(x["url"], x.get("title") or x["url"], (x.get("publishedDate") or "")[:10] or None, x.get("text") or "",
                      "web", self.name, {"score": x.get("score")}) for x in r.json().get("results", [])]
+
+
+def check_providers(conn: sqlite3.Connection) -> dict:
+    """Checks the providers that need credentials. Only Exa today."""
+    load_state(conn)
+    return {"exa": PROVIDERS["exa"].check(conn)}
 
 
 class Disabled(Provider):

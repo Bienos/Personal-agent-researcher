@@ -15,7 +15,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 
-from ..connectors.providers import PROVIDERS, _terms
+from ..connectors.providers import PROVIDERS, _terms, load_state
 
 ROLES: dict[str, dict] = {
     "primary_hunter": {"label": "Primary-source hunter", "providers": ["vendor_feed", "web_page"],
@@ -85,6 +85,7 @@ def provider_yield(conn: sqlite3.Connection, provider: str) -> float:
 
 def plan(conn: sqlite3.Connection, question: dict, subject: dict | None, base_queries: list[str], depth: str = "standard",
          has_primary: bool = False) -> list[RoleRun]:
+    load_state(conn)  # e.g. an Exa key verified through the environment proxy
     roles = list(AREA_ROLES.get(question["area"], ["news_scout", "user_voice"]))
     if subject and subject.get("type") == "product":
         if has_primary and "primary_hunter" not in roles:

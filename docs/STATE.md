@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 139 passed |
+| Backend tests (`pytest -q tests`) | 148 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
@@ -25,6 +25,19 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
   - PAEval absence write-ups are no longer typed as capabilities.
 - **Job ownership.** A claim is identified by (worker id, attempt). Heartbeat, checkpoint, complete, fail and cancel only write while that claim still holds the job, so a worker whose lease expired cannot overwrite a job another worker took over (`LeaseLost`). The research pipeline extends its lease inside the long collect/extract stage. Tested by `test_stale_worker_cannot_overwrite_a_reclaimed_job` and `test_worker_stops_without_writing_when_its_lease_is_taken_over`, and by real metrics, forecast and research jobs run through the guarded path.
 - **Finding confidence.** Derived from how a claim was checked plus a step per agreeing independent domain (`pipeline.finding_confidence`). An uncorroborated vendor statement (0.55) now ranks below a third-party claim that independent domains confirm (0.68 with one, 0.76 with two). Tested; live research run #70 stored findings on the new scale.
+- **Agent-builder comparison** (ADR 0008; page `/agent-builders`, API `/api/landscapes/agent_builders`).
+  - 15 platforms: Viktor and comparables, chosen from cited search results.
+  - 15 dimensions, each filled only from quoted sentences on the vendor's own pages (`vendor_claim`). A dash means "not stated on the pages checked".
+  - First live read on 2026-12-08 (job #71): 28 of 28 pages read, robots.txt honoured, 225 observations.
+  - Second read (job #73, after adding viktor.com/startups.md and widening the price phrasings): 29 of 29 pages, 3 changes logged (Copilot Studio $200/pack/month, Lindy $49.99/mo, Viktor "$100 a month" Team plan), 222 unchanged.
+  - The "What changed" feed hides first reads that found nothing stated, so it shows real changes and first statements only.
+  - Live signals seen:
+    - Relay.app says it shut down in September 2026.
+    - OpenAI says it is winding down Agent Builder (gone from 30 Nov 2026).
+    - MindStudio says it is now Remy.
+    - Lindy's pricing page alternated between $29.99/mo and $49.99/mo across consecutive fetches.
+  - Tested by `tests/test_landscape.py` (8 tests: price phrasings seen live, live false positives, testimonial fallback, robots, history on change, failed fetch keeps the past, API guard).
+- **Exa ready for a key.** Exa turns on when `EXA_API_KEY` is set, or when a network secret for `api.exa.ai` (header `x-api-key`) reaches it, verified by `python -m doddy_os check-providers`, `POST /api/research/providers/check` or the "Check Exa key" button. Without a key, Exa answers 401 or 402 (an offer to pay per request), and the app records "no key". It never pays. The live check on 2026-12-08 reported `no_key`. Tested.
 - **Forecasts.** `cadence:v2` (Gamma-Poisson on event-days), `adoption:v1`, `momentum:v1`. No look-ahead; one open prediction per target; Brier score and calibration per method.
 - **Consumer intelligence.** Complaint and demand clustering with growth matched on members.
 - **Security** (ADR 0007): token-gated API, loopback default bind, CSP, SSRF guard, defused untrusted wrapper, approval-gated model follow-ups, http(s)-only links, keyed pseudonyms, bounded inputs, audited writes.
@@ -73,7 +86,7 @@ Forecasts after the run: `cadence:v2` made 6 predictions (p 0.36–0.95, each wi
 
 ## Blocked (needs a person, credentials or a policy change)
 - **No model key.** All synthesis, briefings and chat run in labelled deterministic mode. An Anthropic key can only be set as an environment variable in the environment settings, by the user (see the session report).
-- **Exa search.** The key request was declined, so Exa stays disabled.
+- **Exa search.** Wired and tested; waiting for the key (the user will provide it). Once it is saved, run the check and Exa joins research automatically.
 - **App Store reviews.** The iTunes Search/RSS endpoints return 403 from this environment. App Store monitors back off and report the error.
 - **GitHub web pages and `/repos` REST** are refused by the environment proxy; the search API works. GitHub-repo monitors use what is reachable.
 - **Reddit and Google Play** are disabled by their terms (ADR 0005).

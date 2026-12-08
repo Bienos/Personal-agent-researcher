@@ -12,6 +12,7 @@
 │   api_research.py  claims · contradictions · monitors · providers · question trees ·       │
 │                    forecasts · consumer clusters · founder questions · approve/reject      │
 │   api_engineering.py  DODDY engineering intelligence · evaluation lab v2 · proposals      │
+│   intel/landscape.py  comparison landscapes (agent builders) from quoted vendor pages     │
 │   intel/*  analytics · opportunities · briefing · chat · metrics · forecast · voice ·      │
 │            founder · doddy · evallab · evaltasks · engineering · arch_compare · proposals │
 │   search.py  FTS5 bm25 + LSA semantic, fused with RRF                                      │
@@ -56,6 +57,8 @@
    It scores each by value of information: `VOI = importance × uncertainty × weight × (1+emerging) × (1+contradictions) × (0.6+0.8×area_yield)`. The top questions are enqueued.
    - Model-proposed follow-ups are stored with `needs_approval=1` and never run until a person approves them (`POST /api/research/questions/{id}/approve`).
    - Answered questions reopen only when their gap is detected again after 14 days, at reduced priority.
+Providers that need credentials report a key state. Exa is on with `EXA_API_KEY`, or after `check-providers` saw a proxy-injected network secret work. HTTP 401 or 402 means no key, and the app never pays.
+
 2. **Pipeline** (`pipeline.py`). Its steps:
    - formulate queries
    - retrieve internal knowledge first
@@ -101,6 +104,14 @@
 - **`momentum:v1`.** Log-linear trend.
 
 There is one open prediction per (entity, method, target). Resolution only uses data recorded after the prediction was made. Brier score and calibration are reported per method, never blended.
+
+## Comparison landscapes (ADR 0008)
+`intel/landscape.py` + `server/seed/<landscape>.json`. Each company's listed pages are fetched (SSRF guard, robots.txt honoured) and split into sentences. Each dimension's precision-first pattern picks the quotes, stored as `vendor_claim` observations keyed `<landscape>:<dimension>` (history on change).
+- No match means "not stated on the pages checked" (`unknown`).
+- Testimonials are a flagged fallback.
+- Prices count only on plan lines.
+- Companies are `platform` entities, so PAEval product views are unaffected.
+- Refreshed weekly by the `landscape-agent-builders` schedule.
 
 ## Consumer intelligence
 `intel/voice.py` clusters complaint and demand claims: model2vec embeddings, agglomerative clustering (cosine, average linkage), c-TF-IDF labels, failure-mode tags and DODDY relevance. Snapshots are stored per run; growth is matched on member overlap.

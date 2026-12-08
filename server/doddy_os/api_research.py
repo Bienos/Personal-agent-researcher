@@ -198,8 +198,21 @@ def provider_stats(conn=Depends(_db)):
         lat = sorted(x[0] for x in conn.execute("SELECT latency_ms FROM provider_queries WHERE provider=? AND latency_ms IS NOT NULL", (r["provider"],)))
         pct = (lambda p: lat[min(len(lat) - 1, int(p * len(lat)))] if lat else None)
         out.append({**dict(r), "yield": round(agents.provider_yield(conn, r["provider"]), 3), "p50_ms": pct(0.5), "p95_ms": pct(0.95)})
-    return {"items": out, "note": "Yield = Laplace-smoothed share of results that were new to the corpus over the last 50 successful calls; "
-                                  "it drives each micro-agent's budget allocation."}
+    from .connectors.providers import PROVIDERS, load_state
+    load_state(conn)
+    return {"items": out, "catalogue": [p.describe() for p in PROVIDERS.values()],
+            "note": "Yield = Laplace-smoothed share of results that were new to the corpus over the last 50 successful calls; "
+                    "it drives each micro-agent's budget allocation."}
+
+
+@router.post("/api/research/providers/check")
+def check_providers(request: Request, conn=Depends(_db)):
+    """Sends one minimal request per credentialed provider (Exa) to see whether a key reaches it. Never pays."""
+    from .connectors.providers import check_providers as run_check
+    actor = _w(request)
+    r = run_check(conn)
+    audit(conn, actor, "providers.check", "exa", r)
+    return r
 
 
 # --------------------------------------------------------------------------- question tree / run detail
@@ -296,3 +309,33 @@ def forecasts_run(actor=Depends(_w), conn=Depends(_db)):
 def founder_questions(conn=Depends(_db)):
     return {"questions": founder.answers(conn), "generated_at": now_iso(),
             "note": "Computed from stored data on request; every item links to its source or to the workspace holding the evidence."}
+
+
+# --------------------------------------------------------------------------- comparison landscapes
+def _landscape(name: str) -> str:
+    from .intel import landscape
+    if name not in landscape.SEEDS:
+        raise HTTPException(404, "unknown landscape")
+    return name
+
+
+@router.get("/api/landscapes/{name}")
+def landscape_matrix(name: str, conn=Depends(_db)):
+    from .intel import landscape
+    return landscape.matrix(conn, _landscape(name))
+
+
+@router.get("/api/landscapes/{name}/changes")
+def landscape_changes(name: str, limit: int = Query(100, ge=1, le=500), conn=Depends(_db)):
+    from .intel import landscape
+    return {"items": landscape.changes(conn, _landscape(name), limit)}
+
+
+@router.post("/api/landscapes/{name}/refresh")
+def landscape_refresh(name: str, request: Request, conn=Depends(_db)):
+    """Queues a re-read of every company's listed pages (robots.txt honoured)."""
+    actor = _w(request)
+    r = jobs.enqueue(conn, "landscape_refresh", {"landscape": _landscape(name)}, requested_by=actor, priority=70,
+                     dedupe_key=f"landscape:{name}")
+    audit(conn, actor, "landscape.refresh", name, r)
+    return r

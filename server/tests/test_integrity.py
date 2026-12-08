@@ -351,3 +351,55 @@ def test_rule_v5_drops_vendor_legal_disclaimers():
     assert X.EXTRACTOR == "rule:v5"
     assert not any("prerelease" in t or "warranties" in t for t in kept)
     assert any("runs prompts on a schedule" in t for t in kept)  # the product statement on the same page survives
+
+
+# --- Exa: enabled only when a key actually reaches it; a payment request is "no key", never paid -----------------
+
+class _Resp:
+    def __init__(self, status, body=None):
+        self.status_code, self._body = status, body or {}
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(self.status_code)
+
+
+def test_exa_is_enabled_only_after_a_key_reaches_it(conn, monkeypatch):
+    from dataclasses import replace
+    from doddy_os.connectors import providers as P
+    monkeypatch.setattr(P, "_STATE", {})
+    monkeypatch.setattr(P, "settings", replace(P.settings, exa_api_key=None))
+    sent = []
+
+    def answer(status, body=None):
+        def post(url, headers, json, timeout):
+            sent.append((url, headers["x-api-key"], json))
+            return _Resp(status, body)
+        monkeypatch.setattr(P.httpx, "post", post)
+
+    exa = P.PROVIDERS["exa"]
+    assert not exa.available() and exa.search(conn, "x") == [] and not sent   # no key, no state: never called
+    answer(402, {"error": "Payment required", "x402Version": 2})
+    st = exa.check(conn)
+    assert st["status"] == "payment_required" and "Nothing was paid" in st["detail"] and not exa.available()
+    assert sent[-1][1] == exa.PLACEHOLDER and sent[-1][2]["numResults"] == 1  # the proxy swaps in the saved secret
+    answer(401)
+    assert exa.check(conn)["status"] == "no_key" and not exa.available()
+    answer(200, {"results": []})
+    assert exa.check(conn)["status"] == "verified" and exa.available() and exa.describe()["mode"] == "proxy_secret"
+    # the state survives a restart: it is read back from the store
+    monkeypatch.setattr(P, "_STATE", {})
+    assert not exa.available()
+    P.load_state(conn)
+    assert exa.available()
+    answer(200, {"results": [{"url": "https://example.com/a", "title": "A", "text": "t", "publishedDate": "2026-12-01T00:00:00Z"}]})
+    assert [i.url for i in exa.search(conn, "agents", limit=3)] == ["https://example.com/a"]
+    answer(402)  # the secret was removed: stop using Exa until a check passes again
+    with pytest.raises(RuntimeError):
+        exa.search(conn, "agents")
+    assert not exa.available()
+    monkeypatch.setattr(P, "settings", replace(P.settings, exa_api_key="k-env"))
+    assert exa.available() and exa.mode() == "env_key"

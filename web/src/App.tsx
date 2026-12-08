@@ -27,6 +27,7 @@ const pages = {
   Bookmarks: lazy(() => import("./pages/Bookmarks")),
   EvalLab: lazy(() => import("./pages/EvaluationLab")),
   EngProposals: lazy(() => import("./pages/EngineeringProposals")),
+  AgentBuilders: lazy(() => import("./pages/AgentBuilders")),
 };
 
 export default function App() {
@@ -39,6 +40,7 @@ export default function App() {
             <Route path="/market" element={<pages.Market />} />
             <Route path="/competitors" element={<pages.Competitors />} />
             <Route path="/competitors/:slug" element={<pages.Product />} />
+            <Route path="/agent-builders" element={<pages.AgentBuilders />} />
             <Route path="/capabilities" element={<pages.Capabilities />} />
             <Route path="/evolution" element={<pages.Evolution />} />
             <Route path="/consumers" element={<pages.Consumers />} />

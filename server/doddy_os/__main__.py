@@ -64,6 +64,9 @@ def main(argv: list[str]) -> None:
     elif cmd == "briefing":
         from .intel import briefing
         print(json.dumps(briefing.build(conn, rest[0] if rest else None)["headline_counts"], indent=1))
+    elif cmd == "check-providers":
+        from .connectors.providers import check_providers
+        print(json.dumps(check_providers(conn), indent=1))
     elif cmd == "rebuild-claims":
         from .research import extract
         print(json.dumps(extract.rebuild(conn), indent=1))

@@ -18,7 +18,7 @@ from . import jobs
 from .config import settings
 from .connectors import paeval
 from .db import connect, dumps, loads, now_iso
-from .intel import briefing, doddy, forecast, metrics, opportunities, voice
+from .intel import briefing, doddy, forecast, landscape, metrics, opportunities, voice
 from .research import director, monitors, pipeline
 
 log = logging.getLogger("doddy_os.worker")
@@ -35,6 +35,8 @@ DEFAULT_SCHEDULES = [
     ("monitor-provision", "monitor_provision", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.5, "Create monitors for newly tracked products, repos and feeds"),
     ("consumer-voice", "consumer_analysis", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.7, "Cluster user complaints and unmet demand; growth vs previous run"),
     ("forecasts", "forecast", {}, 24 * 3600, 12 * 3600, 3 * 86400, 0.6, "Generate base-rate predictions, auto-resolve due ones, score Brier"),
+    ("landscape-agent-builders", "landscape_refresh", {"landscape": "agent_builders"}, 7 * 86400, 2 * 86400, 14 * 86400, 0.6,
+     "Agent-builder platforms (Viktor and comparables): re-read vendor pages, record what changed"),
 ]
 
 MONITORS_PER_TICK = 4
@@ -155,10 +157,19 @@ def h_forecast(conn, job, save):
     return {"generated": made, "resolved": resolved, "accuracy": forecast.accuracy(conn)}, 0.4
 
 
+def h_landscape(conn, job, save):
+    def beat():
+        if not save(None):
+            raise InterruptedError("cancelled")
+    r = landscape.refresh(conn, job["payload"].get("landscape", "agent_builders"), only=job["payload"].get("only"), heartbeat=beat)
+    return r, min(1.0, (r["changed"] + r["added"]) / max(1.0, r["companies"] * 3.0))
+
+
 HANDLERS = {"paeval_ingest": h_paeval_ingest, "paeval_history": h_paeval_history, "research": h_research,
             "director_plan": h_director, "briefing": h_briefing, "opportunities": h_opportunities, "metrics": h_metrics,
             "doddy_ingest": h_doddy, "doddy_scan": h_doddy, "monitor": h_monitor, "monitor_provision": h_monitor_provision,
-            "consumer_analysis": h_consumer, "forecast": h_forecast}
+            "consumer_analysis": h_consumer, "forecast": h_forecast,
+            "landscape_refresh": h_landscape}
 
 
 def _save_or_cancel(save, cp):

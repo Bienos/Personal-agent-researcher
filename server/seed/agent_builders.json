@@ -1,0 +1,165 @@
+{
+  "landscape": "agent_builders",
+  "title": "Platforms where you create AI agents (Viktor and comparables)",
+  "selection": "Analyst-curated list. Viktor plus platforms whose own pages say users create agents, chosen from the search results and roundups listed under \"Found via\". Membership is a selection, not a ranking. Every cell in the comparison is filled only from the vendor pages listed per company (evidence category vendor_claim), with the quoted sentence and URL.",
+  "discovered_via": [
+    "https://viktor.com/ai-agent-builder",
+    "https://fortune.com/2026/05/19/viktor-ai-startup-raises-75-million-for-virtual-coworker-exclusive/",
+    "https://thectoclub.com/tools/best-no-code-ai-agent-builder/",
+    "https://www.hostinger.com/ng/tutorials/best-ai-agent-builders/",
+    "https://www.glean.com/perspectives/top-10-no-code-ai-agent-builders-for-workflow-automation-in-2026"
+  ],
+  "companies": [
+    {
+      "slug": "viktor",
+      "name": "Viktor",
+      "maker": "Viktor (Zeta AI Inc.)",
+      "kind": "AI coworker in team chat",
+      "pages": [
+        "https://viktor.com",
+        "https://viktor.com/ai-agent-builder",
+        "https://viktor.com/pricing",
+        "https://viktor.com/startups.md"
+      ]
+    },
+    {
+      "entity_id": "product:lindy-teammate",
+      "slug": "lindy",
+      "name": "Lindy",
+      "maker": "Lindy",
+      "kind": "AI employee / agent builder",
+      "pages": [
+        "https://www.lindy.ai",
+        "https://www.lindy.ai/pricing"
+      ]
+    },
+    {
+      "slug": "tasklet",
+      "name": "Tasklet",
+      "maker": "Tasklet",
+      "kind": "agents from a plain-language description",
+      "pages": [
+        "https://tasklet.ai",
+        "https://tasklet.ai/pricing"
+      ]
+    },
+    {
+      "slug": "gumloop",
+      "name": "Gumloop",
+      "maker": "Gumloop",
+      "kind": "AI automation and agents",
+      "pages": [
+        "https://www.gumloop.com",
+        "https://www.gumloop.com/pricing"
+      ]
+    },
+    {
+      "slug": "relevance-ai",
+      "name": "Relevance AI",
+      "maker": "Relevance AI",
+      "kind": "AI workforce for go-to-market",
+      "pages": [
+        "https://relevanceai.com",
+        "https://relevanceai.com/pricing"
+      ]
+    },
+    {
+      "slug": "zapier-agents",
+      "name": "Zapier Agents",
+      "maker": "Zapier",
+      "kind": "automation platform with agents",
+      "pages": [
+        "https://zapier.com/agents",
+        "https://zapier.com/pricing"
+      ]
+    },
+    {
+      "slug": "n8n",
+      "name": "n8n",
+      "maker": "n8n Labs",
+      "kind": "workflow automation with AI agents",
+      "pages": [
+        "https://n8n.io",
+        "https://n8n.io/pricing/"
+      ]
+    },
+    {
+      "slug": "dust",
+      "name": "Dust",
+      "maker": "Dust",
+      "kind": "team agents on company knowledge",
+      "pages": [
+        "https://dust.tt",
+        "https://dust.tt/home/pricing"
+      ]
+    },
+    {
+      "slug": "copilot-studio",
+      "name": "Microsoft Copilot Studio",
+      "maker": "Microsoft",
+      "kind": "enterprise agent builder",
+      "pages": [
+        "https://www.microsoft.com/en-us/microsoft-365-copilot/microsoft-copilot-studio",
+        "https://www.microsoft.com/en-us/microsoft-365-copilot/pricing/copilot-studio"
+      ]
+    },
+    {
+      "slug": "agentforce",
+      "name": "Salesforce Agentforce",
+      "maker": "Salesforce",
+      "kind": "enterprise agent platform (CRM)",
+      "pages": [
+        "https://www.salesforce.com/agentforce/",
+        "https://www.salesforce.com/agentforce/pricing/"
+      ]
+    },
+    {
+      "slug": "gemini-enterprise",
+      "name": "Google Gemini Enterprise",
+      "maker": "Google",
+      "kind": "enterprise agent platform",
+      "pages": [
+        "https://cloud.google.com/gemini-enterprise"
+      ]
+    },
+    {
+      "slug": "remy",
+      "name": "Remy (formerly MindStudio)",
+      "maker": "MindStudio",
+      "kind": "AI apps and agents builder",
+      "pages": [
+        "https://www.mindstudio.ai",
+        "https://www.mindstudio.ai/pricing"
+      ]
+    },
+    {
+      "entity_id": "product:openclaw",
+      "slug": "openclaw",
+      "name": "OpenClaw",
+      "maker": "OpenClaw Foundation",
+      "kind": "personal agent, open source, runs on your computer",
+      "pages": [
+        "https://openclaw.ai",
+        "https://docs.openclaw.ai"
+      ]
+    },
+    {
+      "slug": "openai-agent-builder",
+      "name": "OpenAI Agent Builder (AgentKit)",
+      "maker": "OpenAI",
+      "kind": "developer agent builder",
+      "pages": [
+        "https://openai.com/index/introducing-agentkit/"
+      ]
+    },
+    {
+      "slug": "relay-app",
+      "name": "Relay.app",
+      "maker": "Relay.app",
+      "kind": "AI workflow automation",
+      "pages": [
+        "https://www.relay.app"
+      ]
+    }
+  ]
+}

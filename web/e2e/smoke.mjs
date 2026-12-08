@@ -6,7 +6,7 @@ const { chromium } = createRequire(import.meta.url)("playwright"); // globally i
 const BASE = process.env.BASE ?? "http://127.0.0.1:8000";
 const ROUTES = ["/", "/market", "/competitors", "/capabilities", "/evolution", "/consumers", "/architecture", "/memory-lab",
   "/failures", "/library", "/open-source", "/benchmarks", "/graph", "/opportunities", "/doddy", "/strategy", "/economics",
-  "/research-ops", "/bookmarks"];
+  "/research-ops", "/bookmarks", "/agent-builders"];
 const failures = [];
 const check = (ok, msg) => { if (!ok) failures.push(msg); console.log(`${ok ? "✓" : "✗"} ${msg}`); };
 
@@ -35,6 +35,26 @@ await page.locator("table.data tbody td button").first().click();
 await page.waitForTimeout(800);
 check(await page.getByRole("dialog").count() > 0, "capability cell opens the evidence drawer");
 await page.keyboard.press("Escape");
+
+// agent-builder comparison: every stated cell opens its quotes with a vendor source link
+await page.goto(BASE + "/agent-builders", { waitUntil: "networkidle" });
+const matrixRows = await page.locator('[data-testid="builder-matrix"] tbody tr').count();
+const apiCompanies = await page.evaluate(async () => (await (await fetch("/api/landscapes/agent_builders")).json()).companies.length);
+check(matrixRows === apiCompanies && matrixRows > 0, `agent-builder matrix shows every tracked company (${matrixRows}/${apiCompanies})`);
+await page.locator('[data-testid="builder-matrix"] button[aria-label$=": stated"]').first().click();
+await page.waitForTimeout(500);
+const quoteLinks = await page.locator('[data-testid="cell-quotes"] a[href^="http"]').count();
+check(quoteLinks > 0, `a stated cell shows its quoted vendor sentence with a source link (${quoteLinks})`);
+await page.keyboard.press("Escape");
+await page.getByLabel("Filter companies").fill("viktor");
+check(await page.locator('[data-testid="builder-matrix"] tbody tr').count() === 1, "company filter narrows the matrix");
+
+// provider credentials card: Exa shows its key state
+await page.goto(BASE + "/research-ops", { waitUntil: "networkidle" });
+await page.getByRole("button", { name: /Provider yield/ }).click().catch(() => page.getByText("Provider yield").first().click());
+await page.waitForTimeout(600);
+const exaRow = await page.locator('[data-testid="provider-exa"]').textContent().catch(() => "");
+check(/no key|key works|off|on/.test(exaRow ?? ""), `providers tab shows the Exa key state ("${(exaRow ?? "").slice(0, 60)}")`);
 
 // global search (⌘K)
 await page.goto(BASE + "/", { waitUntil: "networkidle" });

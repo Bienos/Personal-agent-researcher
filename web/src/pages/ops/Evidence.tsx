@@ -260,12 +260,44 @@ export function Monitors() {
 
 /* ------------------------------------------------------------------------------------------- providers */
 
+const KEY_STATE: Record<string, string> = {
+  verified: "key works", no_key: "no key", payment_required: "no key (payment offered; never paid)", error: "check failed",
+};
+
+function ProviderCatalogue({ items }: { items: any[] }) {
+  const check = useApiMutation("POST", () => "/api/research/providers/check", ["/api/research/providers"]);
+  return (
+    <Card pad={false} title="Providers and credentials" className="xl:col-span-2"
+      subtitle="A provider without its credential stays off; research continues with the others."
+      actions={<Button size="sm" onClick={() => check.mutate({})} disabled={check.isPending}>{check.isPending ? "Checking…" : "Check Exa key"}</Button>}>
+      <TableWrap>
+        <table className="data">
+          <thead><tr><th>Provider</th><th>Status</th><th>Evidence kind</th><th>Needs</th><th>Last check</th></tr></thead>
+          <tbody>{items.map((p) => (
+            <tr key={p.name} data-testid={`provider-${p.name}`}>
+              <td>{p.name}</td>
+              <td>{p.available ? <Badge color="#059669">on{p.mode ? ` · ${p.mode === "proxy_secret" ? "network secret" : "env key"}` : ""}</Badge>
+                : <Badge color="#d97706">{p.state ? (KEY_STATE[p.state.status] ?? p.state.status) : "off"}</Badge>}</td>
+              <td>{p.evidence_kind}</td>
+              <td className="text-[12px] text-dim max-w-[420px]">{p.available ? "—" : (p.state?.detail ? `${p.state.detail} ${p.needs}` : p.needs || "—")}</td>
+              <td className="text-[12px]">{p.state?.checked_at ? fmtAgo(p.state.checked_at) : "—"}</td>
+            </tr>))}
+          </tbody>
+        </table>
+      </TableWrap>
+      <MutationError error={check.error} />
+    </Card>
+  );
+}
+
 export function Providers() {
   const q = useApi<any>("/api/research/providers");
   return (
     <Q q={q} rows={5}>
-      {(d) => !d.items.length ? <Empty title="No provider calls recorded yet" /> : (
+      {(d) => (
         <div className="grid xl:grid-cols-2 gap-4">
+          <ProviderCatalogue items={d.catalogue ?? []} />
+          {!d.items.length ? <Empty title="No provider calls recorded yet" /> : (<>
           <Card title="Provider yield" subtitle={d.note}>
             <Chart height={260} ariaLabel="Bar chart of provider yield" option={{
               tooltip: { trigger: "axis" }, grid: { left: 110, right: 20, top: 10, bottom: 30 },
@@ -285,7 +317,7 @@ export function Providers() {
                 </tbody>
               </table>
             </TableWrap>
-          </Card>
+          </Card></>)}
         </div>
       )}
     </Q>
