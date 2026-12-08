@@ -196,9 +196,58 @@ def formulate(conn, question: dict, payload: dict) -> list[str]:
 def _cached(conn, provider: str, query: str) -> dict | None:
     ttl = CACHE_TTL_H.get(provider, 24)
     cut = (datetime.now(timezone.utc) - timedelta(hours=ttl)).replace(microsecond=0).isoformat()
-    r = conn.execute("""SELECT result_urls, results, new_results FROM provider_queries WHERE provider=? AND query_norm=?
+    r = conn.execute("""SELECT id, result_urls, results, new_results FROM provider_queries WHERE provider=? AND query_norm=?
                         AND ran_at>=? AND error IS NULL ORDER BY id DESC LIMIT 1""", (provider, norm_alias(query), cut)).fetchone()
     return dict(r) if r else None
+
+
+def _store_results(conn, query_id: int, res: list[Item]) -> None:
+    """Keep what a provider call returned so a cache hit can re-surface it (migration 8)."""
+    conn.executemany("INSERT OR IGNORE INTO provider_results(query_id,rank,url,title,published,kind,text,meta) VALUES(?,?,?,?,?,?,?,?)",
+                     [(query_id, i, it.url, it.title or "", it.published, it.kind, (it.text or "")[:4000], dumps(it.meta or {}))
+                      for i, it in enumerate(res[:20])])
+
+
+def _prune_results(conn) -> None:
+    cut = (datetime.now(timezone.utc) - timedelta(hours=max(CACHE_TTL_H.values(), default=24))).replace(microsecond=0).isoformat()
+    conn.execute("DELETE FROM provider_results WHERE query_id IN (SELECT id FROM provider_queries WHERE ran_at < ?)", (cut,))
+
+
+def _reuse_cached(conn, hit: dict, provider: str, role: str, seen: set[str], unavailable: set[str]) -> list[dict]:
+    """Re-surface what a cached provider call returned, for the current question. Before this, a cache hit was
+    only counted, so a question asked after another one with the same query lost those results.
+    Items come from the result cache (migration 8) or, for calls made before it, from the document an earlier run
+    stored. A URL with neither is counted, not refetched: refetching would defeat the cache.
+    Reused items still pass this question's relevance gate and dedupe. Canonical URLs that could not be reused are
+    added to `unavailable` (a set, so a URL several cached queries returned counts once)."""
+    rows = conn.execute("SELECT url, title, published, kind, text, meta FROM provider_results WHERE query_id=? ORDER BY rank",
+                        (hit["id"],)).fetchall()
+    if rows:
+        found = [{"url": r["url"], "title": r["title"], "published": r["published"], "kind": r["kind"], "text": r["text"],
+                  "meta": json.loads(r["meta"] or "{}")} for r in rows]
+    else:
+        found = []
+        for u in json.loads(hit.get("result_urls") or "[]"):
+            cu = canonical_url(u)
+            if cu in seen:
+                continue
+            d = conn.execute("SELECT title, published, body, attrs FROM documents WHERE id=?", (f"disc:{stable_hash(cu)}",)).fetchone()
+            if not d or not d["body"]:
+                unavailable.add(cu)
+                continue
+            a = json.loads(d["attrs"] or "{}")
+            found.append({"url": u, "title": d["title"], "published": d["published"], "kind": a.get("evidence_kind") or "web",
+                          "text": d["body"], "meta": a.get("meta") or {}})
+    out = []
+    for f in found:
+        cu = canonical_url(f["url"])
+        if cu in seen:
+            continue
+        seen.add(cu)
+        known = conn.execute("SELECT 1 FROM sources WHERE url IN (?,?)", (f["url"], cu)).fetchone()
+        out.append({**f, "canonical": cu, "text": (f["text"] or "")[:4000], "provider": provider, "previously_known": bool(known),
+                    "role": role, "from_cache": True})
+    return out
 
 
 def _call(provider: str, query: str, limit: int, subject: dict | None) -> tuple[list[Item], int, str | None]:
@@ -314,9 +363,12 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
     items: list[dict] = cp.get("items", [])
     errors: list[str] = cp.get("errors", [])
     stats = cp.get("stats", {"calls": 0, "cache_hits": 0, "results": 0, "new": 0, "latency_ms": []})
+    stats.setdefault("cache_reused", 0)
+    unavailable: set[str] = set(cp.get("cache_unavailable_urls", []))
     rounds = cp.get("rounds", 0)
     while rounds < MAX_ROUNDS and not cp.get("discovery_done"):
         tasks = []
+        hits_here = 0
         for r in roles:
             if r.calls >= r.budget or (rounds >= 1 and r.results and r.gain() < MIN_GAIN):
                 continue
@@ -335,16 +387,26 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
                 r.calls += 1
                 hit = _cached(conn, p, query) if p not in ("vendor_feed",) else None
                 if hit:
+                    before = len(unavailable)
+                    reused = _reuse_cached(conn, hit, p, r.role, seen, unavailable)
+                    items += reused
                     stats["cache_hits"] += 1
-                    r.log.append({"provider": p, "query": query, "cached": True, "results": hit["results"]})
+                    hits_here += 1
+                    stats["cache_reused"] += len(reused)
+                    r.log.append({"provider": p, "query": query, "cached": True, "results": hit["results"], "reused": len(reused),
+                                  "unavailable": len(unavailable) - before})
                     continue
                 tasks.append((r, p, query))
-        if not tasks:
-            cp["discovery_done"] = True
+        if not tasks and not hits_here:
+            cp.update({"discovery_done": True, "seen_urls": sorted(seen), "items": items, "stats": stats,
+                       "cache_unavailable_urls": sorted(unavailable),
+                       "roles": [r.__dict__ for r in roles]})
             break
-        with ThreadPoolExecutor(max_workers=6) as ex:
-            futs = [(r, p, query, ex.submit(_call, p, query, 8, subject)) for r, p, query in tasks]
-            results = [(r, p, query, f.result()) for r, p, query, f in futs]
+        results = []
+        if tasks:
+            with ThreadPoolExecutor(max_workers=6) as ex:
+                futs = [(r, p, query, ex.submit(_call, p, query, 8, subject)) for r, p, query in tasks]
+                results = [(r, p, query, f.result()) for r, p, query, f in futs]
         rnd_total = rnd_new = 0
         for r, p, query, (res, ms, err) in results:
             stats["calls"] += 1
@@ -366,18 +428,25 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
             r.log.append({"provider": p, "query": query, "results": len(res), "new": new_here, "ms": ms, "error": err})
             if err:
                 errors.append(f"{r.role}/{p}: {err}")
-            conn.execute("""INSERT INTO provider_queries(provider,query_norm,ran_at,results,new_results,result_urls,latency_ms,error)
-                            VALUES(?,?,?,?,?,?,?,?)""", (p, norm_alias(query), now_iso(), len(res), new_here,
-                                                          dumps([i.url for i in res][:20]), ms, err))
+            cur = conn.execute("""INSERT INTO provider_queries(provider,query_norm,ran_at,results,new_results,result_urls,latency_ms,error)
+                                  VALUES(?,?,?,?,?,?,?,?)""", (p, norm_alias(query), now_iso(), len(res), new_here,
+                                                                dumps([i.url for i in res][:20]), ms, err))
+            if not err:
+                _store_results(conn, cur.lastrowid, res)
+        if tasks:
+            _prune_results(conn)
         stats["results"] += rnd_total
         stats["new"] += rnd_new
         rounds += 1
         gain = rnd_new / rnd_total if rnd_total else 0.0
         cp.update({"seen_urls": sorted(seen), "items": items, "rounds": rounds, "errors": errors, "stats": stats,
+                   "cache_unavailable_urls": sorted(unavailable),
                    "roles": [r.__dict__ for r in roles]})
-        stage("discover", {"round": rounds, "calls": len(tasks), "results": rnd_total, "new": rnd_new, "gain": round(gain, 3),
+        stage("discover", {"round": rounds, "calls": len(tasks), "cache_hits": hits_here, "results": rnd_total, "new": rnd_new, "gain": round(gain, 3),
                            "by_role": {r.role: {"calls": r.calls, "results": r.results, "new": r.new} for r in roles}})
-        if rnd_total == 0 or gain < MIN_GAIN:
+        # a cache hit costs nothing, so a round answered only from the cache does not end discovery: the next
+        # round's queries may be cached too. Live results still stop it when they bring too little that is new.
+        if (rnd_total == 0 and not hits_here) or (rnd_total and gain < MIN_GAIN):
             cp["discovery_done"] = True
     if subject and subject.get("id") and subject.get("feed_url"):
         ent = conn.execute("SELECT attrs FROM entities WHERE id=?", (subject["id"],)).fetchone()
@@ -441,7 +510,7 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
             domain = (urlparse(it["url"]).netloc or "").removeprefix("www.")
             findings.append({"url": it["url"], "title": it["title"], "domain": domain, "entities": ents, "themes": themes,
                              "failure_modes": fms, "source_id": sid, "new": not it["previously_known"], "published": it["published"],
-                             "kind": it["kind"], "role": it["role"]})
+                             "kind": it["kind"], "role": it["role"], "from_cache": bool(it.get("from_cache"))})
         new_claim_ids = X.store(conn, all_claims, question_id=question_id)
         # verify every claim from this run's documents, not only newly inserted ones: after a crash and resume the
         # claims already exist, and they must still be corroborated, checked and turned into findings
@@ -543,6 +612,10 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
             "metrics": {"sources": len(findings), "new_sources": sum(f["new"] for f in findings),
                         "duplicates": dup_run + dup_corpus, "near_duplicates_in_corpus": dup_corpus, "irrelevant_dropped": irrelevant, "independent_domains": len(domains),
                         "provider_calls": stats["calls"], "cache_hits": stats["cache_hits"],
+                        # items re-surfaced from cached provider calls, and how many of them passed this question's gate
+                        "cache_reused": stats.get("cache_reused", 0), "cache_reused_kept": sum(f["from_cache"] for f in findings),
+                        # distinct cached URLs with no stored text that no live call in this run returned either
+                        "cache_unavailable": len(set(cp.get("cache_unavailable_urls", [])) - set(cp.get("seen_urls", []))),
                         "latency_p50_ms": lat[len(lat) // 2], "latency_p95_ms": lat[min(len(lat) - 1, int(len(lat) * 0.95))],
                         "claims": len(claims), "claims_by_type": by_type, "verification": ver,
                         "contradictions": contra["contradictions"], "primary_confirmed": prim.get("confirmed", 0),
@@ -550,7 +623,8 @@ def run(conn: sqlite3.Connection, question_id: int, payload: dict, checkpoint: d
                         # information gain = share of raw provider results that became NEW, relevant, non-duplicate
                         # sources of this run (after the relevance gate and dedupe); discovery_novelty is the raw
                         # new-URL ratio before those filters (kept for comparison with older runs)
-                        "information_gain": round(sum(f["new"] for f in findings) / max(1, stats["results"]), 3),
+                        # (reused cache items are left out: the denominator counts live provider results only)
+                        "information_gain": round(sum(f["new"] for f in findings if not f["from_cache"]) / max(1, stats["results"]), 3),
                         "discovery_novelty": round(stats["new"] / max(1, stats["results"]), 3),
                         "raw_results": stats["results"],
                         "wall_s": round(time.monotonic() - t_start, 1)},

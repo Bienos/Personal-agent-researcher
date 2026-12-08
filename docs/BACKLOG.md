@@ -3,11 +3,10 @@
 Ordered by value. Pick the first unblocked item. Move it to `docs/STATE.md` only once a test or the browser shows it working.
 
 ## Next (unblocked)
-1. **Cache-hit reuse.** On a provider cache hit, re-surface the cached result URLs from `provider_queries.result_urls` as previously known items. Today they are only counted.
-2. **Scenario simulation and experiments.** The pages exist (strategy studio, decision journal). Add e2e flows that create a scenario and an experiment and see them persist.
-3. **Science monitor tuning.** `SCIENCE_MIN_SIM` = 0.35 is a first guess. Measure the kept and dropped counts that monitor runs report (`off_topic_dropped`) and adjust from data.
-4. **Landscape coverage.** Add each company's docs or features page where marketing pages are thin (Gumloop, Gemini Enterprise), and consider tracking `platform` entities in research mentions once alias ambiguity is handled ("Dust", "Relay", "Viktor" are common words or names).
-5. **Landscape audit leftovers.**
+1. **Scenario simulation and experiments.** The pages exist (strategy studio, decision journal). Add e2e flows that create a scenario and an experiment and see them persist.
+2. **Science monitor tuning.** `SCIENCE_MIN_SIM` = 0.35 is a first guess. Measure the kept and dropped counts that monitor runs report (`off_topic_dropped`) and adjust from data.
+3. **Landscape coverage.** Add each company's docs or features page where marketing pages are thin (Gumloop, Gemini Enterprise), and consider tracking `platform` entities in research mentions once alias ambiguity is handled ("Dust", "Relay", "Viktor" are common words or names).
+4. **Landscape audit leftovers.**
    - A per-company inclusion quote (why each company is in the list).
    - The roundup pages in "Found via" are not read; reading them would let the selection cite its sources directly.
 

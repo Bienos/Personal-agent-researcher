@@ -150,6 +150,22 @@ await page.waitForSelector("table.data tbody tr td button", { timeout: 15000 });
 await page.locator("table.data tbody tr td button").first().click();
 await page.waitForSelector('[role="dialog"]', { timeout: 10000 });
 check(/Research question #\d+/.test(await page.locator('[role="dialog"] h2').first().innerText()), "question opens its detail drawer (tree, trace, claims)");
+{
+  // a run answered from the provider cache shows how many cached items it reused (question 27 was re-run against the cache)
+  await page.keyboard.press("Escape");
+  const qs = await (await page.request.get(BASE + "/api/research/questions?limit=200")).json().catch(() => null);
+  const list = Array.isArray(qs) ? qs : qs?.items ?? qs?.questions ?? [];
+  const target = list.find((q) => /Copilot Cowork for personal accounts.*ship, change or remove/.test(q.question ?? ""));
+  if (target) {
+    await page.locator("table.data tbody tr td button", { hasText: target.question }).first().click();
+    await page.waitForSelector('[data-testid="job-metrics"]', { timeout: 10000 });
+    const t = await page.locator('[data-testid="job-metrics"]').innerText();
+    check(/\d+\/\d+\s*reused/.test(t), `question drawer shows items reused from the provider cache (${t.replace(/\s+/g, " ").match(/\d+\/\d+ reused/)?.[0] ?? t.slice(0, 60)})`);
+    await page.keyboard.press("Escape");
+  } else {
+    check(false, "question drawer shows items reused from the provider cache (question not found in /api/research/questions)");
+  }
+}
 await page.keyboard.press("Escape");
 
 // forecasts and complaint clusters

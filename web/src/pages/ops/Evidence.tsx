@@ -351,10 +351,16 @@ export function QuestionDrawer({ id, onClose, onOpen }: { id: number | null; onC
                 <div>
                   <SectionTitle>Latest run · job #{job.id} <JobStatus status={job.status} /></SectionTitle>
                   {job.metrics && Object.keys(job.metrics).length > 0 && (
-                    <div className="grid grid-cols-3 md:grid-cols-6 gap-2 mb-3">
-                      {[["calls", job.metrics.provider_calls], ["cache hits", job.metrics.cache_hits], ["sources", job.metrics.sources],
-                        ["dropped", job.metrics.irrelevant_dropped], ["claims", job.metrics.claims], ["info gain", pct(job.metrics.information_gain)]].map(([k, v]) => (
-                        <div key={k as string} className="bg-panel2 rounded-md p-2 text-center"><div className="num font-semibold">{v ?? "—"}</div><div className="text-[10.5px] text-faint">{k}</div></div>))}
+                    <div className="grid grid-cols-4 md:grid-cols-7 gap-2 mb-3" data-testid="job-metrics">
+                      {[["calls", job.metrics.provider_calls, "Live provider calls in this run"],
+                        ["cache hits", job.metrics.cache_hits, "Queries answered from a recent identical call instead of calling the provider again"],
+                        ["reused", job.metrics.cache_reused === undefined ? undefined : `${job.metrics.cache_reused_kept ?? 0}/${job.metrics.cache_reused}`,
+                          "Items re-surfaced from cached calls that passed this question's relevance gate, of those re-surfaced" +
+                          (job.metrics.cache_unavailable ? ` (${job.metrics.cache_unavailable} cached URLs had no stored text and were not refetched)` : "")],
+                        ["sources", job.metrics.sources, undefined], ["dropped", job.metrics.irrelevant_dropped, "Dropped by the relevance gate"],
+                        ["claims", job.metrics.claims, undefined],
+                        ["info gain", pct(job.metrics.information_gain), "New, relevant, non-duplicate sources per live provider result (reused items are left out)"]].map(([k, v, t]) => (
+                        <div key={k as string} title={t as string | undefined} className="bg-panel2 rounded-md p-2 text-center"><div className="num font-semibold">{(v as any) ?? "—"}</div><div className="text-[10.5px] text-faint">{k}</div></div>))}
                     </div>
                   )}
                   {job.roles?.length > 0 && (

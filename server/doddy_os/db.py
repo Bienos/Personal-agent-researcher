@@ -773,6 +773,21 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX ix_claim_reviews_queue ON claim_reviews(extractor, verdict);
     """,
+    # 8 — provider result cache: what each provider call returned, so a later cache hit can re-surface those items
+    #     for a different question instead of only counting them. Pruned past the longest cache TTL.
+    """
+    CREATE TABLE provider_results (
+        query_id INTEGER NOT NULL REFERENCES provider_queries(id) ON DELETE CASCADE,
+        rank INTEGER NOT NULL,
+        url TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        published TEXT,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL DEFAULT '',        -- the provider's text, as returned (untrusted; capped like discovery items)
+        meta TEXT NOT NULL DEFAULT '{}',
+        PRIMARY KEY (query_id, rank)
+    );
+    """,
 ]
 
 

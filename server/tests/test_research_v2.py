@@ -286,3 +286,66 @@ def test_user_voice_claims_need_a_named_product(conn, fake_embed):
     titled = X.extract(conn, text="It now lets you connect Gmail and Slack.", url="https://news.ycombinator.com/item?id=2",
                        **{**kw, "title": "Acme Agent adds connectors"})
     assert titled and titled[0].entity_id == eid                                   # thread about the subject: inherit
+
+
+# --------------------------------------------------------------------------- provider cache reuse
+QUERIES = ["agent memory forgetting", "assistant preference recall"]
+BODIES = ["Personal agent memory keeps forgetting user preferences after app updates, several users report on forums.",
+          "A study of assistant memory found preference recall dropped sharply over long conversations with users.",
+          "Developers describe why agent memory stores lose preferences: summaries overwrite earlier details.",
+          "Users compare which personal agents remember dietary preferences across weeks of daily use.",
+          "An engineering post explains preference memory eviction when the assistant context budget fills.",
+          "Forum thread: my assistant recalled my seat preference once, then forgot it after a reinstall."]
+
+
+def _run_question(conn, monkeypatch, text, calls):
+    from doddy_os.connectors.providers import Item
+    from doddy_os.research import agents, pipeline as P
+    monkeypatch.setattr(P, "formulate", lambda c, q, payload: list(QUERIES))
+    monkeypatch.setattr(P.agents, "plan", lambda *a, **k: [agents.RoleRun("news_scout", ["hackernews"], list(QUERIES), 2, 0.5)])
+    monkeypatch.setattr(P.V, "verify_primary", lambda *a, **k: {"confirmed": 0})
+
+    def fake_call(provider, query, limit, subject):
+        calls.append((provider, query))
+        k = QUERIES.index(query)
+        return [Item(f"https://news.example/{k}-{i}?utm_source=x", f"Agent memory story {k}-{i}", "2026-12-01", BODIES[3 * k + i], "web",
+                     provider) for i in range(3)], 12, None
+    monkeypatch.setattr(P, "_call", fake_call)
+    qid = P._new_question(conn, text, "memory_research", "test", 0.5, "test")
+    return P.run(conn, qid, {}, {}, lambda cp: True)
+
+
+def test_a_cache_hit_re_surfaces_the_cached_results_for_the_new_question(conn, monkeypatch):
+    calls: list = []
+    first = _run_question(conn, monkeypatch, "Why does personal agent memory keep forgetting user preferences?", calls)
+    assert len(calls) == 2 and first["metrics"]["provider_calls"] == 2 and first["metrics"]["sources"] == 6
+    assert conn.execute("SELECT COUNT(*) FROM provider_results").fetchone()[0] == 6
+
+    second = _run_question(conn, monkeypatch, "How do users react when agent memory forgets their preferences?", calls)
+    m = second["metrics"]
+    assert len(calls) == 2 and m["provider_calls"] == 0 and m["cache_hits"] == 2   # no new provider call
+    # both rounds were answered from the cache: a cache-only round does not end discovery
+    assert m["cache_reused"] == 6 and m["cache_reused_kept"] == 6 and m["cache_unavailable"] == 0
+    assert {e["url"] for e in second["evidence"]} == {e["url"] for e in first["evidence"]}
+    assert all(e["from_cache"] and not e["new"] for e in second["evidence"])        # previously known, not new
+    assert m["information_gain"] == 0.0                                            # gain counts live results only
+    assert all(entry["cached"] and entry["reused"] == 3 for entry in second["roles"][0]["log"])
+
+
+def test_cache_hits_from_before_the_result_cache_fall_back_to_stored_documents(conn):
+    from doddy_os.db import stable_hash
+    from doddy_os.research.pipeline import _reuse_cached
+    kept, dropped = "https://a.example/kept", "https://a.example/dropped"
+    conn.execute("""INSERT INTO documents(id,kind,title,url,summary,body,attrs,origin,first_seen,last_seen)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""", (f"disc:{stable_hash(canonical_url(kept))}", "discovered", "Kept", kept, "s",
+                                                     "Body text of the kept page.", dumps({"evidence_kind": "news"}), "hackernews",
+                                                     now_iso(), now_iso()))
+    cur = conn.execute("""INSERT INTO provider_queries(provider,query_norm,ran_at,results,new_results,result_urls,latency_ms,error)
+                          VALUES('hackernews','q',?,2,2,?,5,NULL)""", (now_iso(), dumps([kept, dropped])))
+    seen: set[str] = set()
+    missing: set[str] = set()
+    items = _reuse_cached(conn, {"id": cur.lastrowid, "result_urls": dumps([kept, dropped])}, "hackernews", "news_scout", seen, missing)
+    assert [i["url"] for i in items] == [kept] and items[0]["kind"] == "news" and items[0]["from_cache"]
+    assert missing == {canonical_url(dropped)}             # counted, not refetched
+    again = _reuse_cached(conn, {"id": cur.lastrowid, "result_urls": dumps([kept, dropped])}, "hackernews", "news_scout", seen, missing)
+    assert again == [] and len(missing) == 1               # a URL seen or missing already is not added or counted twice

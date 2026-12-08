@@ -5,14 +5,14 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 162 passed |
+| Backend tests (`pytest -q tests`) | 164 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
-| Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
+| Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow |
 | Security review | 13 findings: 12 fixed and pinned by tests (`tests/test_integrity.py`); 1 partly open (see Partial) |
 | Evidence-integrity audit | 4 HIGH fixed and tested; MEDIUM/LOW: see table below |
 
 ## Done (verified)
-- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (7 so far) with FK-checked table rebuilds.
+- **Temporal store.** Observations close and insert, never overwrite. Changes are logged and scores kept per evaluator. Migrations are versioned (8 so far) with FK-checked table rebuilds.
 - **PAEval ingestion and history crawl.** Read-only; fingerprints skip unchanged content.
 - **Research engine v2** (ADR 0006). Director with VOI scoring; role-based micro-agents; multi-provider discovery (HN, HN comments, arXiv, OpenAlex, GitHub, GitHub issues, vendor feeds, web pages; Exa when a key exists); relevance gate; MinHash dedupe; claim extraction `rule:v5`; corroboration; contradictions; primary-source verification; recursive follow-ups (approval-gated); checkpoints and resume.
 - **Monitors.** 183 durable monitors across 7 kinds, with adaptive intervals, backoff and auto-disable. Exercised live this session against real sources (see Monitor status).
@@ -65,6 +65,17 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
   - The gate (at least 30 reviews and precision of 0.8 or more) reports `insufficient_reviews`, `pass` or `fail`. A failing current extractor becomes an `extraction` improvement proposal, and precision is part of the research metrics.
   - Tested (`tests/test_review.py`, 4 tests) and checked in e2e.
   - The first live sample (job #75, 2026-W50) holds 30 of the 159 `rule:v5` claims, waiting for a person to review.
+- **Provider cache reuse** (migration 8, `research/pipeline.py`).
+  - Each live provider call stores what it returned (`provider_results`, up to 20 items per call, pruned after the longest cache TTL).
+  - A later cache hit re-surfaces those items for the new question instead of only counting the hit. They go through that question's relevance gate and dedupe like live items, are marked `from_cache`, and are not counted as new.
+  - Calls made before migration 8 fall back to the document an earlier run stored. A cached URL with neither is counted (`cache_unavailable`, distinct URLs), never refetched.
+  - A round answered only from the cache no longer ends discovery, so a role's later cached queries are consulted too. Live results still stop discovery when their gain is too low.
+  - `information_gain` counts live results only, so it stays comparable with older runs. New metrics: `cache_reused`, `cache_reused_kept`, `cache_unavailable`. The question drawer shows "kept/reused".
+  - Tested (`tests/test_research_v2.py`: a second question with the same queries makes no provider call and gets the same evidence from the cache; the pre-migration fallback). Checked in e2e.
+  - **Live, question 27, 2026-12-08** (store migrated after a backup):
+    - Original run #70: 10 provider calls, 10 sources.
+    - Re-run #79: 1 call (the uncached vendor feed) and 11 cache hits over 3 rounds. 15 items were reused, 10 passed the relevance gate, and 8 cached URLs had no stored text. Result: 10 sources and 9 claims.
+    - Before this change, a re-run would have had no sources: #77's cache hits were counted and their results dropped.
 - **Briefings.** Bounded window and stale findings excluded.
   - Every generated briefing is its own row in `briefing_versions` (migration 6, append-only). Regenerating a day supersedes the current version rather than rewriting it.
   - Versions kept before migration 6 were backfilled.
@@ -102,7 +113,7 @@ Forecasts after the run: `cadence:v2` made 6 predictions (p 0.36–0.95, each wi
   | 6 | primary verification on cosine only | fixed (own type, polarity and numbers must match; platform hosts removed from official domains); not exercised live (network-bound) |
   | 7 | price tiers / dated status | fixed and tested |
   | 8 | cadence overconfidence | fixed (`cadence:v2`) |
-  | 9 | `information_gain` misnamed | fixed (new relevant sources per raw result; `discovery_novelty` kept); cache hits are still counted, not re-used (internal retrieval covers reuse) |
+  | 9 | `information_gain` misnamed | fixed (new relevant sources per raw result; `discovery_novelty` kept); cache hits now re-surface their results (see "Provider cache reuse") |
   | 10 | resume skipped verification | fixed (verifies all claims of the run's documents); the lease is extended inside long extraction |
   | 11 | stuck cancelled jobs, endless lease loops, stale-worker overwrites | fixed and tested (writes are conditional on the claim's worker id and attempt) |
   | 12 | cluster growth matching | fixed (member overlap) |
