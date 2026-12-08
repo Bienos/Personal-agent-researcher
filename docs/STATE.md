@@ -30,7 +30,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
   - **Verified live.** `/api/health` answers; every other `/api` read answers 401 without the token. A browser sees the token prompt, and a wrong token is rejected with no page errors. On the empty disk, the worker read PAEval first (job 1).
   - **Verified in the same image locally**, under `--memory 512m --cpus 0.5`:
     - healthy 1.5 s after start;
-    - memory peaked at 396 MiB of 512 with no limit hits, about 340 MiB resident during jobs;
+    - over the first 77 jobs on a fresh disk (including the 51-page agent-builder refresh), memory peaked at 442 MiB of 512 with no limit hits, no OOM and no failed job;
     - the heavy jobs on a copy of the development store peaked at 399 MB;
     - the model loads with no network;
     - after the right token, the pages load, and the DODDY page shows the inventory without a clone.

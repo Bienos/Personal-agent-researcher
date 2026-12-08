@@ -1,8 +1,8 @@
 # Render blueprint. One web service runs the API, the web app and the worker in one process,
 # because a Render disk cannot be shared between services and the store is SQLite on that disk.
 # Sizing (measured 2026-12-08 in this image, capped at 512 MB and 0.5 CPU; see docs/STATE.md):
-#   - starter (0.5 CPU, 512 MB): the server settles near 340 MB and peaked at about 415 MB,
-#     mostly while the embedding model loads. If Render's memory graph runs high as the corpus
+#   - starter (0.5 CPU, 512 MB): the server settles near 340 MB; over the first 77 jobs the
+#     container peaked at 442 MiB with no limit hits. If Render's memory graph runs high as the corpus
 #     grows, change `plan` to `standard` (1 CPU, 2 GB); the disk and data stay.
 #   - disk 5 GB: raw pages grow with every read; Render snapshots the disk daily (kept 7 days).
 #     A disk can be grown later, never shrunk.

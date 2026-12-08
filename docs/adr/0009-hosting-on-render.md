@@ -14,7 +14,7 @@ The founder asked for a deployment that is cheap for now and done properly. The 
 - **The embedding model is part of the image.** It is loaded with `force_download=False`; model2vec otherwise downloads it again on every start. A restart needs no network (verified with `--network none`).
 - **The store** sits on a 5 GB disk at `/var/data`. Raw pages grow with every read. Render snapshots the disk daily and keeps snapshots for 7 days. A disk can be grown later but never shrunk.
 - **Plan `starter` (0.5 CPU, 512 MB), chosen from measurements** of this image, run with `--memory 512m --cpus 0.5`:
-  - The server settles near 340 MB. It peaks at about 415 MB, mostly while the embedding model loads (the model adds about 180 MB).
+  - The server settles near 340 MB. Over the first 77 jobs on a fresh disk, the container's memory maximum was 442 MiB of 512, with no limit hits and no failed job. The embedding model accounts for about 180 MB.
   - The heavy jobs (search index, complaint clustering, opportunities, briefing, metrics, forecasts, director) were run against a copy of the development store, about 1,400 documents. They peaked at 399 MB.
   - Storing the model in float16 was tried and rejected. The vectors matched (cosine 0.99999988), but model2vec's Rust encoder makes a float32 copy on first use, so memory went up, not down.
   - If Render's memory graph runs high as the corpus grows, change `plan` to `standard` (1 CPU, 2 GB). The disk and the data stay.
