@@ -135,14 +135,18 @@ def describe_failure(e: Exception) -> str:
 
 
 def complete(conn: sqlite3.Connection, prompt: str, *, purpose: str, tier: str = "default", system: str | None = None,
-             max_tokens: int = 1500, job_id: int | None = None, use_cache: bool = True, json_mode: bool = False) -> str:
+             max_tokens: int = 1500, job_id: int | None = None, use_cache: bool = True, json_mode: bool = False,
+             schema: dict | None = None) -> str:
+    """`schema` (a JSON schema, top level an object) restricts the reply to that shape at decode time
+    (`output_config.format`). It is one layer: a refusal or a cut-off answer may still not match, so the caller
+    validates what it reads."""
     if not available():
         raise LLMUnavailable("ANTHROPIC_API_KEY not configured")
     model = TIERS.get(tier, TIERS["default"])()
     sys_prompt = SYSTEM_GUARD + ("\n" + system if system else "")
     if json_mode:
         sys_prompt += "\nRespond with a single valid JSON value and nothing else."
-    key = stable_hash([model, sys_prompt, prompt, max_tokens])
+    key = stable_hash([model, sys_prompt, prompt, max_tokens] + ([schema] if schema else []))
     if use_cache:
         r = conn.execute("SELECT response FROM llm_cache WHERE cache_key=?", (key,)).fetchone()
         if r:
@@ -157,7 +161,8 @@ def complete(conn: sqlite3.Connection, prompt: str, *, purpose: str, tier: str =
             f"{settings.anthropic_base_url}/v1/messages",
             headers={"x-api-key": settings.anthropic_api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
             json={"model": model, "max_tokens": min(MAX_REQUEST_TOKENS, max_tokens + THINKING_ROOM), "system": sys_prompt,
-                  "output_config": {"effort": EFFORT.get(tier, "medium")},
+                  "output_config": {"effort": EFFORT.get(tier, "medium"),
+                                    **({"format": {"type": "json_schema", "schema": schema}} if schema else {})},
                   "messages": [{"role": "user", "content": prompt}]},
             timeout=300,
         )

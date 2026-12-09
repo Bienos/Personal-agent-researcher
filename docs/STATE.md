@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (this session). "Done" means verified by an automated 
 ## Verification at a glance
 | Check | Result |
 |---|---|
-| Backend tests (`pytest -q tests`) | 205 passed |
+| Backend tests (`pytest -q tests`) | 209 passed |
 | Typecheck + build (`tsc -b --noEmit && vite build`) | clean |
 | Browser e2e (`node e2e/smoke.mjs`, under the strict CSP) | all checks pass: every workspace renders with no console errors; drawers, ⌘K, chat citations, charts on 11 routes, monitors, claims, contradictions, providers, question tree, reused cache items, prediction methods, clusters, stale badges, token dialog, theme, mobile overflow, the model status in the sidebar and Research Operations, why each agent builder is listed, where its name was found (whose page, first-matched date, near misses) |
 | Write flows (`node e2e/flows.mjs`, on a throwaway copy of the store) | 10 checks pass: a saved scenario survives a reload, loads its inputs back and can be deleted; an opportunity's experiment is tracked in the decision journal and its review date, status and success criteria persist; an unknown decision status is refused |
@@ -211,7 +211,13 @@ Counts from the store in the sandbox; the Render store started empty and builds 
   - Found by running a real Polish question: the router reads English cues and the embedding model is English, so a Polish question returned unrelated evidence. When a model exists, a cheap call (the fast tier) now rewrites a Polish question as an English search question; the answer is still written from the original. A Polish question with no Polish letter and none of the listed function words is searched as typed. Without a model the answer stays English retrieval lines. The chat panel shows the English question the evidence was searched with, also when the rewrite worked and the answer call then failed (a gap found while adding this: the deterministic answer used to leave it out). Tests: `test_the_rewrite_is_still_reported_when_only_the_answer_call_fails`; the browser e2e serves the reply, so it checks the line on the page, not the rewrite.
   - Found in the same run: a complaints question naming a product with no reports (such as DODDY) returned "no evidence". It now shows market-wide reports and says so.
   - **Verified:** the tests, plus a stand-in model (a fresh agent given the exact prompt on real data). The first prompt gave 450 words in long paragraphs, so the length rule was added; the second gave about 150 words in short paragraphs. **Not verified:** the live Sonnet answer in the deployed app (the key is not in this session).
-- **Security finding "prompt injection".** The wrapper is defused, model text is wrapped, and follow-ups are gated. A model is still told the content is untrusted rather than being structurally isolated (no separate tool-less model call for extraction). This is acceptable while no model key is configured; revisit when one is.
+- **Security finding "prompt injection".** The wrapper is defused, model text is wrapped, and follow-ups are gated. The model claim extraction (`extract.model_extract`) is now isolated by structure, not only by a warning. Tests: four in `tests/test_integrity.py` (the injected page, malformed replies, the schema and cache key, and the channel split).
+  - The task goes in the system prompt. The user turn holds only the wrapped document. The call has no tools.
+  - The reply must match a JSON schema (`output_config.format`). The model returns no free text.
+  - The stored claim is never the model's text. The model only gives a quote, and the whole page sentence that contains it is stored in the page's own words. A quote that is not in the page, a fragment shorter than 20 characters, and a sentence that talks to a model ("ignore all previous instructions", "system prompt", "you are now") are dropped.
+  - Unknown claim types and polarities fall back to `other` and 0 instead of crashing. At most 6 claims per document.
+  - Also fixed: `extracted_by` stored a function repr instead of the model name.
+  - **Not verified:** a real model reply on the deployed app. The page does not say whether `format` combines with `effort`, and the app has not made that call live, so the first real extraction with a key is the check. If the API rejects the combination, the call fails closed (no claims stored, the error is shown in the model status).
 - **Evidence-audit MEDIUM/LOW items**
 
   | # | Item | State |
