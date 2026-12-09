@@ -1,6 +1,6 @@
 # Development state
 
-Last verified: 2026-12-08 (this session). "Done" means verified by an automated test or seen working in the browser e2e run. Counts below are a dated snapshot of the live store; the product itself never hard-codes them.
+Last verified: 2026-12-09 (this session). The live app runs commit f17e02e (deploy status `live`, `/api/health` shows schema 9). "Done" means verified by an automated test or seen working in the browser e2e run. Counts below are a dated snapshot of the live store; the product itself never hard-codes them.
 
 ## Verification at a glance
 | Check | Result |
