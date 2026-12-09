@@ -26,7 +26,8 @@ The founder asked for a deployment that is cheap for now and done properly. The 
   - Model, Exa and GitHub keys are declared `sync: false`. They are entered on the service's Environment page and never stored in the repository.
 - **Deploys.**
   - The blueprint tracks branch `claude/doddy-intelligence-os-rwiasg`, and every push redeploys.
-  - A service with a disk has no zero-downtime deploys: the old instance stops before the new one starts. A job interrupted that way is retried after its lease expires.
+  - A service with a disk has no zero-downtime deploys: the old instance stops before the new one starts. Measured on 2026-12-08: the gap (502 from the front door) was about 1 minute for one deploy and about 2.5 minutes for another.
+  - `buildFilter.ignoredPaths` (`docs/**`, `server/tests/**`, `web/e2e/**`, `.claude/**`, `CLAUDE.md`) keeps a push that changes nothing in the image from redeploying and costing that gap. `docs` and `server/tests` are already in `.dockerignore`. A job interrupted that way is retried after its lease expires.
 
 ## Consequences
 - Data recorded in the development sandbox is not copied over. The hosted store builds its own history from public sources, starting on its first day.

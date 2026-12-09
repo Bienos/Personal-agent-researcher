@@ -16,6 +16,16 @@ services:
     plan: starter
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    # A service with a disk has no zero-downtime deploys (the old instance stops before the new one starts, 1 to 3 minutes),
+    # so a push that changes nothing the image contains should not redeploy. These paths are not in the image
+    # (docs and server/tests are in .dockerignore; web/e2e and the agent settings never run in it).
+    buildFilter:
+      ignoredPaths:
+        - docs/**
+        - server/tests/**
+        - web/e2e/**
+        - .claude/**
+        - CLAUDE.md
     healthCheckPath: /api/health
     disk:
       name: data
