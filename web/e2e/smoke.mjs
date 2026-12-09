@@ -154,6 +154,22 @@ check((await page.locator("aside a[href^='http']").count()) > 0, "chat answer sh
 await page.keyboard.press("Escape");
 check((await page.locator('aside[aria-label="Ask the intelligence base"]').count()) === 0, "Escape closes the chat panel");
 
+// a Polish question is searched in English: the panel says which English question the evidence was searched with
+// (the rewrite itself needs a model key; the backend side is pinned by pytest, so the reply is served by the browser)
+const pl = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await pl.route("**/api/chat", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+  question: "Na co użytkownicy się skarżą?", intent: "complaints", mode: "model", answer: "Skarżą się głównie na pamięć [1].",
+  searched_as: "What do users complain about most?", confidence: "grounded in cited items",
+  citations: [{ n: 1, title: "Memory loss", url: "https://example.com/x", category: "user_experience", date: "2026-12-01" }] }) }));
+await pl.goto(BASE + "/", { waitUntil: "networkidle" });
+await pl.keyboard.press("Control+j");
+const plBox = pl.getByLabel("Question", { exact: true });
+await plBox.fill("Na co użytkownicy się skarżą?");
+await plBox.press("Enter");
+await pl.waitForTimeout(800);
+check(await pl.getByText("What do users complain about most?").first().isVisible().catch(() => false), "chat shows the English question the evidence was searched with");
+await pl.close();
+
 // founder questions on the home page, and charts actually draw (tree-shaken ECharts registry)
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
 await page.waitForSelector('section[aria-label="Founder questions"]', { timeout: 15000 });

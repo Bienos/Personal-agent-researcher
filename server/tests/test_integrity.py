@@ -697,6 +697,21 @@ def test_a_failed_rewrite_falls_back_to_the_question_as_asked(seeded, monkeypatc
     assert r["mode"].startswith("deterministic") and "searched_as" not in r      # still answers, labelled as retrieval only
 
 
+def test_the_rewrite_is_still_reported_when_only_the_answer_call_fails(seeded, monkeypatch):
+    from doddy_os import llm
+    from doddy_os.intel import chat
+    monkeypatch.setattr(llm, "available", lambda: True)
+
+    def complete(conn, prompt, *, purpose, **kw):
+        if purpose == "chat_query":
+            return "What do users complain about most?"
+        raise llm.BudgetExceeded("daily LLM budget reached")      # the rewrite worked, then the budget ran out
+    monkeypatch.setattr(llm, "complete", complete)
+    r = chat.answer(seeded, "Na co użytkownicy skarżą się najczęściej?")
+    assert r["mode"].startswith("deterministic") and r["intent"] == "complaints"
+    assert r["searched_as"] == "What do users complain about most?"   # the evidence below was chosen on this question
+
+
 def test_a_complaints_question_naming_a_product_with_no_reports_says_so_and_shows_the_market(seeded):
     from doddy_os.intel import chat
     # a product the store knows but holds no complaints about, and a word that names it (picked from the data, not hard-coded)

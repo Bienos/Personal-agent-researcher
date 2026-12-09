@@ -9,7 +9,6 @@ Ordered by value. Pick the first unblocked item. Move it to `docs/STATE.md` only
 3. **Data quality: measure and raise the precision of extracted claims** (see "Data quality snapshot" in `docs/STATE.md`).
    - Run primary-source verification live on a sample once, so finding confidence rests on more than source type (it has never run against real pages).
    - Compare `rule:v6` with model extraction on the same documents, now that a key exists on the live service, using the reviewed sample as the yardstick. Reviewed verdicts come from a person (see below).
-   - Surface the chat's English rewrite in the UI ("searched as …"); the API already returns `searched_as`.
 
 ## Needs a person
 - **Check the science gate labels (optional).** `server/tests/fixtures/science_gate_sample.json` holds 160 papers labelled by the assistant (R, N or unsure). The gate was tuned on them. A person's corrections would make the tuning test stronger.

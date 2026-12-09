@@ -73,6 +73,11 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
                       <div className="flex gap-1.5 mt-2">
                         <Badge>{m.data.mode}</Badge><Badge>intent: {m.data.intent}</Badge><Badge>{m.data.confidence}</Badge>
                       </div>
+                      {m.data.searched_as && (
+                        <div className="mt-1.5 text-[11.5px] text-faint">
+                          The evidence below was searched with this English question: <span className="text-dim">“{m.data.searched_as}”</span>
+                        </div>
+                      )}
                       {m.data.citations?.length > 0 && (
                         <ol className="mt-3 space-y-1.5 border-t border-line pt-2">
                           {m.data.citations.map((c: any) => (

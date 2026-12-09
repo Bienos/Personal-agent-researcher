@@ -217,8 +217,11 @@ def answer(conn: sqlite3.Connection, q: str, use_model: bool = True) -> dict:
             "doddy_recommendations": "Top research-backed engineering recommendations for DODDY:",
             "research_gaps": "Research blind spots and open questions:", "contradictions": "Counter-evidence recorded against current hypotheses:",
             "search": "Most relevant evidence:"}[intent]
-    return {"question": q, "intent": intent, "mode": "deterministic" + fallback_note, "answer": head + "\n" + "\n".join(lines),
-            "citations": cites[:12], "items": items[:12], "confidence": "retrieval only — no model synthesis"}
+    out = {"question": q, "intent": intent, "mode": "deterministic" + fallback_note, "answer": head + "\n" + "\n".join(lines),
+           "citations": cites[:12], "items": items[:12], "confidence": "retrieval only — no model synthesis"}
+    if searched_as != q:  # the answer call can fail after the rewrite worked: the evidence was still chosen on the rewrite
+        out["searched_as"] = searched_as
+    return out
 
 
 def _line(it: dict, c: dict) -> str:
