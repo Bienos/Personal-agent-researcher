@@ -25,8 +25,8 @@ The founder asked for a deployment that is cheap for now and done properly. The 
   - `DOS_PSEUDONYM_KEY` is generated too.
   - Model, Exa and GitHub keys are declared `sync: false`. They are entered on the service's Environment page and never stored in the repository.
 - **Deploys.**
-  - The blueprint tracks branch `claude/doddy-intelligence-os-rwiasg`, and every push redeploys.
-  - A service with a disk has no zero-downtime deploys: the old instance stops before the new one starts. Measured on 2026-12-08: the gap (502 from the front door) was about 1 minute for one deploy and about 2.5 minutes for another.
+  - The blueprint tracks branch `claude/doddy-intelligence-os-rwiasg`. A push that changes something the image contains redeploys; the build filter below skips the rest.
+  - A service with a disk has no zero-downtime deploys: the old instance stops before the new one starts. Measured on 2026-12-08: the gap (502 from the front door) was about 1 minute, 2.5 minutes and 1.7 minutes for three deploys.
   - `buildFilter.ignoredPaths` (`docs/**`, `server/tests/**`, `web/e2e/**`, `.claude/**`, `CLAUDE.md`) keeps a push that changes nothing in the image from redeploying and costing that gap. `docs` and `server/tests` are already in `.dockerignore`. A job interrupted that way is retried after its lease expires.
 
 ## Consequences
