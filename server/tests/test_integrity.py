@@ -828,3 +828,68 @@ def test_rule_v6_keeps_paper_results_but_not_the_authors_description_of_their_ow
     for sent in found:
         r = X.classify(sent, "paper")
         assert r and r[0] == "research_result", sent
+
+
+# --------------------------------------------------------------------------- primary-source verification (first live run, 2026-12-10)
+def _vendor_page(monkeypatch, pages: dict):
+    """Serve the vendor's own pages from a dict (url → text, or an exception to raise); records which URLs were asked for."""
+    from doddy_os.connectors import providers
+    asked: list[str] = []
+
+    def read(self, conn, url):
+        asked.append(url)
+        page = pages.get(url)
+        if isinstance(page, Exception):
+            raise page
+        return providers.Item(url, "Acme", None, page, "web", "web_page") if page else None
+
+    monkeypatch.setattr(type(providers.PROVIDERS["web_page"]), "read", read)
+    return asked, None
+
+
+def test_primary_verification_confirms_only_a_vendor_sentence_that_says_the_same_thing(conn, fake_embed, monkeypatch):
+    eid = _product(conn, "acme", "Acme Agent", "https://acme.ai/")
+    said = _claim(conn, "Acme Agent supports calendar scheduling for every user on the Pro plan", "https://news-one.com/a", eid)
+    other = _claim(conn, "Acme Agent supports offline voice dictation on every Android phone", "https://news-one.com/b", eid)
+    asked, _ = _vendor_page(monkeypatch, {"https://acme.ai/": (
+        "Acme Agent supports calendar scheduling for every user on the Pro plan. "
+        "Our team is based in Lisbon and we are hiring across several departments this year.")})
+    res = V.verify_primary(conn, [said, other])
+    assert res["checked"] == 2 and res["confirmed"] == 1 and asked == ["https://acme.ai/"]     # one page read for both claims
+    assert conn.execute("SELECT verification FROM claims WHERE id=?", (said,)).fetchone()[0] == "primary_confirmed"
+    assert conn.execute("SELECT verification FROM claims WHERE id=?", (other,)).fetchone()[0] == "unverified"
+    stored = conn.execute("SELECT text, source_url, category, is_primary FROM claims WHERE extracted_by='rule:v1/primary-verification'").fetchall()
+    assert len(stored) == 1 and stored[0]["source_url"] == "https://acme.ai/" and stored[0]["is_primary"] == 1
+    assert stored[0]["category"] == "vendor_claim" and stored[0]["text"].startswith("Acme Agent supports calendar scheduling")  # the vendor's own words
+
+
+def test_primary_verification_needs_every_number_and_the_same_polarity(conn, fake_embed, monkeypatch):
+    eid = _product(conn, "acme", "Acme Agent", "https://acme.ai/")
+    price = _claim(conn, "Acme Agent costs $30 per month for the Pro plan", "https://news-one.com/a", eid, "pricing", 0)
+    limit = _claim(conn, "Acme Agent does not support calendar scheduling for every user on the Pro plan", "https://news-one.com/b", eid, "limitation", -1)
+    _vendor_page(monkeypatch, {"https://acme.ai/pricing": "Acme Agent costs $49 per month for the Pro plan.",
+                               "https://acme.ai/": "Acme Agent supports calendar scheduling for every user on the Pro plan."})  # near-identical words, opposite meaning
+    res = V.verify_primary(conn, [price, limit])
+    assert res["checked"] == 2 and res["confirmed"] == 0                    # a different price and the opposite statement confirm nothing
+    assert {r[0] for r in conn.execute("SELECT verification FROM claims")} == {"unverified"}
+
+
+def test_primary_verification_survives_an_unreadable_page_and_skips_claims_without_an_official_site(conn, fake_embed, monkeypatch):
+    eid = _product(conn, "acme", "Acme Agent", "https://acme.ai/")
+    nosite = _product(conn, "ghost", "Ghost Agent")
+    a = _claim(conn, "Acme Agent supports calendar scheduling for every user on the Pro plan", "https://news-one.com/a", eid)
+    g = _claim(conn, "Ghost Agent supports calendar scheduling for every user on the Pro plan", "https://news-one.com/b", nosite)
+    from doddy_os.fetch import FetchError
+    asked, _ = _vendor_page(monkeypatch, {"https://acme.ai/": FetchError("HTTP 404 for https://acme.ai/")})
+    res = V.verify_primary(conn, [a, g])
+    assert res["checked"] == 1 and res["confirmed"] == 0 and res["pages_fetched"] == 1 and asked == ["https://acme.ai/"]
+
+
+def test_primary_verification_stops_at_the_page_budget(conn, fake_embed, monkeypatch):
+    ids = []
+    for i in range(3):
+        eid = _product(conn, f"p{i}", f"Product{i} Agent", f"https://p{i}.ai/")
+        ids.append(_claim(conn, f"Product{i} Agent supports calendar scheduling for every user on the Pro plan", f"https://news.org/{i}", eid))
+    asked, _ = _vendor_page(monkeypatch, {})
+    res = V.verify_primary(conn, ids, max_pages=2)
+    assert res["pages_fetched"] == 2 and len(asked) == 2                    # the third vendor is not fetched
