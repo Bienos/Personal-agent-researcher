@@ -20,7 +20,7 @@ class Settings:
     raw_dir: Path = field(default_factory=lambda: Path(_env("DOS_RAW_DIR", str(ROOT / "data" / "raw"))))
     timezone: str = field(default_factory=lambda: _env("DOS_TIMEZONE", "Europe/Warsaw"))
     paeval_base: str = field(default_factory=lambda: _env("DOS_PAEVAL_BASE", "https://paeval.com"))
-    user_agent: str = field(default_factory=lambda: _env("DOS_USER_AGENT", "DoddyIntelligenceOS/0.1 (research; respectful crawler)"))
+    user_agent: str = field(default_factory=lambda: _env("DOS_USER_AGENT", "DoddyIntelligenceOS/0.1 (research)"))
     # Optional provider credentials. Absent keys disable the provider, never crash.
     anthropic_api_key: str | None = field(default_factory=lambda: _env("ANTHROPIC_API_KEY"))
     anthropic_base_url: str = field(default_factory=lambda: _env("DOS_ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
