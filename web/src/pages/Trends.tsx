@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useApi } from "../lib/api";
 import { DOMAIN_LABEL, fmtDate } from "../lib/format";
 import { Card, Note, PageHeader, Q } from "../components/ui";
-import { Dot, fmtDay, HeatGrid, SegBar, shortName, Spark } from "../components/viz";
+import { Dot, fmtDay, HATCH, HeatGrid, SegBar, shortName, Spark } from "../components/viz";
 
 type HRow = { product: string; product_id: string; counts: number[] };
 type Trends = {
@@ -11,8 +11,6 @@ type Trends = {
   domains: string[]; adoption: Record<string, Record<string, number>>; status_order: string[]; profiled: number;
 };
 
-/** Gaps are drawn as gaps: a hatch, never a flat fill that reads as a measured zero. */
-const HATCH = "repeating-linear-gradient(135deg, var(--faint) 0 1.5px, transparent 1.5px 5px)";
 const slug = (id: string) => id.replace(/^product:/, "");
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 /** What a profile can say about a capability, grouped for reading; the app never merges these into a score. */

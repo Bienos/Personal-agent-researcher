@@ -1,13 +1,13 @@
 import { Globe2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Chart } from "../components/Chart";
 import { useEvidence } from "../components/Evidence";
 import { ExportButton, SavedViews } from "../components/Actions";
-import { Badge, Button, Card, Note, PageHeader, Q, Select, Stat } from "../components/ui";
+import { Badge, Button, Card, Note, PageHeader, Q, Select } from "../components/ui";
+import { BreadthScatter, HeatGrid, Hero, PickBars, ThresholdBars } from "../components/viz";
 import { useApi } from "../lib/api";
-import { DOMAIN_LABEL, PALETTE } from "../lib/format";
-import { convergenceOption, DistList, heatmapOption, SIGNAL_COLOR, SignalLegend, slugOf, Table } from "./a/shared";
+import { DOMAIN_LABEL, REGION_LABEL } from "../lib/format";
+import { DistList, SIGNAL_COLOR, slugOf, Table } from "./a/shared";
 
 type MapPt = { id: string; name: string; region: string; group: string; breadth: number; evidence: number; events: number; feedback: number; scored: boolean };
 type Filters = { region: string; group: string };
@@ -47,38 +47,28 @@ export default function MarketObservatory() {
           const velocity = (d.velocity as any[]).filter((v) => !filtered || (byId[v.product_id] && match(byId[v.product_id])));
           const hm = { weeks: d.heatmap.weeks, rows: (d.heatmap.rows as any[]).filter((r) => !filtered || (byName[r.product] && match(byName[r.product]))) };
 
-          const mapOption = {
-            grid: { left: 44, right: 24, top: 36, bottom: 32, containLabel: true },
-            tooltip: {
-              trigger: "item",
-              formatter: (p: any) => {
-                const m: MapPt = p.data.raw;
-                return `<b>${m.name}</b><br/>${m.group} · ${m.region}<br/>capability breadth: ${m.breadth}<br/>evidence records: ${m.evidence}<br/>dated events: ${m.events}<br/>user reports: ${m.feedback}${m.scored ? "<br/>has external benchmark scores" : ""}<br/><i>click to open profile</i>`;
-              },
-            },
-            xAxis: { type: "value", name: "capability breadth (domains supported)", nameLocation: "middle", nameGap: 24, minInterval: 1, min: -0.5, max: (v: any) => Math.ceil(v.max) },
-            yAxis: { type: "log", name: "evidence records (log)", nameLocation: "middle", nameGap: 36, min: 1 },
-            series: groups.map((g, i) => ({
-              name: g, type: "scatter",
-              itemStyle: { color: PALETTE[i % PALETTE.length], opacity: 0.8, borderColor: "rgba(0,0,0,0.25)" },
-              emphasis: { focus: "series", label: { show: true, formatter: (p: any) => p.data.raw.name, position: "top", fontSize: 11 } },
-              data: pts.filter((p) => p.group === g).map((p) => ({
-                value: [p.breadth + (Math.sin(p.name.length * 7.3) * 0.18), Math.max(1, p.evidence)], raw: p,
-                symbolSize: 6 + Math.sqrt(p.events) * 4,
-              })),
-            })),
-          };
+          const commod = (d.convergence as any[]).filter((c) => c.signal === "commoditising").length;
+          const diff = (d.convergence as any[]).filter((c) => c.signal === "differentiating").length;
+          const unk = d.by_region.UNK ?? 0, known = Object.keys(d.by_region).filter((r) => r !== "UNK").length;
+          const regionItems = Object.entries(regionCounts).filter(([k]) => k !== "UNK").sort((a, b) => b[1] - a[1])
+            .map(([k, v]) => ({ key: k, label: REGION_LABEL[k] ?? k, value: v }));
+          if (regionCounts.UNK) regionItems.push({ key: "UNK", label: REGION_LABEL.UNK, value: regionCounts.UNK, gap: true } as any);
+          const groupItems = Object.entries(groupCounts).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ key: k, label: k, value: v }));
+          const Fig = ({ n, label, hint }: { n: React.ReactNode; label: string; hint?: string }) => (
+            <div><div className="text-[34px] leading-none font-semibold tracking-[-0.03em] num">{n}</div><div className="mt-1.5 text-[13px] text-dim">{label}</div>{hint && <div className="text-[11.5px] text-faint">{hint}</div>}</div>
+          );
 
           return (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-                <Stat label="Products tracked" value={d.products} hint={filtered ? `${pts.length} match filters` : "all groups"} />
-                <Stat label="Fully profiled" value={d.profiled} hint={`${Math.round((d.profiled / d.products) * 100)}% of tracked`} />
-                <Stat label="Externally scored" value={d.scored} hint="≥1 public benchmark" />
-                <Stat label="Regions" value={Object.keys(d.by_region).length} hint={`${d.by_region.UNK ?? 0} region unknown`} />
-                <Stat label="Active · 30d" value={d.active_30d} hint="products with dated events" />
-                <Stat label="Commoditising domains" value={(d.convergence as any[]).filter((c) => c.signal === "commoditising").length}
-                  hint={`${(d.convergence as any[]).filter((c) => c.signal === "differentiating").length} differentiating`} />
+              <div className="flex flex-wrap items-end gap-x-12 gap-y-6" data-testid="market-kpis">
+                <Hero value={d.products}>products tracked{filtered && <div className="text-[12px] text-faint">{pts.length} match the filters</div>}</Hero>
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-x-8 gap-y-5 flex-1 min-w-[300px]">
+                  <Fig n={d.profiled} label="profiled in depth" hint={`${Math.round((d.profiled / d.products) * 100)}% of tracked`} />
+                  <Fig n={d.scored} label="carry an evaluator score" hint="at least one public benchmark" />
+                  <Fig n={d.active_30d} label="active in the last 30 days" hint="products with dated events" />
+                  <Fig n={known} label="regions recorded" hint={`${unk} products have none`} />
+                  <Fig n={commod} label="commoditising domains" hint={`${diff} differentiating`} />
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -90,36 +80,44 @@ export default function MarketObservatory() {
               </div>
 
               <div className="grid xl:grid-cols-3 gap-4">
-                <Card className="xl:col-span-2" title="Market map" subtitle="x = capability breadth · y = evidence records · bubble size = dated events · colour = group. Click a bubble for the product profile.">
-                  {pts.length ? <Chart option={mapOption} height={420} ariaLabel="Market map scatter of products by capability breadth and evidence count"
-                    onEvents={{ click: (p: any) => p.data?.raw && nav(`/competitors/${slugOf(p.data.raw.id)}`) }} />
-                    : <Note>No products match these filters.</Note>}
-                  <div className="text-[11px] text-faint mt-1">Breadth counts domains with documented or independently observed support; it is not a quality score. Low evidence means less is known, not that a product is weak. Horizontal jitter (±0.2) is added to separate overlapping points.</div>
+                <Card className="xl:col-span-2" title="Breadth against evidence" subtitle="One dot per product; size shows dated events. Products outside the filter turn gray and stay where they are. Click a dot for the product profile.">
+                  {d.map.length ? <BreadthScatter pts={d.map as MapPt[]} on={match} onPick={(id) => nav(`/competitors/${slugOf(id)}`)} domains={(d.convergence as any[]).length}
+                    ariaLabel={`Scatter of ${d.map.length} products: capability breadth against evidence records, dot size by dated events`} /> : <Note>No products tracked yet.</Note>}
+                  <div className="text-[11.5px] text-faint mt-2 leading-relaxed">Breadth counts domains with documented or independently observed support; it is not a quality score. Low evidence means less is known, not that a product is weak. Columns are wider where more products sit, and dots with equal values are nudged apart so all stay visible: the column is the exact breadth.</div>
                 </Card>
                 <div className="space-y-4">
-                  <Card title="By region" subtitle="click to filter"><DistList data={regionCounts} active={f.region} onPick={(k) => setF({ ...f, region: f.region === k ? "" : k })} /></Card>
-                  <Card title="By group" subtitle="click to filter"><DistList data={groupCounts} active={f.group} color="#a78bfa" onPick={(k) => setF({ ...f, group: f.group === k ? "" : k })} /></Card>
+                  <Card title="Where products are based" subtitle="Products per region, as recorded. Click to filter.">
+                    <PickBars items={regionItems} active={f.region} onPick={(k) => setF({ ...f, region: f.region === k ? "" : k })} />
+                    {regionCounts.UNK ? <div className="mt-3 text-[11.5px] text-faint leading-relaxed">“Not recorded” is a gap in the data, not a region. Any share by country covers only products where a region is recorded.</div> : null}
+                  </Card>
+                  <Card title="Groups" subtitle="From the product catalogue. Click to filter.">
+                    <PickBars stacked items={groupItems} active={f.group} onPick={(k) => setF({ ...f, group: f.group === k ? "" : k })} />
+                  </Card>
                 </div>
               </div>
 
-              <div className="grid xl:grid-cols-2 gap-4">
-                <Card title="Capability convergence" subtitle="Share of profiled products documenting or showing support, per domain (all products). Click a bar for the definition."
-                  actions={<SignalLegendInline />}>
-                  <Chart option={convergenceOption(d.convergence)} height={340} ariaLabel="Capability convergence by domain"
-                    onEvents={{ click: (p: any) => {
-                      const rows = [...d.convergence].sort((a: any, b: any) => a.share - b.share);
-                      const r = rows[p.dataIndex];
-                      if (r) ev({ kind: "custom", title: `Convergence · ${DOMAIN_LABEL[r.domain] ?? r.domain}`, body: <ConvergenceDetail r={r} /> });
-                    } }} />
-                  <SignalLegend />
+              <div className="grid xl:grid-cols-3 gap-4">
+                <Card className="xl:col-span-2" title="Capability convergence" subtitle="Share of profiled products documenting or showing support, per domain (all products). Click a row for the definition.">
+                  <ThresholdBars lo={0.25} hi={0.6} loLabel="25% and below: differentiating" hiLabel="60% and above: commoditising"
+                    rows={[...(d.convergence as any[])].sort((a, b) => b.share - a.share).map((r) => ({ key: r.domain, label: DOMAIN_LABEL[r.domain] ?? r.domain, share: r.share, tag: r.signal }))}
+                    onRow={(k) => { const r = (d.convergence as any[]).find((x) => x.domain === k); if (r) ev({ kind: "custom", title: `Convergence · ${DOMAIN_LABEL[r.domain] ?? r.domain}`, body: <ConvergenceDetail r={r} /> }); }} />
+                  <div className="mt-3 text-[11.5px] text-faint">
+                    {(["differentiating", "contested", "commoditising"] as const).map((k) => `${(d.convergence as any[]).filter((c) => c.signal === k).length} ${k}`).join(" · ")}. Share = products documenting or verifying support ÷ profiled products.
+                  </div>
                 </Card>
                 <Card title="By product type" subtitle={filtered ? "within current filters" : "vendor/evaluator-stated type labels"}>
-                  <div className="max-h-[370px] overflow-y-auto scroll-thin pr-1"><DistList data={byType} color="#34d399" /></div>
+                  <div className="max-h-[370px] overflow-y-auto scroll-thin pr-1"><DistList data={byType} color="var(--viz)" /></div>
                 </Card>
               </div>
 
-              <div className="grid xl:grid-cols-5 gap-4">
-                <Card className="xl:col-span-2" title="Release velocity" subtitle="Dated vendor events. Acceleration = last-30d count ÷ average 30d count in the prior 60d.">
+              <Card title="Event heatmap" subtitle="Dated events per product per week, the most active products. Click a name to open its timeline.">
+                {hm.rows.length ? (
+                  <HeatGrid weeks={d.heatmap.weeks} partialWeek={d.heatmap.partial_week} unit="event"
+                    rows={(hm.rows as any[]).map((r) => ({ id: r.product_id ? slugOf(r.product_id) : r.product, label: r.product, counts: r.counts }))}
+                    onRow={(id) => nav(`/evolution?products=${encodeURIComponent(id)}`)} ariaLabel={`Heatmap of dated events: ${hm.rows.length} products by ${d.heatmap.weeks.length} weeks`} />
+                ) : <Note>No events for products in this filter.</Note>}
+              </Card>
+              <Card title="Release velocity" subtitle="Dated vendor events. Acceleration = last-30d count ÷ average 30d count in the prior 60d.">
                   <div className="max-h-[420px] overflow-y-auto scroll-thin">
                     <Table head={["Product", "30d", "90d", "Mix", "Accel."]}>
                       {velocity.map((v) => (
@@ -138,22 +136,12 @@ export default function MarketObservatory() {
                     {!velocity.length && <Note>No dated events for products in this filter.</Note>}
                   </div>
                 </Card>
-                <Card className="xl:col-span-3" title="Event heatmap" subtitle="Dated events per product per week (top products by activity). Open Product Evolution for the underlying sources.">
-                  {hm.rows.length ? <Chart option={heatmapOption(hm)} height={Math.max(260, hm.rows.length * 16 + 80)} ariaLabel="Heatmap of dated events by product and week"
-                    onEvents={{ click: (p: any) => { const r = [...hm.rows].reverse()[p.value?.[1]]; const m = r && byName[r.product]; if (m) nav(`/evolution?products=${encodeURIComponent(slugOf(m.id))}`); } }} />
-                    : <Note>No events for products in this filter.</Note>}
-                </Card>
-              </div>
             </div>
           );
         }}
       </Q>
     </div>
   );
-}
-
-function SignalLegendInline() {
-  return <span className="text-[11px] text-faint hidden md:inline">thresholds 25% / 60%</span>;
 }
 
 function ConvergenceDetail({ r }: { r: any }) {

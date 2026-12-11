@@ -255,3 +255,152 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
     </div>
   );
 }
+
+/** A gap is drawn as a hatch, never as a flat fill that reads as a measured zero. */
+export const HATCH = "repeating-linear-gradient(135deg, var(--faint) 0 1.5px, transparent 1.5px 5px)";
+/** Part of a score that rests on an assumption rather than on collected evidence. */
+export const STRIPE = "repeating-linear-gradient(45deg, var(--viz) 0 3px, transparent 3px 6px)";
+
+/** Clickable single-colour bars that act as a filter; a row can be a hatched gap ("not recorded"). */
+export function PickBars({ items, active, onPick, stacked }: {
+  items: { key: string; label: string; value: number; gap?: boolean }[]; active?: string; onPick?: (k: string) => void; stacked?: boolean;
+}) {
+  const max = Math.max(1, ...items.map((i) => i.value));
+  return (
+    <ul className="space-y-1">
+      {items.map((it, i) => (
+        <li key={it.key} className={clsx(it.gap && "mt-3 pt-3 border-t border-dashed border-line")}>
+          <button type="button" disabled={!onPick} onClick={() => onPick?.(it.key)} aria-pressed={active === it.key}
+            className={clsx("w-full grid items-center text-left rounded-md px-1.5 py-1",
+              stacked ? "grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1" : "gap-3 grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_1.75rem] sm:grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_1.75rem]",
+              onPick && "hover:bg-panel2", active === it.key && "bg-accent-soft")}>
+            <span className={clsx("text-[13px]", stacked ? "" : "truncate", it.gap && "text-dim")} title={it.label}>{it.label}</span>
+            {stacked && <span className="num text-right text-[13px] font-semibold">{it.value}</span>}
+            <span className={clsx("block border-l border-line h-3", stacked && "col-span-2")}>
+              <span className="block h-3 viz-growx" style={css({ width: `${(100 * it.value) / max}%`, background: it.gap ? HATCH : "var(--viz)", borderRadius: "0 4px 4px 0", "--d": `${0.1 + i * 0.05}s` })} />
+            </span>
+            {!stacked && <span className="num text-right text-[13px] font-semibold">{it.value}</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Share bars against two reference lines (e.g. 25% and 60%). The bar is one colour; the classification is written, not coloured. */
+export function ThresholdBars({ rows, lo, hi, loLabel, hiLabel, onRow }: {
+  rows: { key: string; label: string; share: number; tag: string; title?: string }[]; lo: number; hi: number; loLabel: string; hiLabel: string; onRow?: (k: string) => void;
+}) {
+  const wide = "sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_2.75rem]";
+  const Lines = () => <>
+    <span className="absolute top-0 bottom-0 border-l border-dashed" style={{ left: `${lo * 100}%`, borderColor: "var(--faint)" }} />
+    <span className="absolute top-0 bottom-0 border-l border-dashed" style={{ left: `${hi * 100}%`, borderColor: "var(--faint)" }} />
+  </>;
+  return (
+    <div>
+      <div className={clsx("sm:grid gap-3 text-[11px] text-faint mb-1 px-1.5", wide)}>
+        <span className="hidden sm:block" />
+        <span className="relative block h-7"><span className="absolute -translate-x-full pr-1.5 text-right leading-tight w-24" style={{ left: `${lo * 100}%` }}>{loLabel}</span><span className="absolute pl-1.5 leading-tight w-28" style={{ left: `${hi * 100}%` }}>{hiLabel}</span></span>
+        <span className="hidden sm:block" />
+      </div>
+      <ul className="space-y-1">
+        {rows.map((r, i) => (
+          <li key={r.key}>
+            <button type="button" disabled={!onRow} onClick={() => onRow?.(r.key)} aria-label={`${r.label}: ${Math.round(r.share * 100)}%, ${r.tag}`} title={`${r.title ?? r.label}: ${r.tag}`}
+              className={clsx("w-full text-left rounded-md px-1.5 py-2 grid items-center gap-x-3 gap-y-1.5 grid-cols-[minmax(0,1fr)_auto]", wide, onRow && "hover:bg-panel2")}>
+              <span className="min-w-0 truncate text-[13px]">{r.label}</span>
+              <span className="num text-right text-[13px] font-semibold sm:order-3">{Math.round(r.share * 100)}%</span>
+              <span className="relative block h-3 border-l border-line col-span-2 sm:col-span-1 sm:order-2"><Lines />
+                <span className="block h-3 viz-growx relative" style={css({ width: `${Math.max(0, r.share) * 100}%`, background: "var(--viz)", borderRadius: "0 4px 4px 0", "--d": `${0.05 + i * 0.04}s` })} /></span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export type ScatterPt = { id: string; name: string; group: string; region: string; breadth: number; evidence: number; events: number };
+type Dot = ScatterPt & { x: number; y: number; r: number };
+
+/** Breadth (columns) against evidence (log y). Dots with equal values are nudged apart inside their column, so every product stays visible;
+ *  the column itself is the exact breadth. Products outside the current filter stay in place and turn gray, so positions do not jump. */
+export function BreadthScatter({ pts, on, onPick, domains, ariaLabel }: {
+  pts: ScatterPt[]; on: (p: ScatterPt) => boolean; onPick?: (id: string) => void; domains: number; ariaLabel: string;
+}) {
+  const [ref, mw] = useWidth<HTMLDivElement>();
+  const [hv, setHv] = useState<string | null>(null);
+  const W = Math.max(300, mw || 800), narrow = W < 520, H = narrow ? 340 : 480;
+  const pl = narrow ? 40 : 52, pr = 16, pt = 18, pb = 50, pw = W - pl - pr, ph = H - pt - pb;
+  const lay = useMemo(() => {
+    if (!pts.length) return null;
+    const maxB = Math.max(...pts.map((p) => p.breadth)), nb = maxB + 1;
+    const cnt = Array.from({ length: nb }, (_, b) => pts.filter((p) => p.breadth === b).length);
+    const raw = cnt.map((c) => 44 + 20 * Math.sqrt(c)), k = pw / raw.reduce((a, b) => a + b, 0);
+    const cw = raw.map((r) => r * k), starts = cw.map((_, b) => pl + cw.slice(0, b).reduce((a, c) => a + c, 0));
+    const maxEv = Math.max(1, ...pts.map((p) => p.evidence)), ymax = Math.log1p(maxEv * 1.08), ypad = 0.1;
+    const Y = (e: number) => pt + ph * (1 - (Math.log1p(e) / ymax) * (1 - ypad) - ypad);
+    const R = (ev: number) => 3.2 + Math.sqrt(ev) * 1.5;
+    const placed: [number, number, number][] = [], dots: Dot[] = [];
+    for (const p of [...pts].sort((a, b) => a.breadth - b.breadth || a.evidence - b.evidence || a.name.localeCompare(b.name))) {
+      const r = R(p.events), cy0 = Y(p.evidence), cx0 = starts[p.breadth] + cw[p.breadth] / 2, lim = cw[p.breadth] * 0.47;
+      let best: [number, number] | null = null;
+      for (const dy of [0, -1.6, 1.6, -3.2, 3.2, -4.8, 4.8, -6.4, 6.4, -8, 8, -9.6, 9.6]) {
+        const cy = dy ? cy0 + (dy * r) / 3.2 : cy0;
+        if (cy > pt + ph) continue;
+        for (let j = 0; j < 80; j++) {
+          const off = j ? Math.floor((j + 1) / 2) * (r * 0.9) * (j % 2 ? 1 : -1) : 0;
+          if (Math.abs(off) > lim) break;
+          if (placed.every(([qx, qy, qr]) => Math.hypot(cx0 + off - qx, cy - qy) >= r + qr + 0.8)) { best = [off, cy]; break; }
+        }
+        if (best) break;
+      }
+      const [off, cy] = best ?? [0, cy0];
+      placed.push([cx0 + off, cy, r]);
+      dots.push({ ...p, x: cx0 + off, y: cy, r });
+    }
+    const ticks = [0, 1, 3, 10, 30, 100, 300, 1000].filter((v) => v <= maxEv * 1.08).map((v) => ({ v, y: Y(v) }));
+    return { dots, ticks, cols: cw.map((w, b) => ({ b, x: starts[b] + w / 2, n: cnt[b], w })) };
+  }, [pts, W, H]); // eslint-disable-line react-hooks/exhaustive-deps
+  const labels = useMemo(() => {
+    if (!lay) return [];
+    const onDots = lay.dots.filter((d) => on(d)), filtered = onDots.length < lay.dots.length;
+    const pool = [...onDots].sort((a, b) => b.events - a.events || b.evidence - a.evidence).slice(0, filtered ? 6 : 5);
+    const boxes: number[][] = [], out: { x: number; y: number; t: string; a: "start" | "end" }[] = [];
+    for (const d of pool) {
+      const t = shortName(d.name.split(" / ")[0]), tt = t.length > 24 ? t.slice(0, 23) + "…" : t, w = 6.4 * tt.length + 8;
+      for (const side of ["r", "l"] as const) {
+        const x = side === "r" ? d.x + d.r + 6 : d.x - d.r - 6, x0 = side === "r" ? x : x - w, x1 = side === "r" ? x + w : x, y0 = d.y - 8, y1 = d.y + 8;
+        if (x0 < pl - 4 || x1 > W - 4) continue;
+        if (boxes.some((b) => !(x1 < b[0] || x0 > b[1] || y1 < b[2] || y0 > b[3]))) continue;
+        boxes.push([x0, x1, y0, y1]); out.push({ x, y: d.y + 4, t: tt, a: side === "r" ? "start" : "end" }); break;
+      }
+    }
+    return out;
+  }, [lay, on, W]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!pts.length) return null;
+  const h = hv ? pts.find((p) => p.id === hv) : null;
+  const read = h ? `${h.name} · ${h.group} · ${h.region === "UNK" ? "region not recorded" : h.region} · breadth ${h.breadth} of ${domains} · ${h.evidence} evidence records · ${h.events} dated events` : "Hover a dot to read it";
+  return (
+    <div ref={ref}>
+      <div className="text-[13px] font-medium min-h-[20px] mb-1" aria-live="polite">{read}</div>
+      {mw > 0 && lay && (
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full" role="img" aria-label={ariaLabel}>
+          {lay.ticks.map((t) => <g key={t.v}><line x1={pl} x2={W - pr} y1={t.y} y2={t.y} style={FILL.line} strokeWidth={1} /><text x={pl - 8} y={t.y + 4} textAnchor="end" fontSize={11} style={FILL.faint}>{t.v}</text></g>)}
+          {lay.cols.map((c) => <text key={c.b} x={c.x} y={pt + ph + 16} textAnchor="middle" fontSize={11} style={FILL.faint}>{c.b}</text>)}
+          <text x={pl + pw / 2} y={H - 8} textAnchor="middle" fontSize={12} style={FILL.dim}>{narrow ? "Breadth (domains supported)" : `Breadth: domains with documented or independently observed support (${domains} exist)`}</text>
+          <text x={12} y={pt + ph / 2} textAnchor="middle" fontSize={12} style={FILL.dim} transform={`rotate(-90 12 ${pt + ph / 2})`}>Evidence records (log)</text>
+          {[...lay.dots].sort((a, b) => Number(on(a)) - Number(on(b))).map((d, i) => {
+            const hit = on(d), hovered = hv === d.id;
+            return (
+              <circle key={d.id} cx={d.x} cy={d.y} r={d.r} className="viz-pop" style={css({ "--d": `${Math.min(0.9, 0.05 + d.breadth * 0.06 + (i % 7) * 0.02).toFixed(2)}s`, fill: hit ? "var(--viz)" : "var(--viz-gray)", fillOpacity: hit ? 0.9 : 0.5, stroke: hovered ? "var(--ink)" : "var(--panel)", strokeWidth: hovered ? 2.5 : 2, cursor: onPick ? "pointer" : "default" })}
+                onMouseEnter={() => setHv(d.id)} onMouseLeave={() => setHv(null)} onClick={() => { setHv(d.id); onPick?.(d.id); }}><title>{`${d.name}: breadth ${d.breadth}, ${d.evidence} evidence records, ${d.events} dated events`}</title></circle>
+            );
+          })}
+          {labels.map((l) => <text key={l.t} x={l.x} y={l.y} textAnchor={l.a} fontSize={12} fontWeight={500} pointerEvents="none" style={{ fill: "var(--ink)", paintOrder: "stroke", stroke: "var(--panel)", strokeWidth: 3 }}>{l.t}</text>)}
+        </svg>
+      )}
+      <TableView head={["Product", "Group", "Region", "Breadth", "Evidence", "Events"]} rows={[...pts].sort((a, b) => b.evidence - a.evidence).map((p) => [p.name, p.group, p.region, p.breadth, p.evidence, p.events])} />
+    </div>
+  );
+}

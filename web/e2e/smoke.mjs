@@ -174,8 +174,8 @@ await pl.close();
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
 await page.waitForSelector('section[aria-label="Founder questions"]', { timeout: 15000 });
 check((await page.locator('section[aria-label="Founder questions"] h2').count()) === 6, "home answers six founder questions with evidence links");
-const CHART_ROUTES = { "/market": [1], "/capabilities": [1], "/evolution": [1, "Velocity"], "/evolution#conv": [1, "Convergence"], "/failures": [1],
-  "/graph": [1], "/economics": [1], "/research-ops#prov": [1, "Provider yield"], "/opportunities": [1], "/open-source": [1], "/doddy": [1] };
+const CHART_ROUTES = { "/capabilities": [1], "/evolution": [1, "Velocity"], "/evolution#conv": [1, "Convergence"], "/failures": [1],
+  "/graph": [1], "/economics": [1], "/research-ops#prov": [1, "Provider yield"], "/open-source": [1], "/doddy": [1] };
 for (const [key, [min, tab]] of Object.entries(CHART_ROUTES)) {
   const r = key.split("#")[0];
   const errs = [];
@@ -256,9 +256,37 @@ check((await page.locator("text=/statements/").count()) > 0, "consumer page show
   const cols = tr.heatmap.weeks.length, shown = Math.min(14, tr.heatmap.rows.length);
   check((await page.locator('svg[aria-label^="Heatmap of dated events"] rect[fill="transparent"]').count()) % shown === 0, `heatmap draws a whole number of cells for ${shown} products (${cols} weeks in the data)`);
   check((await page.getByRole("heading", { name: "How capabilities are spread" }).count()) === 1 && (await page.locator('[role="img"][aria-label*="documented or verified"]').count()) === tr.domains.length, `Trends draws one capability bar per domain (${tr.domains.length})`);
+  await page.goto(BASE + "/market", { waitUntil: "networkidle" });
+  await page.waitForSelector('svg[aria-label^="Scatter of"]', { timeout: 10000 });
+  const mk0 = await (await fetch(BASE + "/api/market")).json();
+  check((await page.locator('svg[aria-label^="Scatter of"] circle').count()) === mk0.map.length, `Market scatter draws one dot per tracked product (${mk0.map.length})`);
+  const regionBtn = page.locator('button[aria-pressed]').filter({ hasText: /^(China|United States)/ }).first();
+  await regionBtn.click();
+  check((await regionBtn.getAttribute("aria-pressed")) === "true" && (await page.locator('svg[aria-label^="Scatter of"] circle').count()) === mk0.map.length, "Market: picking a region keeps every dot in place (the others turn gray)");
+  check((await page.locator('svg[aria-label^="Heatmap of dated events"]').count()) === 1, "Market: the event heatmap is drawn");
   const m = await (await fetch(BASE + "/api/market")).json();
   const vel = await (await fetch(BASE + "/api/evolution")).json();
   check(m.active_30d === vel.velocity.filter((v) => v.events_30d > 0).length, `Market 'Active · 30d' counts every active product (${m.active_30d}), not just the 25 listed`);
+}
+
+// Opportunities: the score is split into measured and assumed points, and the two always add up to the score shown
+{
+  const op = await (await fetch(BASE + "/api/opportunities")).json();
+  await page.goto(BASE + "/opportunities", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="opp-split"]', { timeout: 10000 });
+  const read = async () => ({
+    m: Number(await page.getAttribute('[data-testid="opp-split"]', "data-measured")), a: Number(await page.getAttribute('[data-testid="opp-split"]', "data-assumed")),
+    sc: Number(await page.locator('[data-testid="opp-score"]').textContent()),
+  });
+  const r0 = await read(), top = [...op.items].sort((a, b) => b.score - a.score)[0];
+  check(Math.abs(r0.m + r0.a - r0.sc) < 0.15, `Opportunities: measured ${r0.m} + assumed ${r0.a} points equal the score ${r0.sc}`);
+  check(Math.abs(r0.sc - 100 * top.score) < 0.15, `Opportunities: the top score on the page (${r0.sc}) is the server's (${(100 * top.score).toFixed(1)})`);
+  const nAsm = Object.values(top.factors).filter((f) => f.assumption).length;
+  check((await page.getByText("Assumption", { exact: true }).count()) === nAsm, `Opportunities: ${nAsm} factor(s) carry the Assumption tag, as in the data`);
+  await page.locator("#w-demand").fill("0.5");
+  await page.waitForTimeout(300);
+  const r1 = await read();
+  check(Math.abs(r1.m + r1.a - r1.sc) < 0.15 && Math.abs(r1.sc - r0.sc) > 0.05, `Opportunities: after changing a weight the split still adds up (${r1.m} + ${r1.a} = ${r1.sc})`);
 }
 
 // theme toggle persists

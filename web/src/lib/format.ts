@@ -45,6 +45,12 @@ export const DOMAIN_LABEL: Record<string, string> = {
   evaluation: "Evaluations",
 };
 
+/** Display names for the region codes the sources use; a code that is not listed is shown as it is. */
+export const REGION_LABEL: Record<string, string> = {
+  CN: "China", US: "United States", SG: "Singapore", OSS: "Open source (OSS)", JP: "Japan", IN: "India", UK: "United Kingdom",
+  RU: "Russia", PL: "Poland", CA: "Canada", NL: "Netherlands", UNK: "Not recorded",
+};
+
 export const PALETTE = ["#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f87171", "#60a5fa", "#f472b6", "#2dd4bf", "#fb923c", "#a3e635", "#c084fc", "#94a3b8"];
 
 export function fmtDate(s?: string | null) {
