@@ -52,7 +52,7 @@ export function Stat({ label, value, hint, tone }: { label: string; value: React
 export function Badge({ children, color, className, title }: { children: ReactNode; color?: string; className?: string; title?: string }) {
   return (
     <span title={title} className={clsx("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium border whitespace-nowrap", className)}
-      style={color ? { color, borderColor: color + "55", background: color + "14" } : undefined}>
+      style={color ? { color, borderColor: color + "55", background: color + "14" } : { borderColor: "var(--line)" }}>
       {children}
     </span>
   );

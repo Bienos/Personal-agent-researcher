@@ -2,12 +2,13 @@ import { Grid3X3 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { SavedViews } from "../components/Actions";
-import { Chart } from "../components/Chart";
+import { buildSpread, bucketOf, bucketStyle, CapLegend, CapSpread, STATUS_SHORT } from "../components/CapStatus";
 import { useEvidence } from "../components/Evidence";
 import { useApi } from "../lib/api";
 import { DOMAIN_LABEL, STATUS_META } from "../lib/format";
 import { Card, Input, Note, PageHeader, Q, Select } from "../components/ui";
 
+const rivals = (d: any) => (d.products as any[]).filter((p) => !p.is_self).length;
 const ORDER = ["verified", "documented", "partial", "limited", "planned", "stale", "unsupported", "undisclosed", "unknown"];
 
 export default function CapabilityMatrix() {
@@ -33,14 +34,13 @@ export default function CapabilityMatrix() {
       <Q q={q} rows={10}>
         {(d) => (
           <div className="space-y-4">
-            <Card title="Capability adoption across profiled competitors" subtitle="Share of products per status, by domain">
-              <Chart height={300} ariaLabel="Stacked bar chart of capability status share per domain" option={{
-                tooltip: { trigger: "axis", axisPointer: { type: "shadow" } }, legend: { bottom: 0 }, grid: { bottom: 40 },
-                xAxis: { type: "category", data: d.domains.map((x: string) => DOMAIN_LABEL[x]), axisLabel: { interval: 0, rotate: 25, fontSize: 10 } },
-                yAxis: { type: "value", name: "products" },
-                series: ORDER.map((s) => ({ name: STATUS_META[s].label, type: "bar", stack: "s", itemStyle: { color: STATUS_META[s].color },
-                  data: d.domains.map((dm: string) => d.adoption[dm]?.[s] ?? 0) })),
-              }} />
+            <Card title="Capability adoption across profiled competitors" subtitle={`Status of each domain across ${rivals(d)} profiled products (DODDY's own row excluded). Click a domain to sort the matrix by it.`}>
+              <div className="mb-4"><CapLegend /></div>
+              <CapSpread rows={buildSpread(d.domains, d.adoption)} active={f.sortDomain}
+                onPick={(dom) => setF({ ...f, sortDomain: f.sortDomain === dom ? "" : dom })} />
+              <p className="mt-4 text-[11.5px] text-faint leading-relaxed">
+                “Not stated” also holds products with no record for the domain; it does not mean they lack it.
+              </p>
             </Card>
             <Card pad={false}>
               <div className="flex flex-wrap gap-2 items-center p-3 border-b border-line">
@@ -55,24 +55,27 @@ export default function CapabilityMatrix() {
               </div>
               <div className="overflow-auto max-h-[70vh] scroll-thin">
                 <table className="data">
-                  <thead><tr><th className="sticky left-0 z-[2] bg-panel2">Product</th>{d.domains.map((x: string) => <th key={x} className="text-center !normal-case min-w-[92px]">{DOMAIN_LABEL[x]}</th>)}</tr></thead>
+                  <thead><tr><th className="sticky left-0 z-[2] bg-panel2">Product</th>{d.domains.map((x: string) => (
+                    <th key={x} className="text-center !normal-case min-w-[92px]" aria-sort={f.sortDomain === x ? "ascending" : undefined}>
+                      <button type="button" onClick={() => setF({ ...f, sortDomain: f.sortDomain === x ? "" : x })} aria-pressed={f.sortDomain === x}
+                        title={`Sort by ${DOMAIN_LABEL[x]}`} className={f.sortDomain === x ? "text-ink font-semibold" : "hover:text-ink"}>{DOMAIN_LABEL[x]}{f.sortDomain === x ? " ↓" : ""}</button>
+                    </th>))}</tr></thead>
                   <tbody>
                     {rows.map((p: any) => (
                       <tr key={p.id}>
                         <td className="sticky left-0 bg-panel z-[1] whitespace-nowrap">
-                          <Link to={`/competitors/${p.slug}`} className={p.is_self ? "font-semibold" : ""}>{p.name}</Link>
+                          <Link to={`/competitors/${p.slug}`} className={"link-ink hover:underline " + (p.is_self ? "font-semibold" : "")}>{p.name}</Link>
                           <div className="text-[11px] text-faint">{p.region} · {p.group}</div>
                         </td>
                         {d.domains.map((dm: string) => {
                           const s = p.domains[dm];
-                          const m = s ? STATUS_META[s] : null;
+                          const m = s ? STATUS_META[s] : null, bk = bucketOf(s);
                           return (
                             <td key={dm} className="text-center p-1">
                               <button onClick={() => ev({ kind: "capability", product: p.slug, domain: dm, title: p.name })}
                                 aria-label={`${p.name}, ${DOMAIN_LABEL[dm]}: ${m?.label ?? "no record"}`} title={m?.label ?? "No record yet"}
-                                className="w-full h-7 rounded-md text-[10.5px] font-medium border"
-                                style={m ? { background: m.color + "26", borderColor: m.color + "66", color: m.color } : { borderColor: "var(--line)", color: "var(--faint)" }}>
-                                {m ? m.label.split(" ")[0] : "—"}
+                                className="w-full h-7 rounded-md text-[10.5px] font-medium hover:brightness-110" style={bucketStyle(bk)}>
+                                {bk === "none" ? <span className="px-1 rounded-sm bg-panel">{STATUS_SHORT[s] ?? s}</span> : s ? STATUS_SHORT[s] ?? s : "—"}
                               </button>
                             </td>
                           );
@@ -83,7 +86,11 @@ export default function CapabilityMatrix() {
                 </table>
               </div>
             </Card>
-            <Note>DODDY's own row uses PAEval-style domains only if profiled; DODDY's implementation status per capability lives in DODDY Engineering. "—" = no record yet; unknown is not unsupported.</Note>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <CapLegend noRecord />
+              <span className="text-[11.5px] text-faint num">{rows.length} of {d.products.length} products shown</span>
+            </div>
+            <Note>DODDY's own row uses PAEval-style domains only if profiled; DODDY's implementation status per capability lives in DODDY Engineering. “—” = no record yet; unknown is not unsupported. The word in each cell is the exact status.</Note>
           </div>
         )}
       </Q>

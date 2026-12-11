@@ -174,7 +174,7 @@ await pl.close();
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
 await page.waitForSelector('section[aria-label="Founder questions"]', { timeout: 15000 });
 check((await page.locator('section[aria-label="Founder questions"] h2').count()) === 6, "home answers six founder questions with evidence links");
-const CHART_ROUTES = { "/capabilities": [1], "/evolution": [1, "Velocity"], "/evolution#conv": [1, "Convergence"], "/failures": [1],
+const CHART_ROUTES = { "/failures": [1],
   "/graph": [1], "/economics": [1], "/research-ops#prov": [1, "Provider yield"], "/open-source": [1], "/doddy": [1] };
 for (const [key, [min, tab]] of Object.entries(CHART_ROUTES)) {
   const r = key.split("#")[0];
@@ -287,6 +287,50 @@ check((await page.locator("text=/statements/").count()) > 0, "consumer page show
   await page.waitForTimeout(300);
   const r1 = await read();
   check(Math.abs(r1.m + r1.a - r1.sc) < 0.15 && Math.abs(r1.sc - r0.sc) > 0.05, `Opportunities: after changing a weight the split still adds up (${r1.m} + ${r1.a} = ${r1.sc})`);
+}
+
+// Capability Matrix, Competitor Explorer, Product Evolution: what is drawn must be what the API says
+{
+  const cap = await (await fetch(BASE + "/api/capabilities")).json();
+  await page.goto(BASE + "/capabilities", { waitUntil: "networkidle" });
+  await page.waitForSelector('[role="img"][aria-label*="documented or verified"]', { timeout: 10000 });
+  check((await page.locator('[role="img"][aria-label*="documented or verified"]').count()) === cap.domains.length, `Capability Matrix draws one adoption bar per domain (${cap.domains.length})`);
+  const docMax = Math.max(...cap.domains.map((d) => (cap.adoption[d]?.verified ?? 0) + (cap.adoption[d]?.documented ?? 0)));
+  const topNum = Number((await page.locator("li:has([role=img][aria-label*='documented or verified']) .num").first().textContent())?.trim());
+  check(topNum === docMax, `Capability Matrix: the top domain's documented count (${topNum}) is the API's (${docMax})`);
+  check((await page.locator("table.data tbody td button").count()) === cap.products.length * cap.domains.length, `Capability Matrix has one cell per product and domain (${cap.products.length} × ${cap.domains.length})`);
+  const pick = page.locator("li:has([role=img][aria-label*='documented or verified']) button[aria-pressed]").first();
+  await pick.click();
+  check((await pick.getAttribute("aria-pressed")) === "true", "Capability Matrix: clicking a domain bar sorts the matrix by that domain");
+  await pick.click();
+
+  const prods = await (await fetch(BASE + "/api/products")).json();
+  const profiled = prods.filter((p) => p.profiled);
+  await page.goto(BASE + "/competitors", { waitUntil: "networkidle" });
+  await page.waitForSelector("table.data tbody tr", { timeout: 10000 });
+  check((await page.locator("table.data tbody tr").count()) === profiled.length, `Competitor Explorer lists every profiled product (${profiled.length})`);
+  const DOMS = ["autonomy", "execution", "communication", "integrations", "memory", "interaction", "work", "transactions", "collaboration", "reliability", "privacy_security"];
+  const row0 = page.locator("table.data tbody tr").first();
+  const name0 = (await row0.locator("a").first().textContent())?.trim();
+  const p0 = prods.find((p) => p.name === name0);
+  const want = DOMS.filter((d) => ["verified", "documented"].includes(p0?.domains?.[d])).length;
+  check(p0 && (await row0.getByText(`${want}/${DOMS.length}`, { exact: true }).count()) === 1 && (await row0.locator("span[title][class*='rounded-[3px]']").count()) === DOMS.length,
+    `Competitor Explorer: ${name0} shows ${want}/${DOMS.length} domains documented, with one square per domain`);
+
+  const evo = await (await fetch(BASE + "/api/evolution")).json();
+  await page.goto(BASE + "/evolution", { waitUntil: "networkidle" });
+  await page.getByRole("tab", { name: "Velocity" }).click();
+  await page.waitForSelector('svg[aria-label^="Heatmap of dated events"]', { timeout: 10000 });
+  check((await page.locator(`svg[aria-label="Heatmap of dated events: ${evo.heatmap.rows.length} products by ${evo.heatmap.weeks.length} weeks"]`).count()) === 1, `Product Evolution heatmap draws ${evo.heatmap.rows.length} products by ${evo.heatmap.weeks.length} weeks`);
+  check((await page.locator("table.data, table").filter({ hasText: "Accel." }).locator("tbody tr").count()) === evo.velocity.length, `Velocity ranking lists every product with dated events (${evo.velocity.length})`);
+  await page.locator('svg[aria-label^="Heatmap of dated events"] text.cursor-pointer').first().click();
+  check(page.url().includes("products=") && (await page.getByRole("tab", { selected: true }).textContent()) === "Timeline", "Product Evolution: clicking a heatmap name opens that product's timeline");
+  await page.goto(BASE + "/evolution", { waitUntil: "networkidle" });
+  await page.getByRole("tab", { name: "Convergence" }).click();
+  await page.waitForSelector('button[aria-label*="%"]', { timeout: 10000 });
+  check((await page.locator('button[aria-label*="%"]').count()) === evo.convergence.length, `Convergence draws one bar per domain (${evo.convergence.length})`);
+  await page.locator('button[aria-label*="%"]').first().click();
+  check(page.url().endsWith("/capabilities"), "Convergence: clicking a row opens the capability matrix");
 }
 
 // theme toggle persists

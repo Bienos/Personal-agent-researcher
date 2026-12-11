@@ -3,7 +3,9 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ExportButton, SavedViews } from "../components/Actions";
 import { useApi } from "../lib/api";
-import { DOMAIN_LABEL, fmtDate, STATUS_META } from "../lib/format";
+import { DOMAIN_LABEL, fmtDate, REGION_LABEL, STATUS_META } from "../lib/format";
+import { bucketOf, CapLegend, CapPip } from "../components/CapStatus";
+import { CountBar } from "../components/viz";
 import { Badge, Button, Card, Input, PageHeader, Q, Select } from "../components/ui";
 
 type Sort = "name" | "breadth" | "evidence" | "events" | "feedback";
@@ -25,6 +27,7 @@ export default function CompetitorExplorer() {
     return [...ps].sort((a, b) => (f.sort === "name" ? (key.name(a) < key.name(b) ? -1 : 1) : key[f.sort](b) - key[f.sort](a)));
   }, [q.data, f]);
   const opts = (k: string) => [{ value: "", label: "All" }, ...[...new Set((q.data ?? []).map((p) => p[k]).filter(Boolean))].sort().map((v) => ({ value: v, label: v }))];
+  const maxOf = (k: "fact_count" | "events") => Math.max(1, ...(q.data ?? []).map((p) => Number(p[k]) || 0));
   const toggle = (slug: string) => setSel((s) => (s.includes(slug) ? s.filter((x) => x !== slug) : s.length >= 5 ? s : [...s, slug]));
   return (
     <div>
@@ -44,6 +47,7 @@ export default function CompetitorExplorer() {
         </div>
         <Q q={q} rows={10}>
           {() => (
+            <>
             <div className="overflow-x-auto max-h-[70vh] scroll-thin">
               <table className="data">
                 <thead>
@@ -57,35 +61,41 @@ export default function CompetitorExplorer() {
                   {data.map((p) => (
                     <tr key={p.id} className={p.is_self ? "bg-accent-soft/40" : ""}>
                       <td><input type="checkbox" aria-label={`Select ${p.name} for comparison`} checked={sel.includes(p.slug)} onChange={() => toggle(p.slug)} /></td>
-                      <td>
-                        <Link to={`/competitors/${p.slug}`} className="font-medium">{p.name}</Link>
+                      <td className="min-w-[150px]">
+                        <Link to={`/competitors/${p.slug}`} className="font-medium link-ink hover:underline">{p.name}</Link>
                         {p.is_self && <Badge className="ml-1.5" color="#0284c7">us</Badge>}
                         <div className="text-[11.5px] text-faint">{p.vendor}</div>
                       </td>
-                      <td className="text-[12px] text-dim max-w-[220px]">{p.type}</td>
-                      <td>{p.region}</td>
+                      <td className="text-[12px] text-dim max-w-[150px]">{p.type}</td>
+                      <td title={REGION_LABEL[p.region] ?? p.region}>{p.region}</td>
                       <td>
-                        <div className="flex gap-0.5" aria-label="capability statuses">
-                          {DOMS.map((d) => {
-                            const s = p.domains[d] ?? null;
-                            const m = s ? STATUS_META[s] : null;
-                            return <span key={d} title={`${DOMAIN_LABEL[d]}: ${m?.label ?? "no record"}`} className="w-3 h-3 rounded-sm inline-block border border-line" style={{ background: m?.color ?? "transparent", opacity: m ? 0.9 : 0.4 }} />;
-                          })}
+                        <div className="flex items-center gap-2">
+                          <div className="flex gap-[2px]" role="img" aria-label={`${DOMS.filter((d) => bucketOf(p.domains[d]) === "doc").length} of ${DOMS.length} domains documented or verified`}>
+                            {DOMS.map((d) => {
+                              const s = p.domains[d] ?? null;
+                              return <CapPip key={d} status={s} title={`${DOMAIN_LABEL[d]}: ${s ? STATUS_META[s]?.label ?? s : "no record"}`} />;
+                            })}
+                          </div>
+                          <span className="num text-[11.5px] text-dim" title="domains documented or verified, of the 11 shown">{DOMS.filter((d) => bucketOf(p.domains[d]) === "doc").length}/{DOMS.length}</span>
                         </div>
                       </td>
                       <td className="text-[12px]">
                         {Object.entries(p.scores).map(([k, v]: any) => <div key={k} className="whitespace-nowrap"><span className="text-faint">{k}:</span> <span className="num">{v.display}</span></div>)}
                       </td>
-                      <td className="text-right num">{p.fact_count}</td>
-                      <td className="text-right num">{p.events}</td>
+                      <td><CountBar v={p.fact_count} max={maxOf("fact_count")} label="records" /></td>
+                      <td><CountBar v={p.events} max={maxOf("events")} label="dated events" /></td>
                       <td className="text-right num">{p.feedback ? `${p.feedback} (${p.feedback_negative})` : "—"}</td>
                       <td className="text-[12px] whitespace-nowrap">{fmtDate(p.last_event)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <div className="p-3 text-[11.5px] text-faint">{data.length} products shown. Coverage squares follow PAEval statuses; empty = no record (unknown is not unsupported). Select 2–5 products to compare.</div>
             </div>
+            <div className="p-3 space-y-2">
+              <CapLegend noRecord />
+              <div className="text-[11.5px] text-faint">{data.length} products shown. Each square is one of the 11 capability domains; hover for the exact status. A hatched square is a gap in the profile and an empty one means no record: unknown is not unsupported. Bars are scaled to the largest value among all products. Select 2–5 products to compare.</div>
+            </div>
+            </>
           )}
         </Q>
       </Card>

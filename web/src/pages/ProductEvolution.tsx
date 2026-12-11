@@ -1,14 +1,14 @@
 import { History, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Chart } from "../components/Chart";
 import { ExportButton } from "../components/Actions";
 import { Badge, Card, CategoryPill, Input, Note, PageHeader, Q, SourceLink, Stat, Tabs } from "../components/ui";
+import { CountBar, fmtDay, HeatGrid, ThresholdBars } from "../components/viz";
 import { qs, useApi } from "../lib/api";
-import { fmtDate } from "../lib/format";
+import { DOMAIN_LABEL, fmtDate } from "../lib/format";
 import { Predictions } from "./a/Predictions";
 import { ProductMultiPicker } from "./a/ProductPicker";
-import { convergenceOption, heatmapOption, SignalLegend, slugOf, Table } from "./a/shared";
+import { slugOf, Table } from "./a/shared";
 
 const KIND_META: Record<string, { label: string; color: string; confirmed: boolean }> = {
   milestone: { label: "Vendor milestone", color: "#16a34a", confirmed: true },
@@ -44,18 +44,30 @@ export default function ProductEvolution() {
             <>
               {tab === "timeline" && <Timeline d={d} products={products} since={since} set={set} kinds={kinds} setKinds={setKinds} text={text} setText={setText} />}
               {tab === "velocity" && (
-                <div className="grid xl:grid-cols-5 gap-4">
-                  <Card className="xl:col-span-2" title="Velocity ranking" subtitle="Acceleration = last-30d events ÷ average 30d count over the prior 60d (floor 0.5). Values with no prior baseline are inflated.">
+                <div className="space-y-4">
+                  <Card title="Event heatmap" subtitle={`Dated events per product per week, ${d.heatmap.rows.length} most active products. Click a name to open that product's timeline.`}>
+                    {d.heatmap.weeks.length === 0 ? <Note>No dated events in the window.</Note> : <>
+                      <HeatGrid weeks={d.heatmap.weeks} partialWeek={d.heatmap.partial_week} unit="event"
+                        rows={(d.heatmap.rows as any[]).map((r) => ({ id: slugOf(r.product_id), label: r.product, counts: r.counts }))}
+                        onRow={(id) => { set("products", id); setTab("timeline"); }}
+                        ariaLabel={`Heatmap of dated events: ${d.heatmap.rows.length} products by ${d.heatmap.weeks.length} weeks`} />
+                      <p className="mt-3 text-[11.5px] text-faint">
+                        {d.heatmap.partial_week ? `The dashed column (week of ${fmtDay(d.heatmap.partial_week)}) is still open, so its counts can still grow. ` : ""}
+                        Empty cells mean no dated event was found, not that nothing happened.
+                      </p>
+                    </>}
+                  </Card>
+                  <Card title="Velocity ranking" subtitle="Acceleration = events in the last 30 days ÷ the monthly average over the 60 days before. A product with no earlier events has no baseline, so it shows — instead of a ratio. Arrows mark above 2× and below 0.75×.">
                     <div className="max-h-[560px] overflow-y-auto scroll-thin">
-                      <Table head={["#", "Product", "30d", "90d", "Accel.", "Mix"]}>
+                      <Table head={["#", "Product", <span key="30" className="block text-right">30d</span>, "90d", "Accel.", "Mix"]}>
                         {(d.velocity as any[]).map((v, i) => (
                           <tr key={v.product_id}>
                             <td className="num text-faint">{i + 1}</td>
                             <td><button className="hover:underline text-left font-medium" onClick={() => { set("products", slugOf(v.product_id)); setTab("timeline"); }}>{v.product}</button></td>
-                            <td className="num">{v.events_30d}</td>
+                            <td><CountBar v={v.events_30d} max={Math.max(1, ...(d.velocity as any[]).map((x) => x.events_30d))} label="events in the last 30 days" /></td>
                             <td className="num">{v.events_90d}</td>
                             <td className="num">{v.acceleration === null || v.acceleration === undefined ? <span className="text-faint" title="No events before the last 30 days are tracked, so there is no baseline">—</span> :
-                              <span className={v.acceleration > 2 ? "text-emerald-500" : v.acceleration < 0.75 ? "text-red-500" : ""}>{v.acceleration.toFixed(1)}×</span>}
+                              <span style={{ color: v.acceleration > 2 ? "var(--viz)" : v.acceleration < 0.75 ? "var(--viz-neg)" : undefined }} title={v.acceleration > 2 ? "speeding up" : v.acceleration < 0.75 ? "slowing down" : "about the same pace"}>{v.acceleration > 2 ? "↑ " : v.acceleration < 0.75 ? "↓ " : ""}{v.acceleration.toFixed(1)}×</span>}
                               {v.events_90d === v.events_30d && <span className="text-faint" title="no events in prior 60d"> *</span>}</td>
                             <td><div className="flex flex-wrap gap-1">{Object.entries(v.by_kind).map(([k, n]) => <Badge key={k} color={KIND_META[k]?.color}>{k} {String(n)}</Badge>)}</div></td>
                           </tr>
@@ -64,24 +76,19 @@ export default function ProductEvolution() {
                     </div>
                     <div className="text-[11px] text-faint mt-1">* all events within the last 30 days. Click a product to see its timeline.</div>
                   </Card>
-                  <Card className="xl:col-span-3" title="Event heatmap" subtitle="Events per product per week. Click a cell to open that product's timeline.">
-                    <Chart option={heatmapOption(d.heatmap)} height={Math.max(300, d.heatmap.rows.length * 16 + 80)} ariaLabel="Heatmap of dated events per product and week"
-                      onEvents={{ click: (p: any) => {
-                        const r = [...d.heatmap.rows].reverse()[p.value?.[1]];
-                        const v = (d.velocity as any[]).find((x) => x.product === r?.product);
-                        if (v) { set("products", slugOf(v.product_id)); setTab("timeline"); }
-                      } }} />
-                  </Card>
                 </div>
               )}
               {tab === "convergence" && (
-                <Card title="Capability convergence" subtitle="Share of profiled products that document or show support per domain. Commoditising domains become table stakes; differentiating domains are where few compete.">
-                  <Chart option={convergenceOption(d.convergence)} height={380} ariaLabel="Capability convergence by domain"
-                    onEvents={{ click: () => nav("/capabilities") }} />
-                  <SignalLegend />
+                <Card title="Capability convergence" subtitle="Share of profiled products that document or show support per domain. Commoditising domains become table stakes; differentiating domains are where few compete. Click a row to open the capability matrix.">
+                  <ThresholdBars lo={0.25} hi={0.6} loLabel="25% and below: differentiating" hiLabel="60% and above: commoditising"
+                    rows={[...(d.convergence as any[])].sort((a, b) => b.share - a.share).map((r) => ({ key: r.domain, label: DOMAIN_LABEL[r.domain] ?? r.domain, share: r.share, tag: r.signal }))}
+                    onRow={() => nav("/capabilities")} />
+                  <div className="mt-3 text-[11.5px] text-faint">
+                    {(["differentiating", "contested", "commoditising"] as const).map((k) => `${(d.convergence as any[]).filter((c) => c.signal === k).length} ${k}`).join(" · ")}. Share = products documenting or verifying support ÷ profiled products; unknown is not counted as unsupported.
+                  </div>
                   <Table className="mt-3" head={["Domain", "Supported", "Partial/limited", "Profiled", "Recent gains", "Signal"]}>
                     {(d.convergence as any[]).map((c) => (
-                      <tr key={c.domain}><td>{c.domain}</td><td className="num">{c.supported}</td><td className="num">{c.partial_or_limited}</td>
+                      <tr key={c.domain}><td>{DOMAIN_LABEL[c.domain] ?? c.domain}</td><td className="num">{c.supported}</td><td className="num">{c.partial_or_limited}</td>
                         <td className="num">{c.profiled}</td><td className="num">{c.recent_gains}</td><td>{c.signal}</td></tr>
                     ))}
                   </Table>

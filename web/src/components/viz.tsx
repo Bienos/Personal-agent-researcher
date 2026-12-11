@@ -404,3 +404,15 @@ export function BreadthScatter({ pts, on, onPick, domains, ariaLabel }: {
     </div>
   );
 }
+
+/** A count with a bar behind it, scaled to the largest value in the whole list so rows keep their length when filters change. */
+export function CountBar({ v, max, label }: { v: number; max: number; label: string }) {
+  return (
+    <div className="flex items-center justify-end gap-1.5" title={`${v} ${label}`}>
+      <span className="hidden md:block w-8 border-r border-line h-2.5" aria-hidden>
+        {v > 0 && <span className="block h-2.5 viz-growx" style={{ width: `${(100 * v) / Math.max(1, max)}%`, minWidth: 2, background: "var(--viz)", borderRadius: "4px 0 0 4px", marginLeft: "auto" }} />}
+      </span>
+      <span className="num w-8 text-right">{v}</span>
+    </div>
+  );
+}
