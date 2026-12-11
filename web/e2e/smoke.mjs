@@ -333,6 +333,39 @@ check((await page.locator("text=/statements/").count()) > 0, "consumer page show
   check(page.url().endsWith("/capabilities"), "Convergence: clicking a row opens the capability matrix");
 }
 
+// Agent Builders and Consumer Intelligence: the hero, the bars and the filters must agree with the API
+{
+  const ab = await (await fetch(BASE + "/api/landscapes/agent_builders")).json();
+  await page.goto(BASE + "/agent-builders", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="builder-kpis"]', { timeout: 10000 });
+  const abHero = (await page.locator('[data-testid="builder-kpis"] .viz-rise').first().textContent())?.trim();
+  check(abHero === String(ab.companies.length), `Agent Builders hero shows the number of companies (${abHero} vs ${ab.companies.length})`);
+  const stating = (id) => ab.companies.filter((c) => c.cells[id]?.stated && !c.cells[id]?.testimonial_only).length;
+  const abBars = page.locator("button[aria-pressed]").filter({ has: page.locator("span.viz-growx") });
+  check((await abBars.count()) === ab.dimensions.length, `Agent Builders draws one bar per dimension (${ab.dimensions.length})`);
+  const nums = (await abBars.locator(".num").allTextContents()).map((t) => Number(t.trim()));
+  const want = ab.dimensions.map((x) => stating(x.id));
+  check(JSON.stringify(nums) === JSON.stringify(want), `Agent Builders: every bar's number is the count of companies that state it (${want.join(", ")})`);
+  const firstBar = abBars.first();
+  const firstId = ab.dimensions[0].id;
+  await firstBar.click();
+  check((await firstBar.getAttribute("aria-pressed")) === "true" && (await page.locator('[data-testid="builder-matrix"] tbody tr').count()) === stating(firstId),
+    `Agent Builders: clicking a bar keeps only the ${stating(firstId)} companies that state it`);
+
+  const ci = await (await fetch(BASE + "/api/consumer")).json();
+  await page.goto(BASE + "/consumers", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="consumer-kpis"]', { timeout: 10000 });
+  const ciHero = (await page.locator('[data-testid="consumer-kpis"] .viz-rise').first().textContent())?.trim();
+  check(ciHero === String(ci.reports), `Consumer Intelligence hero shows the selected reports (${ciHero} vs ${ci.reports})`);
+  const polRows = page.locator('button[aria-label*=" reports ("]');
+  check((await polRows.count()) === ci.clusters.length + Object.keys(ci.by_product).length, `Consumer Intelligence draws one bar per theme (${ci.clusters.length}) and per product (${Object.keys(ci.by_product).length})`);
+  const c0 = [...ci.clusters].sort((a, b) => b.total - a.total)[0];
+  await polRows.first().click();
+  const fb = await (await fetch(BASE + "/api/feedback?" + new URLSearchParams({ theme: c0.theme }))).json();
+  await page.waitForTimeout(500);
+  check(page.url().includes("theme=" + encodeURIComponent(c0.theme)) && (await page.getByText(`${fb.length} matching`).count()) === 1, `Consumer Intelligence: clicking the top theme lists its ${fb.length} reports`);
+}
+
 // theme toggle persists
 const before = await page.evaluate(() => document.documentElement.dataset.theme);
 await page.getByRole("button", { name: /theme/i }).first().click();

@@ -1,27 +1,16 @@
 import { AlertTriangle, MessagesSquare, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Chart } from "../components/Chart";
 import { ExportButton } from "../components/Actions";
-import { Badge, Button, Card, Input, PageHeader, Q, Select, SourceLink, Stat } from "../components/ui";
+import { Badge, Button, Card, Input, PageHeader, Q, Select, SourceLink } from "../components/ui";
+import { Dot, Fig, Hero, POLARITY_TOKEN, PolarityBars, PolarityLegend } from "../components/viz";
 import { qs, useApi } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { useProducts } from "./a/ProductPicker";
-import { POLARITY_COLOR } from "./a/shared";
 import { VoiceClusters } from "./ops/Voice";
 
 const POL = [{ k: "negative", v: -1 }, { k: "mixed", v: 0 }, { k: "positive", v: 1 }] as const;
-const polColor = (p: number | null | undefined) => (p === -1 ? POLARITY_COLOR.negative : p === 1 ? POLARITY_COLOR.positive : POLARITY_COLOR.mixed);
-
-function stacked(labels: string[], rows: { negative?: number; mixed?: number; positive?: number }[]) {
-  return {
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-    grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
-    xAxis: { type: "value", minInterval: 1 },
-    yAxis: { type: "category", data: labels, axisLabel: { fontSize: 10.5, width: 130, overflow: "truncate" } },
-    series: POL.map((p) => ({ name: p.k, type: "bar", stack: "s", barMaxWidth: 14, itemStyle: { color: POLARITY_COLOR[p.k] }, data: rows.map((r) => r[p.k] ?? 0) })),
-  };
-}
+const polToken = (p: number | null | undefined) => (p === -1 ? POLARITY_TOKEN.negative : p === 1 ? POLARITY_TOKEN.positive : POLARITY_TOKEN.mixed);
 
 export default function ConsumerIntelligence() {
   const [sp, setSp] = useSearchParams();
@@ -50,26 +39,30 @@ export default function ConsumerIntelligence() {
       <div className="mb-4"><VoiceClusters /></div>
       <Q q={cq} rows={8}>
         {(d) => {
-          const clusters = [...d.clusters].sort((a: any, b: any) => a.total - b.total);
+          const clusters = [...d.clusters].sort((a: any, b: any) => b.total - a.total);
           const prods = Object.entries(d.by_product as Record<string, any>).map(([k, v]) => ({ k, ...v, total: (v.negative ?? 0) + (v.mixed ?? 0) + (v.positive ?? 0) }))
-            .sort((a, b) => a.total - b.total);
+            .sort((a, b) => b.total - a.total);
+          const platforms = Object.entries(d.platforms as Record<string, number>).filter(([k]) => k !== "null");
           return (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <Stat label="Selected reports" value={d.reports} />
-                <Stat label="Products covered" value={Object.keys(d.by_product).length} />
-                <Stat label="Themes" value={d.clusters.length} />
-                <Stat label="Platforms" value={Object.keys(d.platforms).filter((k) => k !== "null").length}
-                  hint={Object.entries(d.platforms).filter(([k]) => k !== "null").map(([k, v]) => `${k} ${v}`).join(" · ")} />
+              <div className="flex flex-wrap items-end gap-x-12 gap-y-6" data-testid="consumer-kpis">
+                <Hero value={d.reports}>selected reports<div className="text-[12px] text-faint">collected by hand, not a sample</div></Hero>
+                <div className="grid grid-cols-3 gap-x-8 gap-y-5 flex-1 min-w-[260px]">
+                  <Fig n={Object.keys(d.by_product).length} label="products covered" />
+                  <Fig n={d.clusters.length} label="themes" />
+                  <Fig n={platforms.length} label="platforms" hint={platforms.map(([k, v]) => `${k} ${v}`).join(" · ")} />
+                </div>
               </div>
               <div className="grid xl:grid-cols-2 gap-4">
-                <Card title="Theme clusters" subtitle="Reports per theme by polarity. Click a bar to filter the report list.">
-                  <Chart option={stacked(clusters.map((c: any) => c.label), clusters)} height={Math.max(280, clusters.length * 22 + 40)} ariaLabel="Theme clusters by sentiment"
-                    onEvents={{ click: (p: any) => { const c = clusters[p.dataIndex]; if (c) set({ theme: f.theme === c.theme ? "" : c.theme, focus: "" } as any); } }} />
+                <Card title="Theme clusters" subtitle="Reports per theme, split by polarity. Click a row to filter the report list.">
+                  <div className="mb-3"><PolarityLegend /></div>
+                  <PolarityBars rows={clusters.map((c: any) => ({ key: c.theme, label: c.label, negative: c.negative ?? 0, mixed: c.mixed ?? 0, positive: c.positive ?? 0 }))}
+                    active={f.theme} onPick={(k) => set({ theme: f.theme === k ? "" : k, focus: "" } as any)} />
                 </Card>
-                <Card title="Product sentiment" subtitle="Selected reports per product by polarity. Click to filter.">
-                  <Chart option={stacked(prods.map((p) => pname(p.k)), prods)} height={Math.max(280, prods.length * 24 + 40)} ariaLabel="Sentiment by product"
-                    onEvents={{ click: (p: any) => { const r = prods[p.dataIndex]; if (r) set({ product: f.product === r.k ? "" : r.k } as any); } }} />
+                <Card title="Product sentiment" subtitle="Selected reports per product, split by polarity. Click a row to filter.">
+                  <div className="mb-3"><PolarityLegend /></div>
+                  <PolarityBars rows={prods.map((p) => ({ key: p.k, label: pname(p.k), negative: p.negative ?? 0, mixed: p.mixed ?? 0, positive: p.positive ?? 0 }))}
+                    active={f.product} onPick={(k) => set({ product: f.product === k ? "" : k } as any)} />
                 </Card>
               </div>
 
@@ -95,10 +88,10 @@ export default function ConsumerIntelligence() {
                         {items.map((r) => (
                           <li key={r.id} id={`fb-${r.id}`} ref={r.id === focus ? focusRef : undefined}
                             className={`border rounded-lg p-3 ${r.id === focus ? "border-accent ring-2 ring-accent/40 bg-accent-soft" : "border-line"}`}
-                            style={{ borderLeft: `3px solid ${polColor(r.polarity)}` }}>
+                            style={{ borderLeft: `3px solid ${polToken(r.polarity)}` }}>
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              <Badge color={polColor(r.polarity)}>{r.sentiment ?? "unrated"}</Badge>
-                              <Link to={`/competitors/${r.product_id}`} className="font-medium hover:underline">{pname(r.product_id)}</Link>
+                              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium"><Dot color={polToken(r.polarity)} />{r.sentiment ?? "unrated"}</span>
+                              <Link to={`/competitors/${r.product_id}`} className="font-medium link-ink hover:underline">{pname(r.product_id)}</Link>
                               {r.platform && <Badge>{r.platform}{r.community ? ` · ${r.community}` : ""}</Badge>}
                               <span className="text-[11.5px] text-faint">{r.date ? fmtDate(r.date) : `date not visible · checked ${fmtDate(r.checked_at)}`}</span>
                               <SourceLink url={r.url} />

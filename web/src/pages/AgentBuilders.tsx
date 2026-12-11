@@ -1,6 +1,7 @@
 import { Bot, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
-import { Badge, Button, Card, CategoryPill, Input, Note, PageHeader, Q, Select, SourceLink, Stat } from "../components/ui";
+import { Badge, Button, Card, CategoryPill, Input, Note, PageHeader, Q, Select, SourceLink } from "../components/ui";
+import { Fig, Hero, PickBars } from "../components/viz";
 import { useApi, useApiMutation } from "../lib/api";
 import { fmtAgo, fmtDate } from "../lib/format";
 import { Drawer, MutationError, TableWrap } from "./b/common";
@@ -122,14 +123,21 @@ export default function AgentBuilders() {
                 })}.
                 {d.kind_note ? <> {d.kind_note}</> : null}
               </Note>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <Stat label="Companies" value={d.companies.length} hint={`${read.length} read so far`} />
-                <Stat label="Vendor statements" value={d.companies.reduce((a, c) => a + c.stated, 0)}
-                  hint={`quoted across ${d.dimensions.length} dimensions; ${d.companies.reduce((a, c) => a + c.customer_quoted, 0)} more only in customer quotes`} />
-                <Stat label="Lifecycle notices" value={notices.length} tone={notices.length ? "warn" : undefined} hint="shutdown, wind-down, acquisition or rename" />
-                <Stat label="Last read" value={d.last_read ? fmtAgo(d.last_read) : "never"}
-                  hint={d.last_change ? `last cell change ${fmtDate(d.last_change)}` : "queue a refresh"} />
+              <div className="flex flex-wrap items-end gap-x-12 gap-y-6" data-testid="builder-kpis">
+                <Hero value={d.companies.length}>companies compared<div className="text-[12px] text-faint">{read.length} read so far</div></Hero>
+                <div className="grid grid-cols-3 gap-x-8 gap-y-5 flex-1 min-w-[280px]">
+                  <Fig n={d.companies.reduce((a, c) => a + c.stated, 0)} label="vendor statements"
+                    hint={`quoted across ${d.dimensions.length} dimensions; ${d.companies.reduce((a, c) => a + c.customer_quoted, 0)} more only in customer quotes`} />
+                  <Fig n={notices.length} label="lifecycle notices" hint="shutdown, wind-down, acquisition or rename" />
+                  <Fig n={d.last_read ? fmtAgo(d.last_read) : "never"} label="last read" hint={d.last_change ? `last cell change ${fmtDate(d.last_change)}` : "queue a refresh"} />
+                </div>
               </div>
+              <Card title="What vendors state about themselves"
+                subtitle={`Companies whose own pages state each thing, out of ${d.companies.length}. A customer quote shown on a vendor page is not counted. Click a row to show only those companies in the table below.`}>
+                <PickBars active={need} onPick={(k) => setNeed(need === k ? "" : k)}
+                  items={d.dimensions.map((x) => ({ key: x.id, label: SHORT[x.id] ?? x.label, value: d.companies.filter((c) => c.cells[x.id]?.stated && !c.cells[x.id]?.testimonial_only).length }))} />
+                <p className="mt-3 text-[11.5px] text-faint leading-relaxed">A short bar means few of these vendors' pages say it. Pages that could not be read, and things a page leaves out, count as not stated, so it is not a count of who offers it.</p>
+              </Card>
               {notices.length > 0 && (
                 <Card title="Lifecycle notices" subtitle="Quoted from the product's own page">
                   <ul className="space-y-2 text-[13px]">
@@ -168,8 +176,9 @@ export default function AgentBuilders() {
                             <td key={x.id} className="text-center p-0">
                               <button type="button" onClick={() => setSel({ co: c, dim: x })}
                                 aria-label={`${c.name}, ${x.label}: ${cellState(cell)}`}
+                                style={cell?.stated && x.id !== "lifecycle" ? { color: cell.testimonial_only ? "var(--dim)" : "var(--viz)", fontWeight: cell.testimonial_only ? undefined : 600 } : undefined}
                                 className={`w-full px-2 py-1.5 num whitespace-nowrap hover:bg-panel2 ${!cell || (!cell.stated && !cell.pending_only) ? "text-faint"
-                                  : cell.pending_only ? "text-dim" : x.id === "lifecycle" ? "text-amber-500 font-medium" : "text-emerald-600 dark:text-emerald-400"}`}>
+                                  : cell.pending_only ? "text-dim" : x.id === "lifecycle" ? "text-amber-500 font-medium" : ""}`}>
                                 {valueText(x.id, cell)}{cell?.variants?.length ? <sup className="text-amber-500 ml-0.5" title="varies between reads">~</sup> : null}
                               </button>
                             </td>

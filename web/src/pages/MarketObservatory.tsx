@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useEvidence } from "../components/Evidence";
 import { ExportButton, SavedViews } from "../components/Actions";
 import { Badge, Button, Card, Note, PageHeader, Q, Select } from "../components/ui";
-import { BreadthScatter, HeatGrid, Hero, PickBars, ThresholdBars } from "../components/viz";
+import { BreadthScatter, Fig, HeatGrid, Hero, PickBars, ThresholdBars } from "../components/viz";
 import { useApi } from "../lib/api";
 import { DOMAIN_LABEL, REGION_LABEL } from "../lib/format";
 import { DistList, SIGNAL_COLOR, slugOf, Table } from "./a/shared";
@@ -54,10 +54,6 @@ export default function MarketObservatory() {
             .map(([k, v]) => ({ key: k, label: REGION_LABEL[k] ?? k, value: v }));
           if (regionCounts.UNK) regionItems.push({ key: "UNK", label: REGION_LABEL.UNK, value: regionCounts.UNK, gap: true } as any);
           const groupItems = Object.entries(groupCounts).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ key: k, label: k, value: v }));
-          const Fig = ({ n, label, hint }: { n: React.ReactNode; label: string; hint?: string }) => (
-            <div><div className="text-[34px] leading-none font-semibold tracking-[-0.03em] num">{n}</div><div className="mt-1.5 text-[13px] text-dim">{label}</div>{hint && <div className="text-[11.5px] text-faint">{hint}</div>}</div>
-          );
-
           return (
             <div className="space-y-4">
               <div className="flex flex-wrap items-end gap-x-12 gap-y-6" data-testid="market-kpis">

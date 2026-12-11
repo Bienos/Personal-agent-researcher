@@ -166,8 +166,9 @@ export function Dot({ color }: { color: string }) {
   return <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: color }} />;
 }
 
-const binOf = (v: number) => (v <= 0 ? -1 : Math.min(5, Math.floor(Math.log2(v))));
-const binRange = (b: number) => (b >= 5 ? "32+" : b === 0 ? "1" : `${2 ** b}-${2 ** (b + 1) - 1}`);
+const TOP_BIN = 4; // five bins (the ramp has five steps): 1, 2-3, 4-7, 8-15, 16+
+const binOf = (v: number) => (v <= 0 ? -1 : Math.min(TOP_BIN, Math.floor(Math.log2(v))));
+const binRange = (b: number) => (b >= TOP_BIN ? `${2 ** TOP_BIN}+` : b === 0 ? "1" : `${2 ** b}-${2 ** (b + 1) - 1}`);
 
 /** Products × weeks. Cells are coloured by a power-of-two bin so the legend only lists bins that occur.
  *  On a narrow screen only the newest weeks that fit are drawn (the table view always has all of them). */
@@ -414,5 +415,52 @@ export function CountBar({ v, max, label }: { v: number; max: number; label: str
       </span>
       <span className="num w-8 text-right">{v}</span>
     </div>
+  );
+}
+
+/** One figure under a hero number: a large count, what it counts, and an optional note on how. */
+export function Fig({ n, label, hint }: { n: ReactNode; label: string; hint?: ReactNode }) {
+  return (
+    <div>
+      <div className="text-[34px] leading-none font-semibold tracking-[-0.03em] num">{n}</div>
+      <div className="mt-1.5 text-[13px] text-dim">{label}</div>
+      {hint && <div className="text-[11.5px] text-faint">{hint}</div>}
+    </div>
+  );
+}
+
+export type PolarityRow = { key: string; label: string; negative: number; mixed: number; positive: number };
+/** Direction, not identity: negative is red, positive is blue, mixed is gray; the words are in the legend and in each row's label. */
+export const POLARITY_TOKEN = { negative: "var(--viz-neg)", mixed: "var(--viz-gray)", positive: "var(--viz)" } as const;
+
+export function PolarityLegend() {
+  return (
+    <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11.5px] text-dim">
+      {(["negative", "mixed", "positive"] as const).map((k) => <span key={k} className="flex items-center gap-1.5"><Dot color={POLARITY_TOKEN[k]} />{k}</span>)}
+    </div>
+  );
+}
+
+/** One row per item: a bar as long as its total (scaled to the largest total) split by polarity. Rows can act as filters. */
+export function PolarityBars({ rows, active, onPick, what = "reports" }: { rows: PolarityRow[]; active?: string; onPick?: (k: string) => void; what?: string }) {
+  const tot = (r: PolarityRow) => r.negative + r.mixed + r.positive;
+  const max = Math.max(1, ...rows.map(tot));
+  return (
+    <ul className="space-y-1">
+      {rows.map((r, i) => (
+        <li key={r.key}>
+          <button type="button" disabled={!onPick} onClick={() => onPick?.(r.key)} aria-pressed={active === r.key}
+            aria-label={`${r.label}: ${tot(r)} ${what} (${r.negative} negative, ${r.mixed} mixed, ${r.positive} positive)`}
+            className={clsx("w-full text-left rounded-md px-1.5 py-1.5 grid items-center gap-x-3 gap-y-1 grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_2rem]", onPick && "hover:bg-panel2", active === r.key && "bg-accent-soft")}>
+            <span className="min-w-0 truncate text-[13px]" title={r.label}>{r.label}</span>
+            <span className="num text-right text-[13px] font-semibold sm:order-3">{tot(r)}</span>
+            <span className="block col-span-2 sm:col-span-1 sm:order-2" style={{ width: `${(100 * tot(r)) / max}%`, minWidth: 8 }}>
+              <SegBar height={10} delay={`${0.05 + i * 0.03}s`} label={`${r.negative} negative, ${r.mixed} mixed, ${r.positive} positive`}
+                segs={(["negative", "mixed", "positive"] as const).map((k) => ({ key: k, value: r[k], color: POLARITY_TOKEN[k], title: `${k}: ${r[k]}` }))} />
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
