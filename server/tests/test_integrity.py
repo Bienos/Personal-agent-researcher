@@ -893,3 +893,94 @@ def test_primary_verification_stops_at_the_page_budget(conn, fake_embed, monkeyp
     asked, _ = _vendor_page(monkeypatch, {})
     res = V.verify_primary(conn, ids, max_pages=2)
     assert res["pages_fetched"] == 2 and len(asked) == 2                    # the third vendor is not fetched
+
+
+# --------------------------------------------------------------------------- analytics found wrong in the visual review (2026-12-11)
+def test_event_heatmap_axis_is_contiguous_and_marks_the_open_week(conn):
+    from doddy_os.intel import analytics
+    from .test_research_v2 import _event, _product
+    eid = _product(conn, "gap", "Gap Agent")
+    today = datetime.now(timezone.utc).date()
+    this_week = today - timedelta(days=today.weekday())
+    for d in (this_week - timedelta(weeks=5), this_week - timedelta(weeks=2)):  # three empty weeks lie between them
+        _event(conn, eid, d.isoformat())
+    hm = analytics.event_heatmap(conn)
+    weeks = [datetime.fromisoformat(w).date() for w in hm["weeks"]]
+    assert all(b - a == timedelta(weeks=1) for a, b in zip(weeks, weeks[1:]))      # no skipped week
+    assert weeks[0] == this_week - timedelta(weeks=5) and weeks[-1] == this_week   # runs to the current week
+    counts = hm["rows"][0]["counts"]
+    assert len(counts) == len(weeks) and sum(counts) == 2 and counts.count(0) == len(weeks) - 2
+    assert hm["partial_week"] == (this_week.isoformat() if today.weekday() != 6 else None)
+
+
+def test_event_heatmap_ignores_future_dates_and_empty_store(conn):
+    from doddy_os.intel import analytics
+    from .test_research_v2 import _event, _product
+    assert analytics.event_heatmap(conn) == {"weeks": [], "partial_week": None, "totals": [], "peak": None, "rows": []}
+    eid = _product(conn, "future", "Future Agent")
+    _event(conn, eid, (datetime.now(timezone.utc).date() + timedelta(days=40)).isoformat())
+    assert analytics.event_heatmap(conn)["weeks"] == []                            # a far-future date must not stretch the axis
+
+
+def test_market_active_30d_does_not_depend_on_the_shown_list(conn):
+    from doddy_os.intel import analytics
+    from .test_research_v2 import _event, _product
+    today = datetime.now(timezone.utc).date().isoformat()
+    for i in range(30):                                                            # more active products than the 25 shown
+        _event(conn, _product(conn, f"p{i}", f"Product {i}"), today)
+    m = analytics.market(conn)
+    assert len(m["velocity"]) == 25
+    assert m["active_30d"] == 30
+
+
+def test_pulse_numbers_come_from_the_store_and_agree_with_each_other(conn):
+    from doddy_os.intel import analytics
+    from .test_research_v2 import _event, _product
+    today = datetime.now(timezone.utc).date()
+    a, b = _product(conn, "alpha", "Alpha"), _product(conn, "beta", "Beta")
+    for d in (1, 2, 3, 40):                       # Alpha: three events this week or last, one 40 days ago
+        _event(conn, a, (today - timedelta(days=d)).isoformat())
+    for d in (3, 50, 60):                         # Beta: one recent, two in the prior 60 days
+        _event(conn, b, (today - timedelta(days=d)).isoformat())
+    p = analytics.pulse(conn)
+    assert p["active_30d"] == 2
+    assert p["events_7d"] == 4
+    assert len(p["weeks"]) == len(p["totals"]) and sum(p["totals"]) == 7          # every event lands in exactly one week
+    alpha = next(m for m in p["movers"]["30d"] if m["product"] == "Alpha")
+    assert (alpha["events_30d"], alpha["events_90d"], alpha["prior_60d"]) == (3, 4, 1)
+    assert p["movers"]["90d"][0]["events_90d"] >= p["movers"]["90d"][-1]["events_90d"]
+    assert p["evidence"] == [] and p["claims_total"] == 0                          # nothing invented when there are no claims
+
+
+def test_pulse_evidence_mix_adds_up_to_the_claim_count(seeded):
+    from doddy_os.intel import analytics
+    p = analytics.pulse(seeded)
+    assert p["claims_total"] == seeded.execute("SELECT COUNT(*) FROM claims").fetchone()[0]
+    assert sum(e["count"] for e in p["evidence"]) == p["claims_total"]
+    assert all(0 <= c["share"] <= 1 for c in p["convergence"])
+
+
+def test_peak_week_names_the_product_behind_it_and_whether_it_was_new(conn):
+    from doddy_os.intel import analytics
+    from .test_research_v2 import _event, _product
+    this_week = datetime.now(timezone.utc).date()
+    this_week -= timedelta(days=this_week.weekday())
+    big, small = _product(conn, "big", "Big Bang"), _product(conn, "small", "Small Steady")
+    from doddy_os.store import record_observation
+    pk = (this_week - timedelta(weeks=2)).isoformat()
+    for i in range(6):                                                              # six events in one week, none earlier
+        record_observation(conn, big, f"event:{pk}:{i}", f"r{i}", {"title": "r"}, category="confirmed_fact", origin="test", source_urls=["https://x.test/e"], as_of=pk)
+    _event(conn, small, pk)
+    _event(conn, small, (this_week - timedelta(weeks=4)).isoformat())
+    peak = analytics.event_heatmap(conn)["peak"]
+    assert peak == {"week": pk, "total": 7, "top_product": "Big Bang", "top_count": 6, "top_before": 0}
+
+
+def test_trends_adoption_rows_add_up_to_the_profiled_products(seeded):
+    from doddy_os.intel import analytics
+    t = analytics.trends(seeded)
+    assert t["heatmap"]["weeks"] == analytics.event_heatmap(seeded)["weeks"]
+    assert set(t["adoption"]) == set(t["domains"])
+    for dom, buckets in t["adoption"].items():
+        assert sum(buckets.values()) == t["profiled"], dom                       # every profiled product sits in exactly one bucket
+    assert all(s in t["status_order"] for b in t["adoption"].values() for s in b)  # no status the UI does not know how to bucket

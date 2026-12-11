@@ -7,6 +7,7 @@ import { Empty, Loading } from "./components/ui";
 const pages = {
   CommandCentre: lazy(() => import("./pages/CommandCentre")),
   Market: lazy(() => import("./pages/MarketObservatory")),
+  Trends: lazy(() => import("./pages/Trends")),
   Competitors: lazy(() => import("./pages/CompetitorExplorer")),
   Product: lazy(() => import("./pages/ProductDetail")),
   Capabilities: lazy(() => import("./pages/CapabilityMatrix")),
@@ -38,6 +39,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<pages.CommandCentre />} />
             <Route path="/market" element={<pages.Market />} />
+            <Route path="/trends" element={<pages.Trends />} />
             <Route path="/competitors" element={<pages.Competitors />} />
             <Route path="/competitors/:slug" element={<pages.Product />} />
             <Route path="/agent-builders" element={<pages.AgentBuilders />} />

@@ -76,7 +76,7 @@ export default function MarketObservatory() {
                 <Stat label="Fully profiled" value={d.profiled} hint={`${Math.round((d.profiled / d.products) * 100)}% of tracked`} />
                 <Stat label="Externally scored" value={d.scored} hint="≥1 public benchmark" />
                 <Stat label="Regions" value={Object.keys(d.by_region).length} hint={`${d.by_region.UNK ?? 0} region unknown`} />
-                <Stat label="Active · 30d" value={(d.velocity as any[]).filter((v) => v.events_30d > 0).length} hint="products with dated events" />
+                <Stat label="Active · 30d" value={d.active_30d} hint="products with dated events" />
                 <Stat label="Commoditising domains" value={(d.convergence as any[]).filter((c) => c.signal === "commoditising").length}
                   hint={`${(d.convergence as any[]).filter((c) => c.signal === "differentiating").length} differentiating`} />
               </div>

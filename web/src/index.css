@@ -19,11 +19,18 @@
 :root, [data-theme=light] {
   --bg: #f6f7f9; --panel: #ffffff; --panel2: #f1f3f6; --line: #e3e6eb; --ink: #111827; --dim: #4b5563; --faint: #8a93a1;
   --accent: #0284c7; --accent-soft: #e0f2fe;
+  /* data-viz: one blue for magnitude, a 6-step ramp whose low end sits near the surface, red/gray/blue for direction */
+  --viz: #2370cd; --viz-soft: #9dc8f7; --viz-neg: #d64545; --viz-gray: #9aa3b0; --viz-empty: #eef0f4;
+  --h1: #d6e8fb; --h2: #9dc8f7; --h3: #6aabf1; --h4: #338ced; --h5: #1757ac; --h6: #0e3d7e;
+  --h1-ink: #0f172a; --h2-ink: #0f172a; --h3-ink: #0f172a; --h4-ink: #0f172a; --h5-ink: #ffffff; --h6-ink: #ffffff;
   color-scheme: light;
 }
 [data-theme=dark] {
   --bg: #0b0e13; --panel: #11151c; --panel2: #161b24; --line: #232a36; --ink: #e6e9ef; --dim: #a3acba; --faint: #6b7484;
   --accent: #38bdf8; --accent-soft: #0c2a3a;
+  --viz: #338ced; --viz-soft: #9dc8f7; --viz-neg: #eb6263; --viz-gray: #6b6b6b; --viz-empty: #1a2029;
+  --h1: #0e3d7e; --h2: #1757ac; --h3: #2370cd; --h4: #338ced; --h5: #6aabf1; --h6: #9dc8f7;
+  --h1-ink: #ffffff; --h2-ink: #ffffff; --h3-ink: #ffffff; --h4-ink: #0b0e13; --h5-ink: #0b0e13; --h6-ink: #0b0e13;
   color-scheme: dark;
 }
 
@@ -31,6 +38,7 @@ html, body, #root { height: 100%; }
 body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 13.5px; -webkit-font-smoothing: antialiased; }
 .num { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
 a { color: var(--accent); }
+a.link-ink { color: var(--ink); }
 ::selection { background: var(--accent-soft); }
 *:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -41,3 +49,18 @@ table.data td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertica
 table.data tr:hover td { background: var(--panel2); }
 .skeleton { background: linear-gradient(90deg, var(--panel2), var(--line), var(--panel2)); background-size: 200% 100%; animation: sk 1.2s infinite; border-radius: 6px; }
 @keyframes sk { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
+
+/* data-viz motion: one entrance per element, ending in its final state. Nothing here loops. */
+@keyframes viz-rise { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+@keyframes viz-growx { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+@keyframes viz-draw { from { stroke-dashoffset: var(--L) } to { stroke-dashoffset: 0 } }
+@keyframes viz-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes viz-pop { from { opacity: 0; transform: scale(.3) } to { opacity: 1; transform: scale(1) } }
+.viz-rise { animation: viz-rise .6s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0s); }
+.viz-growx { transform-origin: left center; animation: viz-growx .8s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, 0s); }
+.viz-draw { stroke-dasharray: var(--L); animation: viz-draw 1.2s cubic-bezier(.4,.1,.2,1) both; animation-delay: var(--d, .15s); }
+.viz-fade { animation: viz-fade .5s ease-out both; animation-delay: var(--d, 0s); }
+.viz-pop { transform-box: fill-box; transform-origin: center; animation: viz-pop .4s ease-out both; animation-delay: var(--d, 0s); }
+@media (prefers-reduced-motion: reduce) {
+  .viz-rise, .viz-growx, .viz-draw, .viz-fade, .viz-pop { animation: none !important; }
+}

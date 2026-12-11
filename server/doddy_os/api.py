@@ -210,6 +210,16 @@ def capability_evidence(slug: str, domain: str, conn=Depends(db)):
     return {"product": slug, "domain": domain, "observations": cur}
 
 
+@app.get("/api/trends")
+def trends(conn=Depends(db)):
+    return analytics.trends(conn)
+
+
+@app.get("/api/pulse")
+def pulse(conn=Depends(db)):
+    return analytics.pulse(conn)
+
+
 @app.get("/api/market")
 def market(conn=Depends(db)):
     return analytics.market(conn)

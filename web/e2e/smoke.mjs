@@ -4,7 +4,7 @@ import { createRequire } from "module";
 const { chromium } = createRequire(import.meta.url)("playwright"); // globally installed in CI/dev images
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:8000";
-const ROUTES = ["/", "/market", "/competitors", "/capabilities", "/evolution", "/consumers", "/architecture", "/memory-lab",
+const ROUTES = ["/", "/market", "/trends", "/competitors", "/capabilities", "/evolution", "/consumers", "/architecture", "/memory-lab",
   "/failures", "/library", "/open-source", "/benchmarks", "/graph", "/opportunities", "/doddy", "/strategy", "/economics",
   "/research-ops", "/bookmarks", "/agent-builders"];
 const failures = [];
@@ -237,6 +237,29 @@ check((await page.locator("text=/cadence:v1|adoption:v1|analyst/").count()) > 0,
 await page.goto(BASE + "/consumers", { waitUntil: "networkidle" });
 await page.waitForSelector("text=Complaint & unmet-demand clusters", { timeout: 10000 });
 check((await page.locator("text=/statements/").count()) > 0, "consumer page shows complaint/demand clusters");
+
+// Today pulse + Trends: what is drawn must be what the API says (nothing typed in by hand)
+{
+  const pulse = await (await fetch(BASE + "/api/pulse")).json();
+  await page.goto(BASE + "/", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="pulse"]', { timeout: 10000 });
+  const hero = (await page.locator('[data-testid="pulse"] .viz-rise').first().textContent())?.trim();
+  check(hero === String(pulse.events_7d), `Today hero shows the API's events in 7 days (${hero} vs ${pulse.events_7d})`);
+  check((await page.locator('[data-testid="pulse"] svg[aria-label^="Dated events per week"] rect[tabindex="0"]').count()) === pulse.weeks.length, `weekly chart has one hover target per week (${pulse.weeks.length})`);
+  await page.getByRole("button", { name: "90 days" }).click();
+  check((await page.getByRole("button", { name: "90 days" }).getAttribute("aria-pressed")) === "true", "movers toggle switches to 90 days");
+  const evSum = await page.locator('[data-testid="pulse"] [role="img"][aria-label^="Claims by evidence category"]').count();
+  check(evSum === 1 || pulse.claims_total === 0, "evidence mix bar is present when there are claims");
+  const tr = await (await fetch(BASE + "/api/trends")).json();
+  await page.goto(BASE + "/trends", { waitUntil: "networkidle" });
+  await page.waitForSelector('svg[aria-label^="Heatmap of dated events"]', { timeout: 10000 });
+  const cols = tr.heatmap.weeks.length, shown = Math.min(14, tr.heatmap.rows.length);
+  check((await page.locator('svg[aria-label^="Heatmap of dated events"] rect[fill="transparent"]').count()) % shown === 0, `heatmap draws a whole number of cells for ${shown} products (${cols} weeks in the data)`);
+  check((await page.getByRole("heading", { name: "How capabilities are spread" }).count()) === 1 && (await page.locator('[role="img"][aria-label*="documented or verified"]').count()) === tr.domains.length, `Trends draws one capability bar per domain (${tr.domains.length})`);
+  const m = await (await fetch(BASE + "/api/market")).json();
+  const vel = await (await fetch(BASE + "/api/evolution")).json();
+  check(m.active_30d === vel.velocity.filter((v) => v.events_30d > 0).length, `Market 'Active · 30d' counts every active product (${m.active_30d}), not just the 25 listed`);
+}
 
 // theme toggle persists
 const before = await page.evaluate(() => document.documentElement.dataset.theme);

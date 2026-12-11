@@ -2,7 +2,7 @@ import clsx from "clsx";
 import {
   Activity, BarChart3, Bookmark, Boxes, Brain, Compass, Cpu, FlaskConical, GitBranch, Grid3X3, Lightbulb, Library,
   LayoutDashboard, Menu, MessageSquare, Moon, Network, Radar, Search, Sun, Users, Wrench, X, Bug,
-  GitPullRequest, TestTube, Bot,
+  GitPullRequest, TestTube, Bot, TrendingUp,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
@@ -15,6 +15,7 @@ export const NAV: { group: string; items: { to: string; label: string; icon: any
   { group: "Overview", items: [
     { to: "/", label: "Command Centre", icon: LayoutDashboard },
     { to: "/market", label: "Market Observatory", icon: Compass },
+    { to: "/trends", label: "Trends", icon: TrendingUp },
   ]},
   { group: "Competitors", items: [
     { to: "/competitors", label: "Competitor Explorer", icon: Users },

@@ -113,18 +113,77 @@ def velocity(conn: sqlite3.Connection, days: int = 90) -> list[dict]:
 
 
 def event_heatmap(conn: sqlite3.Connection, weeks: int = 16) -> dict:
-    start = datetime.now(timezone.utc).date() - timedelta(weeks=weeks)
+    """Dated events per product per calendar week (Monday start).
+
+    The week axis is contiguous: weeks without any event are kept as zeros, from the first week that has data up to the
+    current week. `partial_week` names the current week when it is not over yet (None otherwise), so a reader never
+    compares a half week with full ones."""
+    today = datetime.now(timezone.utc).date()
+    this_week = today - timedelta(days=today.weekday())
+    start = this_week - timedelta(weeks=weeks)  # a Monday, so the first column is a whole week
     grid: dict[str, Counter] = defaultdict(Counter)
     ids: dict[str, str] = {}
     for r in conn.execute("""SELECT e.id, e.name, o.as_of FROM observations o JOIN entities e ON e.id=o.entity_id
                              WHERE o.attribute LIKE 'event:%' AND o.valid_to IS NULL AND o.as_of >= ?""", (start.isoformat(),)):
-        d = date.fromisoformat(r["as_of"][:10])
+        try:
+            d = date.fromisoformat(r["as_of"][:10])
+        except ValueError:
+            continue
+        if d > today:  # a dated event cannot be in the future of the snapshot; do not stretch the axis for it
+            continue
         wk = (d - timedelta(days=d.weekday())).isoformat()
         grid[r["name"]][wk] += 1
         ids[r["name"]] = r["id"]
-    weeks_l = sorted({w for c in grid.values() for w in c})
-    return {"weeks": weeks_l, "rows": [{"product": p, "product_id": ids[p], "counts": [grid[p].get(w, 0) for w in weeks_l]}
-                                       for p in sorted(grid, key=lambda p: -sum(grid[p].values()))[:30]]}
+    seen = sorted({w for c in grid.values() for w in c})
+    weeks_l: list[str] = []
+    if seen:
+        w = date.fromisoformat(seen[0])
+        while w <= max(date.fromisoformat(seen[-1]), this_week):
+            weeks_l.append(w.isoformat())
+            w += timedelta(weeks=1)
+    partial = this_week.isoformat() if today.weekday() != 6 and this_week.isoformat() in weeks_l else None
+    totals = [sum(c.get(w, 0) for c in grid.values()) for w in weeks_l]  # all products, not only the rows shown
+    peak = None
+    if weeks_l and max(totals) > 0:
+        i = max(range(len(weeks_l)), key=lambda k: (totals[k], k))  # latest week among equal peaks
+        top = max(grid, key=lambda p: (grid[p].get(weeks_l[i], 0), p))
+        peak = {"week": weeks_l[i], "total": totals[i], "top_product": top, "top_count": grid[top].get(weeks_l[i], 0),
+                "top_before": sum(n for w, n in grid[top].items() if w < weeks_l[i])}  # that product's events in earlier weeks of the window
+    return {"weeks": weeks_l, "partial_week": partial, "totals": totals, "peak": peak,
+            "rows": [{"product": p, "product_id": ids[p], "counts": [grid[p].get(w, 0) for w in weeks_l]}
+                     for p in sorted(grid, key=lambda p: -sum(grid[p].values()))[:30]]}
+
+
+def pulse(conn: sqlite3.Connection) -> dict:
+    """Everything the Today screen shows, in one call, derived from the store (no fixed numbers)."""
+    today = datetime.now(timezone.utc).date()
+    vel = velocity(conn)
+    hm = event_heatmap(conn, weeks=13)
+    week = (today - timedelta(days=7)).isoformat()
+
+    def mover(v: dict) -> dict:
+        return {"product_id": v["product_id"], "product": v["product"], "events_30d": v["events_30d"], "events_90d": v["events_90d"],
+                "prior_60d": v["events_90d"] - v["events_30d"]}
+    ev = [(r[0], r[1]) for r in conn.execute("SELECT category, COUNT(*) FROM claims GROUP BY 1 ORDER BY 2 DESC")]
+    themes = [{"theme": c["theme"], "label": c["label"], "total": c["total"], "negative": c.get("negative", 0),
+               "mixed": c.get("mixed", 0), "positive": c.get("positive", 0)} for c in consumer(conn)["clusters"][:5]]
+    conv = convergence(conn)
+    return {"events_7d": conn.execute("SELECT COUNT(*) FROM observations WHERE attribute LIKE 'event:%' AND valid_to IS NULL AND as_of>=?", (week,)).fetchone()[0],
+            "active_30d": sum(1 for v in vel if v["events_30d"] > 0),
+            "weeks": hm["weeks"], "totals": hm["totals"], "partial_week": hm["partial_week"], "peak": hm["peak"],
+            "movers": {"30d": [mover(v) for v in vel[:7]],
+                       "90d": [mover(v) for v in sorted(vel, key=lambda v: (-v["events_90d"], -v["events_30d"]))[:7]]},
+            "evidence": [{"category": c, "count": n} for c, n in ev], "claims_total": sum(n for _, n in ev),
+            "themes": themes,
+            "convergence": [{"domain": c["domain"], "share": c["share"], "supported": c["supported"], "profiled": c["profiled"], "signal": c["signal"]} for c in conv],
+            "paeval_as_of": (conn.execute("SELECT value FROM meta WHERE key='paeval_as_of'").fetchone() or [None])[0]}
+
+
+def trends(conn: sqlite3.Connection) -> dict:
+    """What the Trends screen needs, without the heavy timeline/product lists of the pages it summarises."""
+    cm = capability_matrix(conn)
+    return {"heatmap": event_heatmap(conn), "domains": cm["domains"], "adoption": cm["adoption"], "status_order": cm["status_order"],
+            "profiled": sum(1 for p in cm["products"] if not p["is_self"])}
 
 
 def convergence(conn: sqlite3.Connection) -> list[dict]:
@@ -191,9 +250,11 @@ def market(conn: sqlite3.Connection) -> dict:
     by = lambda k: dict(Counter(p[k] or "Unknown" for p in ps).most_common())  # noqa: E731
     types = Counter((p["type"] or "Unknown").strip() for p in ps)
     scored = [p for p in ps if p["scores"]]
+    vel = velocity(conn)
     return {"products": len(ps), "profiled": sum(1 for p in ps if p["profiled"]), "scored": len(scored), "by_region": by("region"),
             "by_group": by("group"), "by_type": dict(types.most_common(25)), "convergence": convergence(conn),
-            "velocity": velocity(conn)[:25], "heatmap": event_heatmap(conn),
+            "velocity": vel[:25], "active_30d": sum(1 for v in vel if v["events_30d"] > 0),  # counted over the full list, not the shown 25
+            "heatmap": event_heatmap(conn),
             "map": [{"id": p["id"], "name": p["name"], "region": p["region"], "group": p["group"],
                      "breadth": sum(1 for v in p["domains"].values() if v in ("verified", "documented")),
                      "evidence": p["fact_count"], "events": p["events"], "feedback": p["feedback"], "scored": bool(p["scores"])} for p in ps]}
