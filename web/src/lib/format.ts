@@ -1,30 +1,30 @@
-export const STATUS_META: Record<string, { label: string; color: string; rank: number }> = {
-  verified: { label: "Independently observed", color: "#16a34a", rank: 0 },
-  documented: { label: "Documented", color: "#2563eb", rank: 1 },
-  partial: { label: "Partly disclosed/tested", color: "#0d9488", rank: 2 },
-  limited: { label: "Limited / conditional", color: "#d97706", rank: 3 },
-  planned: { label: "Planned", color: "#7c3aed", rank: 4 },
-  stale: { label: "Historical / unconfirmed", color: "#78716c", rank: 5 },
-  unsupported: { label: "Not supported", color: "#dc2626", rank: 6 },
-  undisclosed: { label: "Not disclosed", color: "#94a3b8", rank: 7 },
-  unknown: { label: "Unknown", color: "#64748b", rank: 8 },
+export const STATUS_META: Record<string, { label: string; rank: number }> = {
+  verified: { label: "Independently observed", rank: 0 },
+  documented: { label: "Documented", rank: 1 },
+  partial: { label: "Partly disclosed/tested", rank: 2 },
+  limited: { label: "Limited / conditional", rank: 3 },
+  planned: { label: "Planned", rank: 4 },
+  stale: { label: "Historical / unconfirmed", rank: 5 },
+  unsupported: { label: "Not supported", rank: 6 },
+  undisclosed: { label: "Not disclosed", rank: 7 },
+  unknown: { label: "Unknown", rank: 8 },
   // DODDY inventory statuses
-  implemented: { label: "Implemented", color: "#16a34a", rank: 0 },
-  experimental: { label: "Experimental", color: "#0d9488", rank: 2 },
-  missing: { label: "Missing", color: "#dc2626", rank: 6 },
+  implemented: { label: "Implemented", rank: 0 },
+  experimental: { label: "Experimental", rank: 2 },
+  missing: { label: "Missing", rank: 6 },
 };
 
-export const CATEGORY_META: Record<string, { label: string; color: string }> = {
-  confirmed_fact: { label: "Confirmed fact", color: "#16a34a" },
-  independent_observation: { label: "Independent observation", color: "#059669" },
-  vendor_claim: { label: "Vendor claim", color: "#2563eb" },
-  third_party_report: { label: "Third-party report", color: "#7c3aed" },
-  user_experience: { label: "User experience", color: "#d97706" },
-  scientific_finding: { label: "Scientific finding", color: "#0891b2" },
-  inference: { label: "Inference", color: "#a855f7" },
-  prediction: { label: "Prediction", color: "#db2777" },
-  hypothesis: { label: "Hypothesis", color: "#ea580c" },
-  unknown: { label: "Unknown", color: "#64748b" },
+export const CATEGORY_META: Record<string, { label: string }> = {
+  confirmed_fact: { label: "Confirmed fact" },
+  independent_observation: { label: "Independent observation" },
+  vendor_claim: { label: "Vendor claim" },
+  third_party_report: { label: "Third-party report" },
+  user_experience: { label: "User experience" },
+  scientific_finding: { label: "Scientific finding" },
+  inference: { label: "Inference" },
+  prediction: { label: "Prediction" },
+  hypothesis: { label: "Hypothesis" },
+  unknown: { label: "Unknown" },
 };
 
 export const DOMAIN_LABEL: Record<string, string> = {

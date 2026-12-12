@@ -2,7 +2,7 @@ import { Activity, Ban, Bot, Cpu, Lightbulb, ListTodo, Play, RefreshCw, RotateCw
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ExportButton } from "../components/Actions";
-import { Badge, Bar, Button, Card, CategoryPill, Empty, Input, Note, PageHeader, Q, Select, SourceLink, Tabs, Tag, Textarea, type Tone } from "../components/ui";
+import { Badge, Bar, Button, Card, CategoryPill, Empty, Input, Note, PageHeader, Q, Select, SourceLink, Tabs, Tag, Textarea, byFirmness, categoryFill, type Tone } from "../components/ui";
 import { Dot, Fig, Hero, MiniLine, SegBar } from "../components/viz";
 import { qs, useApi, useApiMutation } from "../lib/api";
 import { CATEGORY_META, fmtAgo, fmtDate, pct } from "../lib/format";
@@ -485,9 +485,9 @@ function Metrics() {
                 {cats.length ? (
                   <div data-testid="obs-categories">
                     <SegBar height={12} label={`Observations by evidence category: ${cats.map(([k, v]) => `${v} ${CATEGORY_META[k]?.label ?? k}`).join(", ")}`}
-                      segs={cats.map(([k, v]) => ({ key: k, value: v, color: CATEGORY_META[k]?.color ?? "var(--viz-gray)", title: `${CATEGORY_META[k]?.label ?? k}: ${v.toLocaleString()}` }))} />
+                      segs={byFirmness(cats, ([k]) => k).map(([k, v]) => ({ key: k, value: v, color: categoryFill(k), title: `${CATEGORY_META[k]?.label ?? k}: ${v.toLocaleString()}` }))} />
                     <ul className="mt-3 space-y-1">
-                      {cats.map(([k, v]) => <li key={k} className="flex items-center gap-2 text-[12.5px]"><Dot color={CATEGORY_META[k]?.color ?? "var(--viz-gray)"} /><span className="flex-1">{CATEGORY_META[k]?.label ?? k}</span><span className="num">{v.toLocaleString()}</span></li>)}
+                      {byFirmness(cats, ([k]) => k).map(([k, v]) => <li key={k} className="flex items-center gap-2 text-[12.5px]"><Dot color={categoryFill(k)} /><span className="flex-1">{CATEGORY_META[k]?.label ?? k}</span><span className="num">{v.toLocaleString()}</span></li>)}
                     </ul>
                   </div>
                 ) : <Empty title="No observations" />}

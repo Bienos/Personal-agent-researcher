@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useState } from "react";
 import { useApi } from "../../lib/api";
 import { CATEGORY_META, DOMAIN_LABEL, fmtDate } from "../../lib/format";
-import { Card, Note, Q } from "../../components/ui";
+import { CATEGORY_KEY, Card, Note, Q, byFirmness, categoryFill } from "../../components/ui";
 import { AreaTrend, Dot, fmtDay, Hero, RankBars, Segmented, SegBar, shortName } from "../../components/viz";
 
 type Peak = { week: string; total: number; top_product: string; top_count: number; top_before: number } | null;
@@ -88,18 +88,18 @@ function Body({ d }: { d: Pulse }) {
           {d.evidence.length ? (
             <>
               <SegBar height={10} label={`Claims by evidence category: ${d.evidence.map((e) => `${CATEGORY_META[e.category]?.label ?? e.category} ${e.count}`).join(", ")}`}
-                segs={d.evidence.map((e) => ({ key: e.category, value: e.count, color: CATEGORY_META[e.category]?.color ?? "var(--viz-gray)", title: `${CATEGORY_META[e.category]?.label ?? e.category}: ${e.count}` }))} />
+                segs={byFirmness(d.evidence, (e: any) => e.category).map((e) => ({ key: e.category, value: e.count, color: categoryFill(e.category), title: `${CATEGORY_META[e.category]?.label ?? e.category}: ${e.count}` }))} />
               <ul className="mt-4 space-y-2">
-                {d.evidence.map((e) => (
+                {byFirmness(d.evidence, (e: any) => e.category).map((e) => (
                   <li key={e.category} className="flex items-center gap-2.5 text-[13px]">
-                    <Dot color={CATEGORY_META[e.category]?.color ?? "var(--viz-gray)"} />
+                    <Dot color={categoryFill(e.category)} />
                     <span className="flex-1 truncate">{CATEGORY_META[e.category]?.label ?? e.category.replace(/_/g, " ")}</span>
                     <span className="num text-faint w-10 text-right">{pct(e.count, d.claims_total)}%</span>
                     <span className="num w-12 text-right font-semibold">{e.count.toLocaleString()}</span>
                   </li>
                 ))}
               </ul>
-              <p className="mt-3 text-[11.5px] text-faint">A claim keeps the category of whoever made it; categories are never merged into one score.</p>
+              <p className="mt-3 text-[11.5px] text-faint">A claim keeps the category of whoever made it; categories are never merged into one score. Fill shows how firm a category is: {CATEGORY_KEY}.</p>
             </>
           ) : <div className="text-[13px] text-faint">No claims recorded yet.</div>}
         </Card>

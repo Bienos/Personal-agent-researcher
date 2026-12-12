@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { CATEGORY_META, STATUS_META } from "../lib/format";
 import { safeHref } from "../lib/format";
 import { bucketOf, CAP_BUCKETS } from "./CapStatus";
-import { Dot, STRIPE } from "./viz";
+import { Dot, HATCH, STRIPE } from "./viz";
 
 export function PageHeader({ title, subtitle, actions, icon }: { title: string; subtitle?: ReactNode; actions?: ReactNode; icon?: ReactNode }) {
   return (
@@ -86,6 +86,17 @@ const CATEGORY_MARK: Record<string, string> = {
   vendor_claim: "var(--viz-gray)", third_party_report: "var(--viz-gray)", user_experience: "var(--viz-gray)",
   inference: STRIPE, prediction: STRIPE, hypothesis: STRIPE,
 };
+/** How an evidence category is drawn in a chart: by how firm it is, not by a hue of its own (the same encoding as CategoryPill).
+ *  Solid blue = measured or confirmed, gray = somebody's claim, striped = inference or forecast, hatched = unknown. */
+export const categoryFill = (category?: string | null): string => CATEGORY_MARK[category ?? ""] ?? HATCH;
+/** Stacked category bars list the measured ones first, then claims, then assumed, then unknown, so equal fills sit together. */
+export const categoryRank = (category?: string | null): number => {
+  const f = categoryFill(category);
+  return f === "var(--viz)" ? 0 : f === "var(--viz-gray)" ? 1 : f === STRIPE ? 2 : 3;
+};
+export const byFirmness = <T,>(items: T[], key: (t: T) => string): T[] => [...items].sort((a, b) => categoryRank(key(a)) - categoryRank(key(b)));
+export const CATEGORY_KEY = "solid blue = measured or confirmed · gray = someone's claim · striped = inference or forecast · hatched = unknown";
+
 export function CategoryPill({ category }: { category?: string | null }) {
   const m = CATEGORY_META[category ?? "unknown"] ?? CATEGORY_META.unknown;
   return <Pill marker={CATEGORY_MARK[category ?? ""] ?? null} title={m.label}>{m.label}</Pill>;
