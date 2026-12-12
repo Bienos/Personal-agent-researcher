@@ -2,8 +2,8 @@ import { History, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ExportButton } from "../components/Actions";
-import { Badge, Card, CategoryPill, Input, Note, PageHeader, Q, SourceLink, Stat, Tabs } from "../components/ui";
-import { CountBar, fmtDay, HeatGrid, ThresholdBars } from "../components/viz";
+import { Badge, Card, CategoryPill, Input, Note, PageHeader, Q, SourceLink, Tabs, Tag } from "../components/ui";
+import { CountBar, Dot, Fig, fmtDay, HeatGrid, Hero, ThresholdBars } from "../components/viz";
 import { qs, useApi } from "../lib/api";
 import { DOMAIN_LABEL, fmtDate } from "../lib/format";
 import { Predictions } from "./a/Predictions";
@@ -11,9 +11,9 @@ import { ProductMultiPicker } from "./a/ProductPicker";
 import { slugOf, Table } from "./a/shared";
 
 const KIND_META: Record<string, { label: string; color: string; confirmed: boolean }> = {
-  milestone: { label: "Vendor milestone", color: "#16a34a", confirmed: true },
-  release: { label: "Vendor release", color: "#2563eb", confirmed: true },
-  news: { label: "Reported (news)", color: "#d97706", confirmed: false },
+  milestone: { label: "Vendor milestone", color: "var(--viz)", confirmed: true },
+  release: { label: "Vendor release", color: "var(--viz-soft)", confirmed: true },
+  news: { label: "Reported (news)", color: "var(--viz-gray)", confirmed: false },
 };
 
 type Tab = "timeline" | "velocity" | "convergence" | "predictions";
@@ -115,11 +115,13 @@ function Timeline({ d, products, since, set, kinds, setKinds, text, setText }: {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label="Events in view" value={items.length} hint={`${d.timeline.length} before kind/text filters`} />
-        <Stat label="Milestones" value={counts.milestone ?? 0} hint="vendor-confirmed" />
-        <Stat label="Releases" value={counts.release ?? 0} hint="vendor-confirmed" />
-        <Stat label="News reports" value={counts.news ?? 0} hint="third-party, unconfirmed" tone="warn" />
+      <div className="space-y-5" data-testid="tl-kpis">
+        <Hero value={items.length}>events in view<div className="text-[12px] text-faint">{d.timeline.length} before the kind and text filters</div></Hero>
+        <div className="grid grid-cols-3 gap-x-8 max-w-2xl">
+          <Fig n={counts.milestone ?? 0} label="milestones" hint="vendor-confirmed" />
+          <Fig n={counts.release ?? 0} label="releases" hint="vendor-confirmed" />
+          <Fig n={counts.news ?? 0} label="news reports" hint="third-party, unconfirmed" />
+        </div>
       </div>
       <Card pad>
         <div className="flex flex-wrap items-center gap-3">
@@ -134,7 +136,7 @@ function Timeline({ d, products, since, set, kinds, setKinds, text, setText }: {
             {Object.entries(KIND_META).map(([k, m]) => (
               <label key={k} className="inline-flex items-center gap-1 text-[12.5px]">
                 <input type="checkbox" checked={kinds[k] !== false} onChange={(e) => setKinds({ ...kinds, [k]: e.target.checked })} />
-                <span style={{ color: m.color }}>{m.label}</span>
+                <Dot color={m.color} />{m.label}
               </label>
             ))}
           </div>
@@ -147,14 +149,14 @@ function Timeline({ d, products, since, set, kinds, setKinds, text, setText }: {
               <h3 className="text-[11.5px] uppercase tracking-wide text-faint mb-2 sticky top-0 bg-bg py-1 z-10">{month === "undated" ? "Undated" : new Date(month + "-01T00:00:00Z").toLocaleDateString("en-GB", { month: "long", year: "numeric" })} · {evs.length}</h3>
               <ol className="relative border-l border-line ml-2 space-y-2">
                 {evs.map((e, i) => {
-                  const m = KIND_META[e.group] ?? { label: e.group, color: "#64748b", confirmed: false };
+                  const m = KIND_META[e.group] ?? { label: e.group, color: "var(--viz-gray)", confirmed: false };
                   return (
                     <li key={i} className="ml-4">
                       <span className="absolute -left-[5px] mt-2 w-2.5 h-2.5 rounded-full" style={{ background: m.confirmed ? m.color : "transparent", border: `2px solid ${m.color}` }} aria-hidden />
-                      <div className={`rounded-lg p-3 bg-panel border ${m.confirmed ? "border-line" : "border-dashed border-amber-500/50"}`}>
+                      <div className={`rounded-lg p-3 bg-panel border ${m.confirmed ? "border-line" : "border-dashed border-faint"}`}>
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
                           <span className="num text-[12px] text-faint w-24">{fmtDate(e.date)}</span>
-                          <Badge color={m.color} title={m.confirmed ? "Confirmed by the vendor (official source)" : "Reported by third parties; not vendor-confirmed"}>{m.label}</Badge>
+                          <Tag mark={m.color} title={m.confirmed ? "Confirmed by the vendor (official source)" : "Reported by third parties; not vendor-confirmed"}>{m.label}</Tag>
                           <CategoryPill category={e.category} />
                           <Link to={`/competitors/${slugOf(e.product_id)}`} className="font-medium hover:underline">{e.product}</Link>
                           {e.tag && <Badge>{e.tag}</Badge>}

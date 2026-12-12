@@ -30,6 +30,7 @@ await page.goto(BASE + "/competitors", { waitUntil: "networkidle" });
 await page.locator("table.data tbody tr a").first().click();
 await page.waitForLoadState("networkidle");
 check(/\/competitors\/.+/.test(page.url()), "competitor row opens a product profile");
+const profileUrl = page.url();
 await page.goto(BASE + "/capabilities", { waitUntil: "networkidle" });
 await page.locator("table.data tbody td button").first().click();
 await page.waitForTimeout(800);
@@ -174,7 +175,7 @@ await pl.close();
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
 await page.waitForSelector('section[aria-label="Founder questions"]', { timeout: 15000 });
 check((await page.locator('section[aria-label="Founder questions"] h2').count()) === 6, "home answers six founder questions with evidence links");
-const CHART_ROUTES = { "/graph": [1], "/research-ops#prov": [1, "Provider yield"] };
+const CHART_ROUTES = { "/graph": [1] };
 for (const [key, [min, tab]] of Object.entries(CHART_ROUTES)) {
   const r = key.split("#")[0];
   const errs = [];
@@ -553,6 +554,67 @@ check((await page.locator("text=/statements/").count()) > 0, "consumer page show
   check(JSON.stringify(riskGot) === JSON.stringify(riskWant), `DODDY Engineering: risk totals match the inventory (${riskWant.join(", ")})`);
 }
 
+// Batch C: Command Centre, Research Operations, Predictions, Timeline and Product Detail must agree with the API
+{
+  const hn = async (id) => ((await page.locator(`[data-testid="${id}"] .viz-rise`).first().textContent()) ?? "").replace(/[^0-9]/g, "");
+  const digits = (t) => Number((t ?? "").replace(/[^0-9]/g, ""));
+
+  const ov = await (await fetch(BASE + "/api/overview")).json();
+  await page.goto(BASE + "/", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="cc-kpis"]', { timeout: 10000 });
+  check((await hn("cc-kpis")) === String(ov.counts.products), `Command Centre hero shows the tracked products (${ov.counts.products})`);
+
+  const rm = await (await fetch(BASE + "/api/research/metrics")).json();
+  await page.goto(BASE + "/research-ops", { waitUntil: "networkidle" });
+  await page.getByRole("tab", { name: "Metrics" }).click();
+  await page.waitForSelector('[data-testid="ro-kpis"]', { timeout: 10000 });
+  check((await hn("ro-kpis")) === String(rm.current?.research_runs ?? 0), `Research Ops › Metrics hero shows the research runs (${rm.current?.research_runs ?? 0})`);
+  const eqRows = await page.locator('[data-testid="evidence-quality"] li').count();
+  check(eqRows === rm.evidence_quality.length + 1, `Research Ops › Metrics: one evidence-quality row per source kind (${rm.evidence_quality.length})`);
+  const catSum = (await page.locator('[data-testid="obs-categories"] ul li .num').allTextContents()).reduce((a, t) => a + digits(t), 0);
+  check(catSum === Object.values(rm.categories).reduce((a, b) => a + b, 0), `Research Ops › Metrics: category counts add up to the current observations (${catSum})`);
+  const histKeys = ["information_gain", "duplicate_rate", "mean_source_quality", "unsupported_claim_rate"];
+  const histWant = rm.history.length > 1 ? histKeys.filter((k) => rm.history.filter((h) => typeof h.metrics?.[k] === "number").length >= 2).length : 0;
+  const histGot = await page.locator('[data-testid="ro-history"] svg[role="img"]').count();
+  check(histGot === histWant, `Research Ops › Metrics: one small chart per metric that has two or more runs (${histWant})`);
+
+  await page.getByRole("tab", { name: "Provider yield" }).click();
+  await page.waitForSelector('[data-testid="provider-yield"]', { timeout: 10000 });
+  const prov = await (await fetch(BASE + "/api/research/providers")).json();
+  check((await page.locator('[data-testid="provider-yield"] li').count()) === prov.items.length, `Research Ops › Provider yield: one bar per provider (${prov.items.length})`);
+
+  await page.getByRole("tab", { name: "Monitors" }).click();
+  await page.waitForSelector('[data-testid="monitor-kinds"]', { timeout: 10000 });
+  const mon = await (await fetch(BASE + "/api/monitors")).json();
+  const kindBtns = page.locator('[data-testid="monitor-kinds"] button');
+  check((await kindBtns.count()) === mon.summary.length, `Research Ops › Monitors: one tile per monitor kind (${mon.summary.length})`);
+  const pickKind = mon.summary.reduce((a, b) => (b.total < a.total ? b : a));
+  const pickIdx = mon.summary.findIndex((x) => x.kind === pickKind.kind);
+  await kindBtns.nth(pickIdx).click();
+  await page.waitForTimeout(700);
+  check((await page.locator("table.data tbody tr").count()) === pickKind.total, `Research Ops › Monitors: picking "${pickKind.kind}" lists its ${pickKind.total} monitors`);
+  await kindBtns.nth(pickIdx).click();
+
+  const fc = await (await fetch(BASE + "/api/forecasts")).json();
+  await page.goto(BASE + "/evolution", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="tl-kpis"]', { timeout: 10000 });
+  const ev = await (await fetch(BASE + "/api/evolution")).json();
+  check((await hn("tl-kpis")) === String(ev.timeline.length), `Product Evolution › Timeline hero shows the dated events (${ev.timeline.length})`);
+  await page.getByRole("tab", { name: "Predictions" }).click();
+  await page.waitForSelector('[data-testid="pred-kpis"]', { timeout: 10000 });
+  check((await hn("pred-kpis")) === String(fc.items.length), `Predictions hero shows the logged predictions (${fc.items.length})`);
+  // the calibration card only exists once something has resolved; before that it must not be drawn at all (nothing to compare)
+  const calWant = fc.resolved > 0 ? fc.calibration.length : 0;
+  check((await page.locator('[data-testid="pred-calibration"] li').count()) === calWant, `Predictions: ${calWant ? `one calibration row per bin (${calWant})` : "no calibration chart before any prediction has resolved"}`);
+
+  const slug = profileUrl.split("/competitors/")[1];
+  const pd = await (await fetch(BASE + `/api/products/${slug}`)).json();
+  const capN = pd.current.filter((o) => o.attribute.startsWith("capability:")).length;
+  await page.goto(profileUrl, { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="product-kpis"]', { timeout: 10000 });
+  check((await hn("product-kpis")) === String(capN), `Product Detail hero shows the capability records (${capN})`);
+}
+
 // theme toggle persists
 const before = await page.evaluate(() => document.documentElement.dataset.theme);
 await page.getByRole("button", { name: /theme/i }).first().click();
@@ -608,7 +670,7 @@ await t.close();
 // mobile layout
 const m = await browser.newPage({ viewport: { width: 390, height: 844 } });
 // /open-source and /memory-lab hold tables with bookmark buttons: their hidden labels once made the whole page scroll sideways
-for (const r of ["/", "/open-source", "/memory-lab", "/failures", "/architecture", "/economics", "/benchmarks", "/library", "/eval-lab", "/engineering", "/doddy", "/strategy"]) {
+for (const r of ["/", "/open-source", "/memory-lab", "/failures", "/architecture", "/economics", "/benchmarks", "/library", "/eval-lab", "/engineering", "/doddy", "/strategy", "/research-ops", "/evolution", "/opportunities", "/consumers", "/competitors/openclaw"]) {
   await m.goto(BASE + r, { waitUntil: "networkidle" });
   const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(overflow <= 2, `no horizontal overflow on mobile at ${r} (${overflow}px)`);

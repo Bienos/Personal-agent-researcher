@@ -145,7 +145,7 @@ function CenterSearch({ onPick }: { onPick: (id: string) => void }) {
       {open && deb.length >= 2 && (
         <div className="absolute z-20 mt-1 w-[420px] max-h-80 overflow-y-auto scroll-thin bg-panel border border-line rounded-lg shadow-lg" role="listbox">
           {s.isLoading && <div className="p-2 text-faint text-[12px]">Searching…</div>}
-          {s.error && <div className="p-2 text-red-500 text-[12px]">{String((s.error as any).message)}</div>}
+          {s.error && <div className="p-2 text-neg text-[12px]">{String((s.error as any).message)}</div>}
           {s.data?.results?.length === 0 && <div className="p-2 text-faint text-[12px]">No matches</div>}
           {s.data?.results?.map((r: any) => (
             <button key={r.doc_id} role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()}

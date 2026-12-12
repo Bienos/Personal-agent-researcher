@@ -1,6 +1,7 @@
 import { RefreshCw, Users } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Badge, Button, Card, Empty, Q, SourceLink } from "../../components/ui";
+import { Badge, Button, Card, Empty, Q, SourceLink, Tag } from "../../components/ui";
+import { POLARITY_TOKEN } from "../../components/viz";
 import { useApi, useApiMutation } from "../../lib/api";
 import { fmtAgo } from "../../lib/format";
 import { MutationError } from "../b/common";
@@ -18,8 +19,8 @@ export function VoiceClusters() {
         {(d) => (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5 text-[12px]">
-              <Badge color="#dc2626">complaint statements · {d.claim_counts.complaint ?? 0}</Badge>
-              <Badge color="#0284c7">demand statements · {d.claim_counts.demand ?? 0}</Badge>
+              <Tag mark={POLARITY_TOKEN.negative}>complaint statements · {d.claim_counts.complaint ?? 0}</Tag>
+              <Tag mark={POLARITY_TOKEN.positive}>demand statements · {d.claim_counts.demand ?? 0}</Tag>
               {Object.entries(d.sources).map(([s, n]: any) => <Badge key={s}>{s} · {n}</Badge>)}
               {d.runs[0] && <span className="text-faint">last run {fmtAgo(d.runs[0].run_at)}</span>}
             </div>
@@ -30,14 +31,14 @@ export function VoiceClusters() {
                 {d.clusters.map((c: any) => (
                   <div key={c.id} className="border border-line rounded-lg p-3">
                     <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                      <Badge color={c.kind === "complaint" ? "#dc2626" : "#0284c7"}>{c.kind}</Badge>
+                      <Tag mark={c.kind === "complaint" ? POLARITY_TOKEN.negative : POLARITY_TOKEN.positive}>{c.kind}</Tag>
                       <span className="font-medium">{c.label}</span>
                       <span className="num text-[12px] text-dim">{c.size} statements</span>
-                      {c.growth !== null && c.growth !== undefined && <Badge color={c.growth > 0 ? "#d97706" : "#64748b"}>{c.growth > 0 ? "+" : ""}{c.growth} vs previous</Badge>}
+                      {c.growth !== null && c.growth !== undefined && <Tag tone={c.growth > 0 ? "soft" : "mid"}>{c.growth > 0 ? "+" : ""}{c.growth} vs previous</Tag>}
                     </div>
                     <div className="flex flex-wrap gap-1 mb-2">
                       {Object.entries(c.products ?? {}).map(([p, n]: any) => <Link key={p} to={`/competitors/${p.split(":")[1]}`}><Badge>{p.split(":")[1]} · {n}</Badge></Link>)}
-                      {Object.keys(c.failure_modes ?? {}).map((fm) => <Badge key={fm} color="#a855f7">{fm.replace(/^failure:/, "").replace(/_/g, " ")}</Badge>)}
+                      {Object.keys(c.failure_modes ?? {}).map((fm) => <Badge key={fm}>{fm.replace(/^failure:/, "").replace(/_/g, " ")}</Badge>)}
                     </div>
                     <ul className="space-y-1">
                       {c.examples.map((e: any) => <li key={e.claim_id} className="text-[12.5px] text-dim">“{e.text}” <SourceLink url={e.url} /></li>)}

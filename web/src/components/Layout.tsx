@@ -68,11 +68,11 @@ function ThemeToggle() {
 
 // How the model's state reads in the sidebar. The words carry the meaning; the dot only repeats it.
 const MODEL_STATE: Record<string, { label: string; dot: string }> = {
-  ok: { label: "working", dot: "bg-emerald-500" },
-  untested: { label: "key set, not tried yet", dot: "bg-amber-500" },
-  failing: { label: "last call failed", dot: "bg-red-500" },
-  budget_reached: { label: "daily budget used up", dot: "bg-amber-500" },
-  no_key: { label: "off (no key)", dot: "bg-slate-400" },
+  ok: { label: "working", dot: "var(--viz)" },
+  untested: { label: "key set, not tried yet", dot: "var(--viz-soft)" },
+  failing: { label: "last call failed", dot: "var(--viz-neg)" },
+  budget_reached: { label: "daily budget used up", dot: "var(--viz-soft)" },
+  no_key: { label: "off (no key)", dot: "var(--viz-gray)" },
 };
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -129,7 +129,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <div>PAEval snapshot: <span className="num">{health.data?.paeval_as_of ?? "…"}</span></div>
           {modelMeta ? (
             <Link to="/research-ops" title={model.data.message} className="flex items-center gap-1.5 hover:text-ink">
-              <span className={clsx("inline-block h-2 w-2 rounded-full shrink-0", modelMeta.dot)} aria-hidden />
+              <span className="inline-block h-2 w-2 rounded-full shrink-0" style={{ background: modelMeta.dot }} aria-hidden />
               Model: {modelMeta.label}
             </Link>
           ) : (

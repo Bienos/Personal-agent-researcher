@@ -1,6 +1,7 @@
 import { Compass, Edit3, HelpCircle, Map, Plus, Scale } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { SIGNAL_TONE } from "./a/shared";
 import { Badge, Button, Card, Empty, Input, Note, PageHeader, Q, Select, StatusPill, Tabs, Tag, Textarea, type Tone } from "../components/ui";
 import { ExportButton } from "../components/Actions";
 import { qs, useApi, useApiMutation } from "../lib/api";
@@ -114,7 +115,7 @@ function Questions({ onLog }: { onLog: (d: Draft) => void }) {
             {[...(evo.data?.convergence ?? [])].sort((a: any, b: any) => b.share - a.share).slice(0, 6).map((c: any) => (
               <li key={c.domain} className="flex justify-between gap-2 items-center">
                 <span>{DOMAIN_LABEL[c.domain] ?? c.domain}</span>
-                <span className="flex items-center gap-1.5"><span className="num text-faint">{pct(c.share)} of {c.profiled}</span><Tag tone={c.signal === "differentiating" ? "pos" : "mid"}>{c.signal}</Tag></span>
+                <span className="flex items-center gap-1.5"><span className="num text-faint">{pct(c.share)} of {c.profiled}</span><Tag tone={SIGNAL_TONE[c.signal] ?? "mid"}>{c.signal}</Tag></span>
               </li>
             ))}
           </ul>

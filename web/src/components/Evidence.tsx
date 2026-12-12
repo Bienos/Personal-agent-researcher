@@ -2,7 +2,7 @@ import { X } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { useApi } from "../lib/api";
 import { DOMAIN_LABEL, fmtDate } from "../lib/format";
-import { Badge, CategoryPill, Q, SourceLink, StatusPill } from "./ui";
+import { Badge, CategoryPill, Q, SourceLink, StatusPill, Tag } from "./ui";
 
 type Target = { kind: "capability"; product: string; domain: string; title?: string } | { kind: "custom"; title: string; body: ReactNode };
 const Ctx = createContext<(t: Target | null) => void>(() => {});
@@ -42,7 +42,7 @@ function CapabilityEvidence({ product, domain }: { product: string; domain: stri
                 <StatusPill status={o.status} />
                 <CategoryPill category={o.category} />
                 <Badge>{o.attribute.replace("capability:", "").replace("domain:", "domain summary: ")}</Badge>
-                {o.valid_to && <Badge color="#94a3b8">superseded {fmtDate(o.valid_to)}</Badge>}
+                {o.valid_to && <Tag tone="mid">superseded {fmtDate(o.valid_to)}</Tag>}
               </div>
               <div className="text-[13px] whitespace-pre-wrap">{typeof o.value === "string" && o.value.startsWith("{") ? summarizeJson(o.value) : o.value}</div>
               <div className="text-[11.5px] text-faint mt-1.5">as of {fmtDate(o.as_of)} · confidence {(o.confidence * 100).toFixed(0)}% · first observed {fmtDate(o.valid_from)}</div>

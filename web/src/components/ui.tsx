@@ -40,17 +40,6 @@ export function Card({ title, actions, children, className, pad = true, subtitle
   );
 }
 
-export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "good" | "bad" | "warn" }) {
-  return (
-    <div className="bg-panel border border-line rounded-xl px-4 py-3">
-      <div className="text-[11.5px] uppercase tracking-wide text-faint">{label}</div>
-      <div className={clsx("num text-2xl font-semibold mt-1",
-        tone === "good" && "text-emerald-500", tone === "bad" && "text-red-500", tone === "warn" && "text-amber-500")}>{value}</div>
-      {hint && <div className="text-[11.5px] text-dim mt-0.5">{hint}</div>}
-    </div>
-  );
-}
-
 export function Badge({ children, color, className, title }: { children: ReactNode; color?: string; className?: string; title?: string }) {
   return (
     <span title={title} className={clsx("inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium border whitespace-nowrap", className)}
@@ -113,7 +102,7 @@ export function Button({ children, onClick, variant = "default", disabled, type 
         variant === "primary" && "bg-accent text-white border-accent hover:opacity-90",
         variant === "default" && "bg-panel border-line hover:bg-panel2",
         variant === "ghost" && "border-transparent hover:bg-panel2 text-dim",
-        variant === "danger" && "border-red-500/40 text-red-500 hover:bg-red-500/10", className)}>
+        variant === "danger" && "border-neg/40 text-neg hover:bg-neg/10", className)}>
       {children}
     </button>
   );
@@ -143,10 +132,10 @@ export function Empty({ title = "Nothing here yet", children }: { title?: string
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-[12.5px]">
-      <AlertTriangle size={16} className="text-red-500 mt-0.5" />
+    <div role="alert" className="flex items-start gap-3 rounded-lg border border-neg/30 bg-neg/5 p-3 text-[12.5px]">
+      <AlertTriangle size={16} className="text-neg mt-0.5" />
       <div className="flex-1">
-        <div className="font-medium text-red-500">Could not load data</div>
+        <div className="font-medium text-neg">Could not load data</div>
         <div className="text-dim">{String((error as any)?.message ?? error)}</div>
       </div>
       {onRetry && <Button size="sm" onClick={onRetry}><RefreshCw size={12} />Retry</Button>}

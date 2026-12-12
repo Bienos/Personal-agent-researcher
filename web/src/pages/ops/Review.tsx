@@ -1,6 +1,7 @@
 import { CheckCircle2, ListChecks } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, CategoryPill, Empty, Input, Note, Q, Select, SourceLink, Stat } from "../../components/ui";
+import { Badge, Button, Card, CategoryPill, Empty, Input, Note, Q, Select, SourceLink, Tag, type Tone } from "../../components/ui";
+import { Fig } from "../../components/viz";
 import { useApi, useApiMutation } from "../../lib/api";
 import { fmtDate } from "../../lib/format";
 import { MutationError } from "../b/common";
@@ -20,7 +21,8 @@ type Item = {
 const VERDICT_LABEL: Record<string, string> = {
   correct: "Correct", wrong_type: "Wrong type", wrong_entity: "Wrong product", wrong_category: "Wrong category", not_a_claim: "Not a claim",
 };
-const GATE_COLOR: Record<string, string> = { pass: "#059669", fail: "#dc2626", insufficient_reviews: "#6b7280" };
+/** Gate state: pass blue, fail red, not enough reviews yet gray. The word is always written. */
+const GATE_TONE: Record<string, Tone> = { pass: "pos", fail: "neg", insufficient_reviews: "mid" };
 
 /** Weekly human review of our extractor's claims: precision per extractor version, with its 95% interval and gate. */
 export function ClaimReview() {
@@ -50,8 +52,8 @@ export function ClaimReview() {
                       <div key={n} className="border border-line rounded-xl p-3 space-y-1.5">
                         <div className="flex items-center gap-2"><span className="font-mono text-[12.5px]">{n}</span>
                           {n === s.current_extractor && <Badge>current</Badge>}
-                          <Badge color={GATE_COLOR[e.gate]}>{e.gate === "insufficient_reviews" ? `${e.reviewed}/${s.gate.min_reviewed} reviews` : `gate ${e.gate}`}</Badge></div>
-                        <Stat label="Precision" value={e.precision == null ? "—" : `${Math.round(e.precision * 100)}%`}
+                          <Tag tone={GATE_TONE[e.gate] ?? "mid"}>{e.gate === "insufficient_reviews" ? `${e.reviewed}/${s.gate.min_reviewed} reviews` : `gate ${e.gate}`}</Tag></div>
+                        <Fig label="Precision" n={e.precision == null ? "—" : `${Math.round(e.precision * 100)}%`}
                           hint={e.ci95 ? `95% interval ${Math.round(e.ci95[0] * 100)}–${Math.round(e.ci95[1] * 100)}% · ${e.correct}/${e.reviewed} correct` : `${e.sampled} sampled of ${e.claims ?? "?"} claims`} />
                         {Object.keys(e.by_verdict).length > 0 && (
                           <div className="flex flex-wrap gap-1">{Object.entries(e.by_verdict).map(([v, k]) => <Badge key={v}>{VERDICT_LABEL[v] ?? v}: {k}</Badge>)}</div>
@@ -77,7 +79,7 @@ export function ClaimReview() {
                     <Badge>{it.claim_snapshot.claim_type}</Badge><CategoryPill category={it.claim_snapshot.category} />
                     <span className="text-dim">{it.claim_snapshot.entity_id ?? "no product"}</span>
                     <span className="text-faint">· claim #{it.claim_id} · {it.extractor} · {it.batch}</span>
-                    {it.current.state !== "unchanged" && <Badge color="#d97706" title={it.current.reason}>claim {it.current.state} since sampling</Badge>}
+                    {it.current.state !== "unchanged" && <Tag tone="gap" title={it.current.reason}>claim {it.current.state} since sampling</Tag>}
                   </div>
                   <blockquote className="border-l-2 border-line pl-3">“{it.claim_snapshot.text}”</blockquote>
                   <SourceLink url={it.claim_snapshot.source_url} />

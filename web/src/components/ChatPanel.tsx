@@ -67,7 +67,7 @@ export function ChatPanel({ open, onClose }: { open: boolean; onClose: () => voi
             <div className={m.role === "user" ? "bg-accent text-white rounded-xl px-3 py-2 max-w-[85%]" : "w-full"}>
               {m.role === "assistant" ? (
                 <div>
-                  <div className={`whitespace-pre-wrap text-[13px] leading-relaxed ${m.error ? "text-red-500" : ""}`}>{m.text}</div>
+                  <div className={`whitespace-pre-wrap text-[13px] leading-relaxed ${m.error ? "text-neg" : ""}`}>{m.text}</div>
                   {m.data && (
                     <>
                       <div className="flex gap-1.5 mt-2">

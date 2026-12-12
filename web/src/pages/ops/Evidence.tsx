@@ -1,22 +1,24 @@
 import { GitFork, Play, Power, Scale, Search } from "lucide-react";
 import { useState } from "react";
-import { Chart } from "../../components/Chart";
-import { Badge, Button, Card, CategoryPill, Empty, Input, Note, Q, Select, SourceLink, Stat, Textarea } from "../../components/ui";
+import { Badge, Button, Card, CategoryPill, Empty, Input, Note, Q, Select, SourceLink, Tag, Textarea, type Tone } from "../../components/ui";
+import { Fig, PickBars, POLARITY_TOKEN } from "../../components/viz";
 import { qs, useApi, useApiMutation } from "../../lib/api";
 import { fmtAgo, fmtDate, pct } from "../../lib/format";
 import { Drawer, fmtInterval, fmtNum, JobStatus, KV, MutationError, SectionTitle, TableWrap } from "../b/common";
 
-export const VERIFICATION_META: Record<string, { label: string; color: string; hint: string }> = {
-  primary_confirmed: { label: "primary-confirmed", color: "#16a34a", hint: "Re-found on the vendor's own page" },
-  primary: { label: "primary", color: "#0d9488", hint: "Stated on an official vendor domain (a vendor claim, not independent proof)" },
-  corroborated: { label: "corroborated", color: "#0284c7", hint: "Independent domains report the same thing" },
-  unverified: { label: "unverified", color: "#94a3b8", hint: "Single non-vendor source" },
-  contradicted: { label: "contradicted", color: "#dc2626", hint: "Conflicts with another claim about the same product" },
+/** How firm a claim is, by marker: confirmed or independently reported is solid blue, a vendor's own statement gray,
+ *  single non-vendor source open (striped), contradicted red. The word is always written. */
+export const VERIFICATION_META: Record<string, { label: string; tone: Tone; hint: string }> = {
+  primary_confirmed: { label: "primary-confirmed", tone: "pos", hint: "Re-found on the vendor's own page" },
+  primary: { label: "primary", tone: "mid", hint: "Stated on an official vendor domain (a vendor claim, not independent proof)" },
+  corroborated: { label: "corroborated", tone: "pos", hint: "Independent domains report the same thing" },
+  unverified: { label: "unverified", tone: "gap", hint: "Single non-vendor source" },
+  contradicted: { label: "contradicted", tone: "neg", hint: "Conflicts with another claim about the same product" },
 };
 
 export function VerificationBadge({ v }: { v?: string | null }) {
   const m = VERIFICATION_META[v ?? "unverified"] ?? VERIFICATION_META.unverified;
-  return <Badge color={m.color} title={m.hint}>{m.label}</Badge>;
+  return <Tag tone={m.tone} title={m.hint}>{m.label}</Tag>;
 }
 
 const TYPES = ["", "capability", "launch", "pricing", "limitation", "complaint", "demand", "security_incident", "deprecation", "funding",
@@ -49,7 +51,7 @@ export function Claims() {
               <div className="flex flex-wrap gap-1.5 px-3 pt-3">
                 {Object.entries(d.facets.verification).map(([k, n]: any) => (
                   <button key={k} onClick={() => set("verification", f.verification === k ? "" : k)} aria-pressed={f.verification === k}>
-                    <Badge color={VERIFICATION_META[k]?.color}>{VERIFICATION_META[k]?.label ?? k} · {n}</Badge></button>))}
+                    <Tag tone={VERIFICATION_META[k]?.tone}>{VERIFICATION_META[k]?.label ?? k} · {n}</Tag></button>))}
                 <span className="w-2" />
                 {Object.entries(d.facets.type).slice(0, 10).map(([k, n]: any) => (
                   <button key={k} onClick={() => set("type", f.type === k ? "" : k)} aria-pressed={f.type === k}><Badge>{k.replace(/_/g, " ")} · {n}</Badge></button>))}
@@ -100,7 +102,7 @@ export function ClaimDrawer({ id, onClose }: { id: number | null; onClose: () =>
               it no longer counts as evidence.</Note>}
             <blockquote className="border-l-2 border-accent pl-3 leading-relaxed">{c.text}</blockquote>
             <div className="flex flex-wrap gap-1.5"><Badge>{c.claim_type}</Badge><CategoryPill category={c.category} /><VerificationBadge v={c.verification} />
-              {c.domain && <Badge>{c.domain}</Badge>}{c.polarity !== 0 && <Badge color={c.polarity > 0 ? "#16a34a" : "#dc2626"}>{c.polarity > 0 ? "positive" : "negative"}</Badge>}</div>
+              {c.domain && <Badge>{c.domain}</Badge>}{c.polarity !== 0 && <Tag mark={c.polarity > 0 ? POLARITY_TOKEN.positive : POLARITY_TOKEN.negative}>{c.polarity > 0 ? "positive" : "negative"}</Tag>}</div>
             <div>
               <KV k="Source"><SourceLink url={c.source_url} label={c.source_url} /></KV>
               <KV k="Entity">{c.entity_id ?? "—"} {c.entities?.length > 1 && <span className="text-faint">(also mentions {c.entities.filter((e: string) => e !== c.entity_id).join(", ")})</span>}</KV>
@@ -131,8 +133,8 @@ function ContradictionCard({ x, onResolve }: { x: any; onResolve?: (x: any) => v
   return (
     <div className="border border-line rounded-lg p-3 mb-2">
       <div className="flex flex-wrap items-center gap-1.5 mb-2">
-        <Badge color={{ numeric: "#dc2626", status: "#d97706", temporal_supersession: "#0284c7", claim_vs_experience: "#a855f7" }[x.kind as string]}>{x.kind.replace(/_/g, " ")}</Badge>
-        <Badge color={x.status === "open" ? "#d97706" : "#64748b"}>{x.status}</Badge>
+        <Badge>{x.kind.replace(/_/g, " ")}</Badge>
+        <Tag tone={x.status === "open" ? "gap" : x.status === "resolved" ? "pos" : "mid"} title="open = not yet reviewed by a person">{x.status}</Tag>
         <span className="num text-[11px] text-faint">similarity {Number(x.similarity).toFixed(2)}</span>
         <span className="text-[12px] text-dim">{x.explanation}</span>
       </div>
@@ -164,9 +166,9 @@ export function Contradictions() {
       <Q q={q} rows={5}>
         {(d) => (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {["open", "resolved", "dismissed"].map((s) => <Stat key={s} label={s} value={d.stats[s] ?? 0} />)}
-              <Stat label="Kinds" value={Object.keys(d.kinds).length} hint={Object.entries(d.kinds).map(([k, n]) => `${k} ${n}`).join(" · ") || "none"} />
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-5" data-testid="contra-figs">
+              {["open", "resolved", "dismissed"].map((s) => <Fig key={s} n={d.stats[s] ?? 0} label={s} />)}
+              <Fig n={Object.keys(d.kinds).length} label="kinds" hint={Object.entries(d.kinds).map(([k, n]) => `${k} ${n}`).join(" · ") || "none"} />
             </div>
             {!d.items.length ? (
               <Empty title="No contradictions in this view">The detector compares claims about the same product only: prices with the same unit, opposite capability statements (similarity ≥ 0.55), and a vendor capability against a user complaint that names the product. Zero is a legitimate result.</Empty>
@@ -209,11 +211,12 @@ export function Monitors() {
       <Q q={q} rows={6}>
         {(d) => (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2" data-testid="monitor-kinds">
               {d.summary.map((s: any) => (
-                <button key={s.kind} onClick={() => setKind(kind === s.kind ? "" : s.kind)} aria-pressed={kind === s.kind} className="text-left">
-                  <Stat label={MON_LABEL[s.kind] ?? s.kind} value={`${s.ran}/${s.total}`}
-                    hint={<>{fmtNum(s.new_items)} new of {fmtNum(s.items)} · {s.erroring ? <span className="text-red-500">{s.erroring} erroring</span> : "no errors"}</>} />
+                <button key={s.kind} onClick={() => setKind(kind === s.kind ? "" : s.kind)} aria-pressed={kind === s.kind}
+                  className={"text-left rounded-lg px-3 py-2.5 hover:bg-panel2 " + (kind === s.kind ? "bg-accent-soft" : "")}>
+                  <Fig n={<span className="whitespace-nowrap">{s.ran}<span className="text-faint"> / {s.total}</span></span>} label={MON_LABEL[s.kind] ?? s.kind}
+                    hint={<>{fmtNum(s.new_items)} new of {fmtNum(s.items)} · {s.erroring ? <span className="text-neg">{s.erroring} erroring</span> : "no errors"}</>} />
                 </button>
               ))}
             </div>
@@ -226,10 +229,10 @@ export function Monitors() {
                       <tr key={m.id} className={m.enabled ? "" : "opacity-60"}>
                         <td className="text-[12.5px]"><div>{m.config?.name ?? m.target}</div><div className="num text-[11px] text-faint">{m.id}</div></td>
                         <td><Badge>{MON_LABEL[m.kind] ?? m.kind}</Badge></td>
-                        <td>{!m.enabled ? <Badge color="#64748b">disabled</Badge> : m.last_status === "error" ? <Badge color="#dc2626" title={m.last_error}>error</Badge> : m.last_status ? <Badge color="#16a34a">ok</Badge> : <Badge>pending</Badge>}
-                          {m.last_error && <div className="text-[11px] text-red-500 max-w-[260px] truncate" title={m.last_error}>{m.last_error}</div>}</td>
+                        <td>{!m.enabled ? <Tag tone="mid">disabled</Tag> : m.last_status === "error" ? <Tag tone="neg" title={m.last_error}>error</Tag> : m.last_status ? <Tag tone="pos">ok</Tag> : <Tag tone="gap">pending</Tag>}
+                          {m.last_error && <div className="text-[11px] text-neg max-w-[260px] truncate" title={m.last_error}>{m.last_error}</div>}</td>
                         <td className="num text-right">{m.runs}</td>
-                        <td className="num text-right">{m.new_items_total} / {m.items_total}</td>
+                        <td className="num text-right whitespace-nowrap">{m.new_items_total} / {m.items_total}</td>
                         <td className="num text-right">{Number(m.yield_ema).toFixed(2)}</td>
                         <td className="num text-[12px]">{fmtInterval(m.interval_s)}</td>
                         <td className="num text-[12px] whitespace-nowrap">{m.last_run ? `ran ${fmtAgo(m.last_run)}` : "never"}<div className="text-faint">{fmtDate(m.next_run)}</div></td>
@@ -276,8 +279,8 @@ function ProviderCatalogue({ items }: { items: any[] }) {
           <tbody>{items.map((p) => (
             <tr key={p.name} data-testid={`provider-${p.name}`}>
               <td>{p.name}</td>
-              <td>{p.available ? <Badge color="#059669">on{p.mode ? ` · ${p.mode === "proxy_secret" ? "network secret" : "env key"}` : ""}</Badge>
-                : <Badge color="#d97706">{p.state ? (KEY_STATE[p.state.status] ?? p.state.status) : "off"}</Badge>}</td>
+              <td>{p.available ? <Tag tone="pos">on{p.mode ? ` · ${p.mode === "proxy_secret" ? "network secret" : "env key"}` : ""}</Tag>
+                : <Tag tone={p.state?.status === "error" ? "neg" : "mid"}>{p.state ? (KEY_STATE[p.state.status] ?? p.state.status) : "off"}</Tag>}</td>
               <td>{p.evidence_kind}</td>
               <td className="text-[12px] text-dim max-w-[420px]">{p.available ? "—" : (p.state?.detail ? `${p.state.detail} ${p.needs}` : p.needs || "—")}</td>
               <td className="text-[12px]">{p.state?.checked_at ? fmtAgo(p.state.checked_at) : "—"}</td>
@@ -299,11 +302,9 @@ export function Providers() {
           <ProviderCatalogue items={d.catalogue ?? []} />
           {!d.items.length ? <Empty title="No provider calls recorded yet" /> : (<>
           <Card title="Provider yield" subtitle={d.note}>
-            <Chart height={260} ariaLabel="Bar chart of provider yield" option={{
-              tooltip: { trigger: "axis" }, grid: { left: 110, right: 20, top: 10, bottom: 30 },
-              xAxis: { type: "value", max: 1 }, yAxis: { type: "category", data: d.items.map((p: any) => p.provider) },
-              series: [{ type: "bar", data: d.items.map((p: any) => p.yield), itemStyle: { color: "#0284c7" } }],
-            }} />
+            <div data-testid="provider-yield">
+              <PickBars wide="9rem" valueW="3rem" fmt={(n) => n.toFixed(2)} items={d.items.map((p: any) => ({ key: p.provider, label: p.provider, value: Number(p.yield) || 0 }))} />
+            </div>
           </Card>
           <Card title="Calls, latency and errors" pad={false}>
             <TableWrap>
@@ -311,9 +312,9 @@ export function Providers() {
                 <thead><tr><th>Provider</th><th className="text-right">Calls</th><th className="text-right">Errors</th><th className="text-right">New / results</th><th className="text-right">p50</th><th className="text-right">p95</th><th>Last</th></tr></thead>
                 <tbody>{d.items.map((p: any) => (
                   <tr key={p.provider}><td>{p.provider}</td><td className="num text-right">{p.calls}</td>
-                    <td className={`num text-right ${p.errors ? "text-red-500" : ""}`}>{p.errors}</td>
-                    <td className="num text-right">{p.new_results} / {p.results}</td><td className="num text-right">{p.p50_ms ?? "—"} ms</td>
-                    <td className="num text-right">{p.p95_ms ?? "—"} ms</td><td className="text-[12px]">{fmtAgo(p.last_call)}</td></tr>))}
+                    <td className={`num text-right ${p.errors ? "text-neg" : ""}`}>{p.errors}</td>
+                    <td className="num text-right whitespace-nowrap">{p.new_results} / {p.results}</td><td className="num text-right whitespace-nowrap">{p.p50_ms ?? "—"} ms</td>
+                    <td className="num text-right whitespace-nowrap">{p.p95_ms ?? "—"} ms</td><td className="text-[12px] whitespace-nowrap">{fmtAgo(p.last_call)}</td></tr>))}
                 </tbody>
               </table>
             </TableWrap>
@@ -338,7 +339,7 @@ export function QuestionDrawer({ id, onClose, onOpen }: { id: number | null; onC
             <div className="space-y-4 text-[13px]">
               <div className="text-[15px] font-medium leading-snug">{d.question}</div>
               <div className="flex flex-wrap gap-1.5"><Badge>{d.area}</Badge><Badge>{d.status}</Badge><Badge>depth {d.depth ?? 0}</Badge>
-                {d.voi !== null && d.voi !== undefined && <Badge color="#0284c7" title="value of information">VOI {Number(d.voi).toFixed(2)}</Badge>}</div>
+                {d.voi !== null && d.voi !== undefined && <Badge title="value of information">VOI {Number(d.voi).toFixed(2)}</Badge>}</div>
               <div className="text-dim">{d.rationale}</div>
               {(d.parent?.length > 0 || d.children?.length > 0) && (
                 <div><SectionTitle><GitFork size={11} className="inline" /> Investigation tree</SectionTitle>
@@ -351,7 +352,7 @@ export function QuestionDrawer({ id, onClose, onOpen }: { id: number | null; onC
                 <div>
                   <SectionTitle>Latest run · job #{job.id} <JobStatus status={job.status} /></SectionTitle>
                   {job.metrics && Object.keys(job.metrics).length > 0 && (
-                    <div className="grid grid-cols-4 md:grid-cols-7 gap-2 mb-3" data-testid="job-metrics">
+                    <div className="grid grid-cols-4 md:grid-cols-7 gap-x-4 gap-y-3 mb-3 border-y border-line py-3" data-testid="job-metrics">
                       {[["calls", job.metrics.provider_calls, "Live provider calls in this run"],
                         ["cache hits", job.metrics.cache_hits, "Queries answered from a recent identical call instead of calling the provider again"],
                         ["reused", job.metrics.cache_reused === undefined ? undefined : `${job.metrics.cache_reused_kept ?? 0}/${job.metrics.cache_reused}`,
@@ -360,7 +361,7 @@ export function QuestionDrawer({ id, onClose, onOpen }: { id: number | null; onC
                         ["sources", job.metrics.sources, undefined], ["dropped", job.metrics.irrelevant_dropped, "Dropped by the relevance gate"],
                         ["claims", job.metrics.claims, undefined],
                         ["info gain", pct(job.metrics.information_gain), "New, relevant, non-duplicate sources per live provider result (reused items are left out)"]].map(([k, v, t]) => (
-                        <div key={k as string} title={t as string | undefined} className="bg-panel2 rounded-md p-2 text-center"><div className="num font-semibold">{(v as any) ?? "—"}</div><div className="text-[10.5px] text-faint">{k}</div></div>))}
+                        <div key={k as string} title={t as string | undefined}><div className="num text-[22px] leading-none font-semibold tracking-[-0.02em]">{(v as any) ?? "—"}</div><div className="mt-1 text-[11.5px] text-dim">{k}</div></div>))}
                     </div>
                   )}
                   {job.roles?.length > 0 && (
@@ -373,7 +374,7 @@ export function QuestionDrawer({ id, onClose, onOpen }: { id: number | null; onC
                       <li key={i} className="text-[12px]"><span className="num text-faint">{t.at?.slice(11, 19)}</span> <b>{t.stage}</b>{" "}
                         <span className="text-dim">{Object.entries(t).filter(([k]) => !["stage", "at", "roles"].includes(k)).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v).slice(0, 80) : v}`).join(" · ")}</span></li>))}</ol>
                   )}
-                  {job.error && <div className="text-red-500 text-[12px] mt-2">{job.error}</div>}
+                  {job.error && <div className="text-neg text-[12px] mt-2">{job.error}</div>}
                 </div>
               )}
               {d.findings?.length > 0 && <div><SectionTitle>Findings ({d.findings.length})</SectionTitle>

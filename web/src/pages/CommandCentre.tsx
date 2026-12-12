@@ -3,7 +3,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApi, useApiMutation } from "../lib/api";
 import { fmtAgo, fmtDate } from "../lib/format";
-import { Badge, Bar, Button, Card, CategoryPill, Empty, Note, PageHeader, Q, Select, SourceLink, Stat } from "../components/ui";
+import { Badge, Bar, Button, Card, CategoryPill, Empty, Note, PageHeader, Q, Select, SourceLink, Tag } from "../components/ui";
+import { Fig, Hero } from "../components/viz";
+import { JobStatus } from "./b/common";
 import { FounderQuestions } from "./ops/Founder";
 import { PulseSection } from "./today/Pulse";
 
@@ -29,15 +31,16 @@ export default function CommandCentre() {
           const c = d.counts;
           return (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
-                <Stat label="Products tracked" value={c.products} hint={`${c.profiled} fully profiled`} />
-                <Stat label="Companies" value={c.companies} />
-                <Stat label="Current records" value={c.observations.toLocaleString()} hint={`${c.historical_observations} historical`} />
-                <Stat label="Sources" value={c.sources.toLocaleString()} />
-                <Stat label="Events · 7d" value={c.events_7d} hint="dated product events" />
-                <Stat label="User reports" value={c.feedback} />
-                <Stat label="Findings" value={c.findings} hint={`${c.open_questions} open questions`} />
-                <Stat label="Jobs" value={`${c.jobs_running}/${c.jobs_queued}`} hint="running / queued" />
+              <div className="space-y-5" data-testid="cc-kpis">
+                <Hero value={c.products}>products tracked<div className="text-[12px] text-faint">{c.profiled} fully profiled · {c.companies} companies</div></Hero>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-8 gap-y-5">
+                  <Fig n={c.observations.toLocaleString()} label="current records" hint={`${c.historical_observations.toLocaleString()} historical`} />
+                  <Fig n={c.sources.toLocaleString()} label="sources" />
+                  <Fig n={c.events_7d} label="events, 7 days" hint="dated product events" />
+                  <Fig n={c.feedback} label="user reports" />
+                  <Fig n={c.findings} label="findings" hint={`${c.open_questions} open questions`} />
+                  <Fig n={`${c.jobs_running} / ${c.jobs_queued}`} label="jobs" hint="running / queued" />
+                </div>
               </div>
 
               <div className="grid lg:grid-cols-3 gap-4">
@@ -50,10 +53,8 @@ export default function CommandCentre() {
                       {viewing?.superseded_at ? <Note>Viewing version {viewing.version} of this day's briefing, generated {fmtDate(viewing.generated_at)} and superseded {fmtDate(viewing.superseded_at)}. Earlier versions are kept, never overwritten.</Note> : null}
                       {b.executive_summary ? <div className="whitespace-pre-wrap leading-relaxed">{b.executive_summary}</div> :
                         <Note>Deterministic briefing (no model configured). Items below are computed directly from the change log, dated events and research jobs.</Note>}
-                      <div className="grid grid-cols-3 md:grid-cols-6 gap-2 text-center">
-                        {Object.entries(b.headline_counts).map(([k, v]) => (
-                          <div key={k} className="bg-panel2 rounded-lg py-2"><div className="num text-lg font-semibold">{String(v)}</div><div className="text-[10.5px] text-faint">{k.replace(/_/g, " ")}</div></div>
-                        ))}
+                      <div className="grid grid-cols-3 md:grid-cols-6 gap-x-6 gap-y-4 border-y border-line py-4" data-testid="cc-headline">
+                        {Object.entries(b.headline_counts).map(([k, v]) => <Fig key={k} n={String(v)} label={k.replace(/_/g, " ")} />)}
                       </div>
                       {b.threats?.length > 0 && (
                         <div>
@@ -63,7 +64,7 @@ export default function CommandCentre() {
                               <li key={i} className="flex flex-wrap items-center gap-2">
                                 <span className="num text-faint text-[12px] w-20">{fmtDate(t.date)}</span>
                                 <span className="font-medium">{t.product}</span><span>{t.title}</span>
-                                {t.doddy_gap_domains.map((g: string) => <Badge key={g} color="#dc2626">gap: {g}</Badge>)}
+                                {t.doddy_gap_domains.map((g: string) => <Tag key={g} tone="neg">gap: {g}</Tag>)}
                                 {t.sources[0] && <SourceLink url={t.sources[0]} />}
                               </li>
                             ))}
@@ -106,7 +107,7 @@ export default function CommandCentre() {
                     <ul className="space-y-1.5">
                       {d.recommendations.map((r: any) => (
                         <li key={r.id} className="flex items-center justify-between gap-2 text-[13px]">
-                          <span>{r.title}</span><Badge color={r.priority === "high" ? "#dc2626" : "#d97706"}>{r.priority}</Badge>
+                          <span>{r.title}</span><Tag tone={r.priority === "high" ? "neg" : "mid"}>{r.priority}</Tag>
                         </li>
                       ))}
                     </ul>
@@ -149,7 +150,7 @@ export default function CommandCentre() {
                     <ul className="space-y-1.5">
                       {d.jobs.map((j: any) => (
                         <li key={j.id} className="flex items-center gap-2 text-[12.5px]">
-                          <Badge color={j.status === "succeeded" ? "#16a34a" : j.status === "failed" ? "#dc2626" : j.status === "running" ? "#0284c7" : "#94a3b8"}>{j.status}</Badge>
+                          <JobStatus status={j.status} />
                           <span className="flex-1 truncate">#{j.id} {j.kind}</span><span className="text-faint">{fmtAgo(j.finished_at ?? j.created_at)}</span>
                         </li>
                       ))}

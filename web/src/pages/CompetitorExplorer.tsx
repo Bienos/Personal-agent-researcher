@@ -6,7 +6,7 @@ import { useApi } from "../lib/api";
 import { DOMAIN_LABEL, fmtDate, REGION_LABEL, STATUS_META } from "../lib/format";
 import { bucketOf, CapLegend, CapPip } from "../components/CapStatus";
 import { CountBar } from "../components/viz";
-import { Badge, Button, Card, Input, PageHeader, Q, Select } from "../components/ui";
+import { Badge, Button, Card, Input, PageHeader, Q, Select, Tag } from "../components/ui";
 
 type Sort = "name" | "breadth" | "evidence" | "events" | "feedback";
 const DOMS = ["autonomy", "execution", "communication", "integrations", "memory", "interaction", "work", "transactions", "collaboration", "reliability", "privacy_security"];
@@ -63,7 +63,7 @@ export default function CompetitorExplorer() {
                       <td><input type="checkbox" aria-label={`Select ${p.name} for comparison`} checked={sel.includes(p.slug)} onChange={() => toggle(p.slug)} /></td>
                       <td className="min-w-[150px]">
                         <Link to={`/competitors/${p.slug}`} className="font-medium link-ink hover:underline">{p.name}</Link>
-                        {p.is_self && <Badge className="ml-1.5" color="#0284c7">us</Badge>}
+                        {p.is_self && <Tag className="ml-1.5" tone="pos">us</Tag>}
                         <div className="text-[11.5px] text-faint">{p.vendor}</div>
                       </td>
                       <td className="text-[12px] text-dim max-w-[150px]">{p.type}</td>

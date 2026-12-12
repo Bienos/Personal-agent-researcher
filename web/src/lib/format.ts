@@ -51,7 +51,6 @@ export const REGION_LABEL: Record<string, string> = {
   RU: "Russia", PL: "Poland", CA: "Canada", NL: "Netherlands", UNK: "Not recorded",
 };
 
-export const PALETTE = ["#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f87171", "#60a5fa", "#f472b6", "#2dd4bf", "#fb923c", "#a3e635", "#c084fc", "#94a3b8"];
 
 export function fmtDate(s?: string | null) {
   if (!s) return "—";

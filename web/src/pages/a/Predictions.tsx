@@ -1,13 +1,14 @@
 import { Plus, RefreshCw } from "lucide-react";
-import { Chart } from "../../components/Chart";
 import { useState } from "react";
-import { Badge, Button, Card, CategoryPill, Empty, Input, Note, Q, Stat, Textarea } from "../../components/ui";
+import { Badge, Bar, Button, Card, CategoryPill, Empty, Input, Note, Q, Tag, Textarea, type Tone } from "../../components/ui";
+import { Fig, Hero } from "../../components/viz";
 import { useApi, useApiMutation } from "../../lib/api";
 import { fmtDate, pct } from "../../lib/format";
 import { useProducts } from "./ProductPicker";
 import { Field } from "./shared";
 
-const OUTCOME_COLOR: Record<string, string> = { correct: "#16a34a", incorrect: "#dc2626", partial: "#d97706", void: "#64748b" };
+/** Outcome as a marker plus its word: correct blue, incorrect red, partial light blue, void gray. */
+const OUTCOME_TONE: Record<string, Tone> = { correct: "pos", incorrect: "neg", partial: "soft", void: "mid" };
 
 export function Predictions() {
   const q = useApi<any>("/api/forecasts");
@@ -28,26 +29,39 @@ export function Predictions() {
         <Q q={q} rows={6}>
           {(d) => (
             <>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <Stat label="Predictions" value={d.items.length} hint={`${d.open} open`} />
-                <Stat label="Resolved (scored)" value={d.resolved} hint="correct / incorrect only" />
-                {Object.entries(d.accuracy_by_method).slice(0, 2).map(([m, a]: any) => (
-                  <Stat key={m} label={`Brier · ${m}`} value={a.brier} hint={`n=${a.n} · hit rate ${pct(a.hit_rate)}${a.small_sample ? " · small sample" : ""}`} />))}
-                {!Object.keys(d.accuracy_by_method).length && <Stat label="Brier score" value="—" hint="appears once predictions resolve · 0.25 = coin-flip" />}
+              <div className="space-y-5" data-testid="pred-kpis">
+                <Hero value={d.items.length}>predictions<div className="text-[12px] text-faint">{d.open} open · forecasts, never facts</div></Hero>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-5">
+                  <Fig n={d.resolved} label="resolved and scored" hint="correct or incorrect only" />
+                  {Object.entries(d.accuracy_by_method).slice(0, 2).map(([m, a]: any) => (
+                    <Fig key={m} n={a.brier} label={`Brier score · ${m}`} hint={`n=${a.n} · hit rate ${pct(a.hit_rate)}${a.small_sample ? " · small sample" : ""}`} />))}
+                  {!Object.keys(d.accuracy_by_method).length && <Fig n="—" label="Brier score" hint="appears once predictions resolve · 0.25 = coin-flip" />}
+                </div>
               </div>
               <Card title="How these forecasts are made" actions={<Button size="sm" disabled={run.isPending} onClick={() => run.mutate({} as any)}><RefreshCw size={12} className={run.isPending ? "animate-spin" : ""} />Generate & resolve now</Button>}>
                 <pre className="text-[11.5px] text-dim whitespace-pre-wrap">{(d.methods ?? "").trim()}</pre>
                 {run.data && <div className="text-[12px] mt-2">Generated {JSON.stringify((run.data as any).generated)} · resolved {JSON.stringify((run.data as any).resolved)}</div>}
-                {run.error && <div className="text-red-500 text-[12px] mt-2">{run.error.message}</div>}
+                {run.error && <div className="text-neg text-[12px] mt-2">{run.error.message}</div>}
               </Card>
               {d.resolved > 0 && (
                 <Card title="Calibration" subtitle="Predicted probability vs observed frequency, per probability bin (resolved predictions only)">
-                  <Chart height={220} ariaLabel="Calibration chart" option={{
-                    tooltip: { trigger: "axis" }, legend: { bottom: 0 }, grid: { bottom: 40 },
-                    xAxis: { type: "category", data: d.calibration.map((b: any) => `${b.bin} (n=${b.n})`) }, yAxis: { type: "value", max: 1 },
-                    series: [{ name: "predicted", type: "line", data: d.calibration.map((b: any) => b.predicted) },
-                      { name: "observed", type: "bar", data: d.calibration.map((b: any) => b.observed) }],
-                  }} />
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11.5px] text-dim mb-3">
+                    <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-4 rounded-full" style={{ background: "var(--viz-gray)" }} />predicted</span>
+                    <span className="flex items-center gap-1.5"><span className="inline-block h-1.5 w-4 rounded-full" style={{ background: "var(--viz)" }} />observed</span>
+                    <span className="text-faint">a bin is well calibrated when the two bars are the same length</span>
+                  </div>
+                  <ul className="space-y-3" data-testid="pred-calibration">
+                    {d.calibration.map((b: any) => (
+                      <li key={b.bin} className="grid grid-cols-[7rem_minmax(0,1fr)_7rem] items-center gap-3 text-[12.5px]">
+                        <span className="num">{b.bin} <span className="text-faint">n={b.n}</span></span>
+                        <div className="space-y-1">
+                          <Bar value={b.predicted} color="var(--viz-gray)" />
+                          <Bar value={b.observed} color="var(--viz)" />
+                        </div>
+                        <span className="num text-dim text-right">{pct(b.predicted)} → {pct(b.observed)}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </Card>
               )}
               <Card title="Prediction log" subtitle="Forecasts are labelled predictions, never facts. Model forecasts carry a method, a basis and a machine-checkable resolution rule and resolve automatically; analyst forecasts are resolved by hand."
@@ -60,15 +74,15 @@ export function Predictions() {
                     {d.items.filter((x: any) => !method || (x.method ?? "analyst") === method).slice(0, 200).map((x: any) => {
                       const overdue = !x.outcome && x.resolve_by && x.resolve_by < new Date().toISOString().slice(0, 10);
                       return (
-                        <li key={x.id} className="border border-dashed border-pink-500/40 rounded-lg p-3">
+                        <li key={x.id} className="border border-dashed border-line rounded-lg p-3">
                           <div className="flex flex-wrap items-center gap-1.5 mb-1">
                             <CategoryPill category="prediction" />
                             <span className="num font-semibold">{Math.round(x.probability * 100)}%</span>
                             {x.entity_id && <Badge>{x.entity_name ?? x.entity_id.replace(/^product:/, "")}</Badge>}
-                            <Badge color={x.method ? "#0284c7" : "#a855f7"}>{x.method ?? "analyst"}</Badge>
+                            <Badge>{x.method ?? "analyst"}</Badge>
                             <span className="text-[11.5px] text-faint">made {fmtDate(x.made_at)} · resolve by {fmtDate(x.resolve_by)}</span>
-                            {overdue && <Badge color="#dc2626">overdue</Badge>}
-                            {x.outcome && <Badge color={OUTCOME_COLOR[x.outcome]}>{x.outcome} · {fmtDate(x.resolved_at)}</Badge>}
+                            {overdue && <Tag tone="neg">overdue</Tag>}
+                            {x.outcome && <Tag tone={OUTCOME_TONE[x.outcome] ?? "mid"}>{x.outcome} · {fmtDate(x.resolved_at)}</Tag>}
                           </div>
                           <div className="text-[13px]">{x.statement}</div>
                           {x.basis && <div className="text-[12px] text-dim mt-0.5">Basis: {x.basis}</div>}
@@ -87,7 +101,7 @@ export function Predictions() {
                     })}
                   </ul>
                 )}
-                {resolve.error && <div className="text-red-500 text-[12px] mt-2">{resolve.error.message}</div>}
+                {resolve.error && <div className="text-neg text-[12px] mt-2">{resolve.error.message}</div>}
               </Card>
             </>
           )}
@@ -116,7 +130,7 @@ export function Predictions() {
           <Field label="Basis"><Textarea rows={2} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })} placeholder="Why — which signals support this forecast" /></Field>
           <Field label="Evidence URLs (space-separated)"><Input value={f.evidence} onChange={(e) => setF({ ...f, evidence: e.target.value })} placeholder="https://…" /></Field>
           {!valid && f.probability !== "" && (p < 0 || p > 1) && <Note>Probability must be between 0 and 1.</Note>}
-          {add.error && <div className="text-red-500 text-[12px]">{add.error.message}</div>}
+          {add.error && <div className="text-neg text-[12px]">{add.error.message}</div>}
           <Button type="submit" variant="primary" disabled={!valid || add.isPending}>Record prediction</Button>
         </form>
       </Card>

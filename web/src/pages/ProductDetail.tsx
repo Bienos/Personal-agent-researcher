@@ -5,7 +5,9 @@ import { BookmarkButton } from "../components/Actions";
 import { useEvidence } from "../components/Evidence";
 import { useApi } from "../lib/api";
 import { DOMAIN_LABEL, fmtDate, STATUS_META } from "../lib/format";
-import { Badge, Card, CategoryPill, Empty, Note, PageHeader, Q, SourceLink, StatusPill, Tabs } from "../components/ui";
+import { Badge, Card, CategoryPill, Empty, Note, PageHeader, Q, SourceLink, StatusPill, Tabs, Tag } from "../components/ui";
+import { bucketOf, bucketStyle, CapLegend } from "../components/CapStatus";
+import { Fig, Hero, POLARITY_TOKEN } from "../components/viz";
 import { safeHref } from "../lib/format";
 
 const DOMS = ["autonomy", "execution", "communication", "integrations", "memory", "interaction", "work", "transactions", "collaboration", "reliability", "privacy_security"];
@@ -41,6 +43,17 @@ function Profile({ slug }: { slug: string }) {
                 {a.paeval_url && <a className="text-[12px] inline-flex items-center gap-1" href={safeHref(a.paeval_url)} target="_blank" rel="noopener noreferrer">PAEval profile <ExternalLink size={11} /></a>}
                 {(a.official_urls ?? []).slice(0, 2).map((u: string) => <SourceLink key={u} url={u} />)}
               </>} />
+            <div className="mb-5 space-y-5" data-testid="product-kpis">
+              <Hero value={caps.length}>capability records
+                <div className="text-[12px] text-faint">held for {DOMS.filter((dm) => a.domains?.[dm]?.status).length} of {DOMS.length} domains</div>
+              </Hero>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-8 gap-y-5">
+                <Fig n={events.length} label="dated events" />
+                <Fig n={d.feedback.length} label="user reports" hint="selected public reports, not representative" />
+                <Fig n={curScores.length} label="independent scores" hint={curScores.length ? "each on its own scale" : "none at product level"} />
+                <Fig n={d.changes.length} label="recorded changes" hint="history is kept, never overwritten" />
+              </div>
+            </div>
             <div className="grid lg:grid-cols-4 gap-4 mb-4">
               <Card title="Pricing" className="lg:col-span-2">
                 <div className="text-[13px]">{a.price ?? <span className="text-faint">Not documented</span>}</div>
@@ -50,7 +63,7 @@ function Profile({ slug }: { slug: string }) {
                 <div className="flex flex-wrap gap-1.5">
                   {Object.entries(a.tiers ?? {}).map(([k, v]: any) => <Badge key={k}>{k}: <span className="num">{v}</span></Badge>)}
                 </div>
-                <div className="text-[11px] text-faint mt-2">{a.fact_count ?? 0} capability records · {events.length} dated events · {d.feedback.length} user reports</div>
+                <div className="text-[11px] text-faint mt-2">Evidence tier counts as profiled; the figures above are counted from the store.</div>
               </Card>
               <Card title="Independent scores (native scales)">
                 {curScores.length === 0 ? <div className="text-faint text-[12.5px]">No independent product-level score.</div> : (
@@ -63,7 +76,7 @@ function Profile({ slug }: { slug: string }) {
                 )}
               </Card>
             </div>
-            <Card pad={false} className="mb-4" title="Capability coverage" subtitle="Click a domain to open its evidence">
+            <Card pad={false} className="mb-4" title="Capability coverage" subtitle="Click a domain to open its evidence" actions={<CapLegend noRecord />}>
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-11 gap-px bg-line">
                 {DOMS.map((dm) => {
                   const st = a.domains?.[dm]?.status;
@@ -72,7 +85,7 @@ function Profile({ slug }: { slug: string }) {
                     <button key={dm} onClick={() => ev({ kind: "capability", product: slug, domain: dm, title: d.entity.name })}
                       className="bg-panel p-2.5 text-left hover:bg-panel2" aria-label={`${DOMAIN_LABEL[dm]}: ${m?.label ?? "no record"}`}>
                       <div className="text-[11px] text-faint">{DOMAIN_LABEL[dm]}</div>
-                      <div className="mt-1 h-1.5 rounded" style={{ background: m?.color ?? "var(--line)" }} />
+                      <div className="mt-1 h-1.5 rounded" style={bucketStyle(bucketOf(st), false)} />
                       <div className="text-[11.5px] mt-1">{m?.label ?? "No record"}</div>
                     </button>
                   );
@@ -112,7 +125,7 @@ function Profile({ slug }: { slug: string }) {
                 <ol className="relative border-l border-line ml-2 space-y-4">
                   {events.map((e: any) => (
                     <li key={e.id} className="ml-4">
-                      <div className="absolute -left-1.5 w-3 h-3 rounded-full border-2 border-panel" style={{ background: e.attribute === "event:news" ? "#7c3aed" : "#2563eb" }} />
+                      <div className="absolute -left-1.5 w-3 h-3 rounded-full border-2 border-panel" style={{ background: e.attribute === "event:news" ? "var(--viz-gray)" : "var(--viz)" }} />
                       <div className="flex flex-wrap items-center gap-1.5 text-[12px]"><span className="num text-faint">{fmtDate(e.as_of)}</span>
                         <Badge>{e.attribute.split(":")[1]}</Badge><CategoryPill category={e.category} />{e.value.tag && <Badge>{e.value.tag}</Badge>}</div>
                       <div className="font-medium mt-0.5">{e.value.title}</div>
@@ -147,8 +160,8 @@ function Profile({ slug }: { slug: string }) {
                 {d.feedback.map((f: any) => (
                   <Card key={f.id}>
                     <div className="flex flex-wrap gap-1.5 items-center mb-1">
-                      <Badge color={f.polarity < 0 ? "#dc2626" : f.polarity > 0 ? "#16a34a" : "#d97706"}>{f.sentiment}</Badge><Badge>{f.platform}</Badge>
-                      {f.failure_modes.map((m: string) => <Link key={m} to="/failures"><Badge color="#ea580c">{m}</Badge></Link>)}
+                      <Tag mark={f.polarity < 0 ? POLARITY_TOKEN.negative : f.polarity > 0 ? POLARITY_TOKEN.positive : POLARITY_TOKEN.mixed}>{f.sentiment}</Tag><Badge>{f.platform}</Badge>
+                      {f.failure_modes.map((m: string) => <Link key={m} to="/failures"><Badge>{m}</Badge></Link>)}
                       {f.themes.map((t: string) => <Badge key={t}>{t}</Badge>)}
                       <span className="text-faint text-[12px] ml-auto">{fmtDate(f.date ?? f.checked_at)}</span>
                     </div>

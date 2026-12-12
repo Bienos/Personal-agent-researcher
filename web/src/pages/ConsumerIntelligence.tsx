@@ -2,7 +2,7 @@ import { AlertTriangle, MessagesSquare, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ExportButton } from "../components/Actions";
-import { Badge, Button, Card, Input, PageHeader, Q, Select, SourceLink } from "../components/ui";
+import { Badge, Button, Card, Input, PageHeader, Q, Select, SourceLink, Tag } from "../components/ui";
 import { Dot, Fig, Hero, POLARITY_TOKEN, PolarityBars, PolarityLegend } from "../components/viz";
 import { qs, useApi } from "../lib/api";
 import { fmtDate } from "../lib/format";
@@ -32,8 +32,8 @@ export default function ConsumerIntelligence() {
       <PageHeader icon={<MessagesSquare size={18} />} title="Consumer Intelligence"
         subtitle="What users report about personal agents: complaint themes, product sentiment, switching behaviour and feature requests. Every item links to the original post."
         actions={<ExportButton dataset="feedback" />} />
-      <div role="note" className="mb-4 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12.5px]">
-        <AlertTriangle size={15} className="text-amber-500 mt-0.5 shrink-0" />
+      <div role="note" className="mb-4 flex items-start gap-2 rounded-lg border border-line bg-panel2 px-3 py-2 text-[12.5px]">
+        <AlertTriangle size={15} className="text-dim mt-0.5 shrink-0" />
         <div><b>Selected reports, not a survey.</b> {cq.data?.caveat ?? "Reports are manually selected and not statistically representative."} Counts show what was collected, not prevalence among users. Self-reports are unverified.</div>
       </div>
       <div className="mb-4"><VoiceClusters /></div>
@@ -101,7 +101,7 @@ export default function ConsumerIntelligence() {
                             {(r.context || r.evidence) && <div className="text-faint text-[11.5px] mt-1">{[r.context, r.evidence, r.relationship].filter(Boolean).join(" ")}</div>}
                             <div className="flex flex-wrap gap-1 mt-1.5">
                               {r.themes?.map((t: string) => <button key={t} onClick={() => set({ theme: t })} className="text-[11px] px-1.5 rounded bg-panel2 hover:bg-line">#{t}</button>)}
-                              {r.failure_modes?.map((t: string) => <Link key={t} to={`/failures#${t}`} className="text-[11px] px-1.5 rounded border border-red-500/40 text-red-500 hover:bg-red-500/10">failure: {t}</Link>)}
+                              {r.failure_modes?.map((t: string) => <Link key={t} to={`/failures#${t}`} className="hover:opacity-80"><Tag tone="neg">failure: {t}</Tag></Link>)}
                             </div>
                           </li>
                         ))}

@@ -1,17 +1,11 @@
 import clsx from "clsx";
 import type { ReactNode } from "react";
-import { DOMAIN_LABEL } from "../../lib/format";
 
 /** "product:xyz" -> "xyz" */
 export const slugOf = (id?: string | null) => (id ?? "").replace(/^product:/, "");
 
-export const SIGNAL_COLOR: Record<string, string> = {
-  commoditising: "#16a34a",
-  contested: "#d97706",
-  differentiating: "#7c3aed",
-};
-
-export const POLARITY_COLOR = { negative: "#ef4444", mixed: "#f59e0b", positive: "#22c55e" };
+/** Convergence signal as a tag tone: differentiating is blue (few products have it), contested light blue, commoditising gray (most do). */
+export const SIGNAL_TONE: Record<string, "pos" | "soft" | "mid"> = { differentiating: "pos", contested: "soft", commoditising: "mid" };
 
 /** Small labelled form control wrapper. */
 export function Field({ label, children, hint, className }: { label: ReactNode; children: ReactNode; hint?: ReactNode; className?: string }) {
@@ -36,58 +30,6 @@ export function Table({ head, children, className }: { head: ReactNode[]; childr
         </thead>
         <tbody className="[&>tr]:border-b [&>tr]:border-line [&>tr:last-child]:border-0 [&_td]:py-1.5 [&_td]:px-2 [&_td]:align-top">{children}</tbody>
       </table>
-    </div>
-  );
-}
-
-/** ECharts option: products × weeks heatmap. */
-export function heatmapOption(hm: { weeks: string[]; rows: { product: string; counts: number[] }[] }) {
-  const rows = [...hm.rows].reverse();
-  const data: [number, number, number][] = [];
-  let max = 1;
-  rows.forEach((r, y) => r.counts.forEach((c, x) => { data.push([x, y, c || 0]); max = Math.max(max, c || 0); }));
-  return {
-    tooltip: { formatter: (p: any) => `${rows[p.value[1]].product}<br/>week of ${hm.weeks[p.value[0]]}: <b>${p.value[2]}</b> events` },
-    grid: { left: 8, right: 16, top: 8, bottom: 48, containLabel: true },
-    xAxis: { type: "category", data: hm.weeks.map((w) => w.slice(5)), splitArea: { show: false }, axisLabel: { fontSize: 10 } },
-    yAxis: { type: "category", data: rows.map((r) => r.product), axisLabel: { fontSize: 10, width: 120, overflow: "truncate" } },
-    visualMap: { min: 0, max, calculable: false, orient: "horizontal", left: "center", bottom: 0, itemHeight: 120, itemWidth: 10,
-      inRange: { color: ["rgba(56,189,248,0.05)", "#38bdf8", "#a78bfa"] }, textStyle: { fontSize: 10 } },
-    series: [{ type: "heatmap", data, itemStyle: { borderColor: "rgba(0,0,0,0.15)", borderWidth: 1 }, emphasis: { itemStyle: { borderColor: "#fff" } } }],
-  };
-}
-
-/** ECharts option: capability convergence (share of profiled products supporting a domain). */
-export function convergenceOption(conv: { domain: string; share: number; supported: number; partial_or_limited: number; profiled: number; signal: string }[]) {
-  const rows = [...conv].sort((a, b) => a.share - b.share);
-  return {
-    tooltip: {
-      trigger: "axis", axisPointer: { type: "shadow" },
-      formatter: (ps: any) => {
-        const r = rows[ps[0].dataIndex];
-        return `<b>${DOMAIN_LABEL[r.domain] ?? r.domain}</b><br/>${r.supported}/${r.profiled} supported (${(r.share * 100).toFixed(0)}%)<br/>${r.partial_or_limited} partial/limited<br/>signal: <b>${r.signal}</b>`;
-      },
-    },
-    grid: { left: 8, right: 40, top: 8, bottom: 8, containLabel: true },
-    xAxis: { type: "value", max: 1, axisLabel: { formatter: (v: number) => `${Math.round(v * 100)}%` } },
-    yAxis: { type: "category", data: rows.map((r) => DOMAIN_LABEL[r.domain] ?? r.domain), axisLabel: { fontSize: 10.5 } },
-    series: [{
-      type: "bar", barMaxWidth: 14,
-      data: rows.map((r) => ({ value: r.share, itemStyle: { color: SIGNAL_COLOR[r.signal] ?? "#64748b", borderRadius: [0, 3, 3, 0] } })),
-      label: { show: true, position: "right", fontSize: 10, textBorderWidth: 0, formatter: (p: any) => rows[p.dataIndex].signal.slice(0, 5) + "." },
-      markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#94a3b8" }, label: { fontSize: 9, formatter: "{b}" },
-        data: [{ xAxis: 0.25, name: "≤25% differentiating" }, { xAxis: 0.6, name: "≥60% commoditising" }] },
-    }],
-  };
-}
-
-export function SignalLegend() {
-  return (
-    <div className="flex flex-wrap gap-3 text-[11px] text-dim">
-      {Object.entries(SIGNAL_COLOR).map(([k, c]) => (
-        <span key={k} className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: c }} />{k}</span>
-      ))}
-      <span className="text-faint">share = products documenting/verifying support ÷ profiled products</span>
     </div>
   );
 }

@@ -2,10 +2,10 @@ import { Activity, Ban, Bot, Cpu, Lightbulb, ListTodo, Play, RefreshCw, RotateCw
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ExportButton } from "../components/Actions";
-import { Chart } from "../components/Chart";
-import { Badge, Button, Card, CategoryPill, Empty, Input, Note, PageHeader, Q, Select, SourceLink, Stat, Tabs, Textarea } from "../components/ui";
+import { Badge, Bar, Button, Card, CategoryPill, Empty, Input, Note, PageHeader, Q, Select, SourceLink, Tabs, Tag, Textarea, type Tone } from "../components/ui";
+import { Dot, Fig, Hero, MiniLine, SegBar } from "../components/viz";
 import { qs, useApi, useApiMutation } from "../lib/api";
-import { CATEGORY_META, fmtAgo, fmtDate, PALETTE, pct } from "../lib/format";
+import { CATEGORY_META, fmtAgo, fmtDate, pct } from "../lib/format";
 import { Drawer, fmtInterval, Json, JobStatus, KV, MutationError, SectionTitle, TableWrap } from "./b/common";
 import { Claims, Contradictions, Monitors, Providers, QuestionDrawer } from "./ops/Evidence";
 import { ClaimReview } from "./ops/Review";
@@ -16,6 +16,8 @@ const JOB_KINDS = ["paeval_ingest", "paeval_history", "briefing", "opportunities
   "monitor_provision", "consumer_analysis", "forecast", "claim_review_sample"];
 const ALL_KINDS = ["research", ...JOB_KINDS];
 const STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"];
+/** Research question status: open and not yet investigated is striped (nothing found), investigating light blue, answered blue, rejected gray. */
+const Q_STATUS_TONE: Record<string, Tone> = { open: "gap", investigating: "soft", answered: "pos", rejected: "mid", stale: "mid" };
 
 export default function ResearchOps() {
   const [tab, setTab] = useState<TabId>("jobs");
@@ -98,7 +100,7 @@ function Jobs() {
                           <td className="text-[12px] whitespace-nowrap" title={j.created_at}>{fmtAgo(j.created_at)}</td>
                           <td className="num text-[12px]">{duration(j.started_at, j.finished_at)}</td>
                           <td className="num text-right text-[12px]">${(j.cost_usd ?? 0).toFixed(3)}</td>
-                          <td className="text-[12px] text-red-500 max-w-[260px] truncate" title={j.error ?? ""}>{j.error ?? ""}</td>
+                          <td className="text-[12px] text-neg max-w-[260px] truncate" title={j.error ?? ""}>{j.error ?? ""}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -141,7 +143,7 @@ function JobDetail({ id }: { id: number }) {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge>{j.kind}</Badge><JobStatus status={j.status} />
-              {j.cancel_requested ? <Badge color="#d97706">cancel requested</Badge> : null}
+              {j.cancel_requested ? <Tag tone="gap">cancel requested</Tag> : null}
               <span className="flex-1" />
               <Button size="sm" variant="danger" disabled={!["queued", "running"].includes(j.status) || cancel.isPending}
                 onClick={() => cancel.mutate({} as any, { onSuccess: (x: any) => setMsg(`Cancel: ${x.result}`) })}><Ban size={12} />Cancel</Button>
@@ -159,7 +161,7 @@ function JobDetail({ id }: { id: number }) {
               <KV k="Cost">${(j.cost_usd ?? 0).toFixed(4)}</KV>
               {j.dedupe_key && <KV k="Dedupe key"><span className="num text-[11.5px]">{j.dedupe_key}</span></KV>}
               {j.parent_id && <KV k="Parent job">#{j.parent_id}</KV>}
-              {j.error && <KV k="Error"><span className="text-red-500">{j.error}</span></KV>}
+              {j.error && <KV k="Error"><span className="text-neg">{j.error}</span></KV>}
             </div>
             <div><SectionTitle>Payload</SectionTitle><Json value={j.payload} /></div>
             <div>
@@ -188,7 +190,7 @@ function JobDetail({ id }: { id: number }) {
                   {evidence.map((e, i) => (
                     <li key={i} className="text-[12px] border-b border-line pb-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {e.new ? <Badge color="#16a34a">new</Badge> : <Badge>seen</Badge>}
+                        {e.new ? <Tag tone="pos">new</Tag> : <Badge>seen</Badge>}
                         <a href={safeHref(e.url)} target="_blank" rel="noopener noreferrer" className="hover:underline">{e.title ?? e.url}</a>
                       </div>
                       <div className="text-faint text-[11px]">{e.domain} · {fmtDate(e.published)}
@@ -206,7 +208,7 @@ function JobDetail({ id }: { id: number }) {
                 {(j.events ?? []).map((e: any, i: number) => (
                   <li key={i} className="flex gap-2">
                     <span className="text-faint whitespace-nowrap">{String(e.at).replace("T", " ").slice(0, 19)}</span>
-                    <span className={e.level === "error" ? "text-red-500" : e.level === "warning" ? "text-amber-500" : "text-dim"}>{e.level}</span>
+                    <span className={e.level === "error" ? "text-neg" : e.level === "warning" ? "text-ink font-medium" : "text-dim"}>{e.level}</span>
                     <span className="break-all">{e.message}</span>
                   </li>
                 ))}
@@ -261,7 +263,7 @@ function Research() {
               <Button type="submit" variant="primary" disabled={req.isPending || question.trim().length < 8}>{req.isPending ? "Submitting…" : "Submit"}</Button>
             </div>
             {areas.data && <div className="text-faint text-[11.5px]">{areas.data.find((a) => a.id === area)?.question} · providers: {(areas.data.find((a) => a.id === area)?.providers ?? []).join(", ")}</div>}
-            {ok && <div className="text-[12px] text-emerald-500">{ok}</div>}
+            {ok && <div className="text-[12px] text-ink" role="status">{ok}</div>}
             <MutationError error={req.error} />
           </form>
         </Card>
@@ -303,15 +305,15 @@ function Research() {
                         <td className="text-[12px]">{areaLabel[x.area] ?? x.area}</td>
                         <td>{x.needs_approval ? (
                           <div className="space-y-1" title="Proposed by the model as a follow-up. It spends no budget until a person approves it.">
-                            <Badge color="#7c3aed">awaiting approval</Badge>
+                            <Tag tone="gap">awaiting approval</Tag>
                             <div className="flex gap-1">
                               <Button size="sm" variant="primary" disabled={approve.isPending} onClick={() => approve.mutate({ id: x.id })} aria-label={`Approve question ${x.id}`}>Approve</Button>
                               <Button size="sm" variant="ghost" disabled={reject.isPending} onClick={() => reject.mutate({ id: x.id })} aria-label={`Reject question ${x.id}`}>Reject</Button>
                             </div>
                           </div>
-                        ) : <Badge color={{ open: "#0284c7", investigating: "#d97706", answered: "#16a34a", rejected: "#94a3b8" }[x.status as string] ?? "#64748b"}>{x.status}</Badge>}</td>
+                        ) : <Tag tone={Q_STATUS_TONE[x.status as string] ?? "mid"}>{x.status}</Tag>}</td>
                         <td className="num text-right">{Number(x.voi ?? x.priority).toFixed(2)}</td>
-                        <td className="num text-[11px] text-dim max-w-[240px] break-all"><GapSignal raw={x.gap_signal} /></td>
+                        <td className="num text-[11px] text-dim min-w-[13rem] max-w-[260px] [overflow-wrap:anywhere]"><GapSignal raw={x.gap_signal} /></td>
                         <td className="text-[12px]">{x.created_by}</td>
                         <td className="num text-[12px]">{x.job_id ? `#${x.job_id}` : "—"}</td>
                       </tr>
@@ -358,9 +360,7 @@ function Schedules() {
                       <td><ImportanceInput value={s.importance} onSave={(v) => patch.mutate({ id: s.id, body: { importance: v } })} label={s.id} /></td>
                       <td className="num text-[12px]">
                         <b>{fmtInterval(s.interval_s)}</b> <span className="text-faint">({fmtInterval(s.base_interval_s)} · {fmtInterval(s.min_interval_s)}–{fmtInterval(s.max_interval_s)})</span>
-                        <div className="w-28 h-1 bg-panel2 rounded mt-1 overflow-hidden" aria-hidden>
-                          <div className="h-full bg-accent" style={{ width: `${s.max_interval_s > s.min_interval_s ? ((s.interval_s - s.min_interval_s) / (s.max_interval_s - s.min_interval_s)) * 100 : 50}%` }} />
-                        </div>
+                        <div className="w-28 mt-1"><Bar value={s.max_interval_s > s.min_interval_s ? (s.interval_s - s.min_interval_s) / (s.max_interval_s - s.min_interval_s) : 0.5} /></div>
                       </td>
                       <td className="num">{s.yield_ema !== null && s.yield_ema !== undefined ? Number(s.yield_ema).toFixed(2) : "—"}</td>
                       <td className="text-[12px] whitespace-nowrap" title={s.last_run_at}>{fmtAgo(s.last_run_at)}{s.last_job_id ? <span className="text-faint"> · #{s.last_job_id}</span> : null}</td>
@@ -402,15 +402,19 @@ function Metrics() {
         const cats = Object.entries<number>(d.categories ?? {});
         return (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
-              <Stat label="Research runs" value={c.research_runs ?? 0} hint={`${c.research_succeeded ?? 0} ok · ${c.research_failed ?? 0} failed`} tone={c.research_failed ? "warn" : undefined} />
-              <Stat label="New sources" value={c.unique_new_sources ?? 0} hint={`${c.sources_collected ?? 0} collected`} />
-              <Stat label="Duplicate rate" value={pct(c.duplicate_rate, 1)} />
-              <Stat label="Information gain" value={c.information_gain?.toFixed?.(2) ?? "—"} />
-              <Stat label="Findings" value={c.findings ?? 0} hint={`mean conf. ${pct(c.mean_finding_confidence)}`} />
-              <Stat label="Unsupported claims" value={pct(c.unsupported_claim_rate, 1)} tone={c.unsupported_claim_rate > 0 ? "bad" : "good"} />
-              <Stat label="Source quality" value={pct(c.mean_source_quality)} hint={`${(c.sources_total ?? 0).toLocaleString()} sources`} />
-              <Stat label="Research cost" value={`$${(c.research_cost_usd ?? 0).toFixed(2)}`} hint={`$${(c.cost_per_new_source ?? 0).toFixed(3)}/new source`} />
+            <div className="space-y-5" data-testid="ro-kpis">
+              <Hero value={c.research_runs ?? 0}>research runs
+                <div className="text-[12px] text-faint">{c.research_succeeded ?? 0} ok · {c.research_failed ?? 0} failed</div>
+              </Hero>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-x-8 gap-y-5">
+                <Fig n={c.unique_new_sources ?? 0} label="new sources" hint={`${c.sources_collected ?? 0} collected`} />
+                <Fig n={pct(c.duplicate_rate, 1)} label="duplicate rate" />
+                <Fig n={c.information_gain?.toFixed?.(2) ?? "—"} label="information gain" />
+                <Fig n={c.findings ?? 0} label="findings" hint={`mean conf. ${pct(c.mean_finding_confidence)}`} />
+                <Fig n={<span className={c.unsupported_claim_rate > 0 ? "text-neg" : undefined}>{pct(c.unsupported_claim_rate, 1)}</span>} label="unsupported claims" />
+                <Fig n={pct(c.mean_source_quality)} label="source quality" hint={`${(c.sources_total ?? 0).toLocaleString()} sources`} />
+                <Fig n={`$${(c.research_cost_usd ?? 0).toFixed(2)}`} label="research cost" hint={`$${(c.cost_per_new_source ?? 0).toFixed(3)}/new source`} />
+              </div>
             </div>
             <div className="grid lg:grid-cols-3 gap-4">
               <Card title={<span className="flex items-center gap-1.5"><Cpu size={13} />LLM usage & routing</span>}>
@@ -429,7 +433,7 @@ function Metrics() {
                 <KV k="Calls">{llm.calls ?? 0} · {llm.cache_hits ?? 0} cache hits</KV>
                 <KV k="Tokens">{(llm.input_tokens ?? 0).toLocaleString()} in · {(llm.output_tokens ?? 0).toLocaleString()} out</KV>
                 <KV k="Cost">${(llm.cost_usd ?? 0).toFixed(3)} total · ${(llm.spent_today ?? 0).toFixed(3)} today / ${(llm.daily_budget ?? 0).toFixed(2)} budget</KV>
-                <div className="my-1.5 h-1.5 bg-panel2 rounded overflow-hidden" aria-label="Daily budget used"><div className="h-full bg-accent" style={{ width: `${Math.min(100, ((llm.spent_today ?? 0) / (llm.daily_budget || 1)) * 100)}%` }} /></div>
+                <div className="my-1.5" role="img" aria-label="Daily budget used"><Bar value={(llm.spent_today ?? 0) / (llm.daily_budget || 1)} /></div>
                 <SectionTitle>Routing</SectionTitle>
                 {Object.entries(llm.routing ?? {}).map(([k, v]) => <KV key={k} k={k}><span className="num text-[12px]">{String(v)}</span></KV>)}
                 {(llm.by_model ?? []).length > 0 && (
@@ -448,7 +452,7 @@ function Metrics() {
                         <tr key={p.name}>
                           <td className="font-medium">{p.name}</td>
                           <td><Badge>{p.evidence_kind}</Badge></td>
-                          <td>{p.available ? <Badge color="#16a34a">available</Badge> : <Badge color="#dc2626">unavailable</Badge>}</td>
+                          <td>{p.available ? <Tag tone="pos">available</Tag> : <Tag tone="mid">unavailable</Tag>}</td>
                           <td className="num text-right">{Number(p.cost_per_query_usd ?? 0).toFixed(3)}</td>
                           <td className="text-[12px] text-dim">{p.needs || "—"}</td>
                         </tr>
@@ -459,41 +463,55 @@ function Metrics() {
               </Card>
             </div>
             <div className="grid lg:grid-cols-3 gap-4">
-              <Card title="Evidence quality by source kind">
-                <Chart height={240} ariaLabel="Source count and mean quality by source kind" option={{
-                  tooltip: { trigger: "axis", axisPointer: { type: "shadow" } }, legend: { top: 0 }, grid: { top: 30 },
-                  xAxis: [{ type: "value", name: "sources" }, { type: "value", max: 1, show: false }],
-                  yAxis: { type: "category", inverse: true, data: (d.evidence_quality ?? []).map((x: any) => x.kind), axisLabel: { fontSize: 10, width: 140, overflow: "truncate" } },
-                  series: [
-                    { type: "bar", name: "sources", data: (d.evidence_quality ?? []).map((x: any) => x.n), itemStyle: { color: PALETTE[0] }, barMaxWidth: 12 },
-                    { type: "scatter", name: "mean quality", xAxisIndex: 1, data: (d.evidence_quality ?? []).map((x: any) => x.q), itemStyle: { color: PALETTE[3] } },
-                  ],
-                }} />
+              <Card title="Evidence quality by source kind" subtitle="Sources collected per kind, and their mean quality on its own 0–1 scale">
+                {(d.evidence_quality ?? []).length ? (
+                  <ul className="space-y-1.5" data-testid="evidence-quality">
+                    <li className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)_2.25rem_5.25rem] gap-x-2 text-[11px] text-faint"><span>kind</span><span /><span className="text-right">n</span><span>mean quality</span></li>
+                    {(d.evidence_quality as any[]).map((x) => {
+                      const mx = Math.max(1, ...(d.evidence_quality as any[]).map((y) => y.n));
+                      return (
+                        <li key={x.kind} className="grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)_2.25rem_5.25rem] gap-x-2 items-center text-[12.5px]">
+                          <span className="break-words leading-tight" title={x.kind}>{x.kind}</span>
+                          <Bar value={x.n} max={mx} />
+                          <span className="num text-right font-semibold">{x.n}</span>
+                          <span className="flex items-center gap-1.5"><span className="w-8"><Bar value={x.q} color="var(--viz-gray)" /></span><span className="num text-dim">{Number(x.q).toFixed(2)}</span></span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : <Empty title="No sources yet" />}
               </Card>
-              <Card title="Current observations by evidence category">
-                {cats.length ? <Chart height={240} ariaLabel="Observations by category" option={{
-                  tooltip: { trigger: "item" },
-                  series: [{ type: "pie", radius: ["40%", "72%"], data: cats.map(([k, v]) => ({ name: CATEGORY_META[k]?.label ?? k, value: v, itemStyle: { color: CATEGORY_META[k]?.color } })), label: { show: false }, top: 40 }],
-                  legend: { top: 0 },
-                }} /> : <Empty title="No observations" />}
+              <Card title="Current observations by evidence category" subtitle="Each category keeps its own count; none is merged into a score">
+                {cats.length ? (
+                  <div data-testid="obs-categories">
+                    <SegBar height={12} label={`Observations by evidence category: ${cats.map(([k, v]) => `${v} ${CATEGORY_META[k]?.label ?? k}`).join(", ")}`}
+                      segs={cats.map(([k, v]) => ({ key: k, value: v, color: CATEGORY_META[k]?.color ?? "var(--viz-gray)", title: `${CATEGORY_META[k]?.label ?? k}: ${v.toLocaleString()}` }))} />
+                    <ul className="mt-3 space-y-1">
+                      {cats.map(([k, v]) => <li key={k} className="flex items-center gap-2 text-[12.5px]"><Dot color={CATEGORY_META[k]?.color ?? "var(--viz-gray)"} /><span className="flex-1">{CATEGORY_META[k]?.label ?? k}</span><span className="num">{v.toLocaleString()}</span></li>)}
+                    </ul>
+                  </div>
+                ) : <Empty title="No observations" />}
               </Card>
               <Card title="Runs and new sources by area">
                 <ul className="space-y-1 text-[12.5px]">
                   {Object.entries<any>(c.by_area ?? {}).map(([k, v]) => <li key={k} className="flex justify-between gap-2"><span>{k}</span><span className="num text-faint">{v.runs} runs · {v.new_sources}/{v.sources} new</span></li>)}
                   {!Object.keys(c.by_area ?? {}).length && <li className="text-faint">No research runs yet.</li>}
                 </ul>
-                <SectionTitle>Blind spots ({c.blind_spots?.length ?? 0})</SectionTitle>
+                <div className="mt-4"><SectionTitle>Blind spots ({c.blind_spots?.length ?? 0})</SectionTitle></div>
                 <div className="flex flex-wrap gap-1">{(c.blind_spots ?? []).map((b: string) => <Badge key={b}>{b}</Badge>)}</div>
               </Card>
             </div>
             {hist.length > 1 && (
-              <Card title="Metric history">
-                <Chart height={220} ariaLabel="Research metric history" option={{
-                  tooltip: { trigger: "axis" }, legend: { top: 0 }, grid: { top: 30 },
-                  xAxis: { type: "category", data: hist.map((h: any) => String(h.at).slice(0, 16).replace("T", " ")) },
-                  yAxis: { type: "value", max: 1 },
-                  series: ["information_gain", "duplicate_rate", "mean_source_quality", "unsupported_claim_rate"].map((k) => ({ type: "line", name: k, data: hist.map((h: any) => h.metrics?.[k] ?? null), showSymbol: false })),
-                }} />
+              <Card title="Metric history" subtitle="One chart per metric, each on its own scale; hover for the value at a run">
+                <div className="grid md:grid-cols-2 gap-x-8 gap-y-6" data-testid="ro-history">
+                  {([["information_gain", "Information gain"], ["duplicate_rate", "Duplicate rate"], ["mean_source_quality", "Mean source quality"], ["unsupported_claim_rate", "Unsupported claim rate"]] as const).map(([k, label], i) => {
+                    const xs = hist.map((h: any) => new Date(h.at).getTime());
+                    const ys = hist.map((h: any) => (typeof h.metrics?.[k] === "number" ? h.metrics[k] : null));
+                    const last = ys.length - 1;
+                    return <MiniLine key={k} title={label} delay={`${i * 0.1}s`} xs={xs} ys={ys} now={{ x: xs[last], y: ys[last] }} nowText={ys[last] === null ? "not recorded" : `latest ${Number(ys[last]).toFixed(2)}`}
+                      xFmt={(x) => new Date(x).toISOString().slice(5, 16).replace("T", " ")} yFmt={(y) => y.toFixed(2)} xName="run at" ariaLabel={`${label} across ${hist.length} metric runs`} />;
+                  })}
+                </div>
               </Card>
             )}
             <Card pad={false} title="Ingest runs">
@@ -508,8 +526,8 @@ function Metrics() {
                         <td className="num text-[12px]">{duration(r.started_at, r.finished_at)}</td>
                         <td className="text-[11.5px] text-dim">
                           {Object.entries(r.stats ?? {}).filter(([k]) => k !== "errors" && k !== "files").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")}
-                          {(r.stats?.errors ?? []).length > 0 && <div className="text-red-500">{r.stats.errors.join("; ")}</div>}
-                          {r.error && <div className="text-red-500">{r.error}</div>}
+                          {(r.stats?.errors ?? []).length > 0 && <div className="text-neg">{r.stats.errors.join("; ")}</div>}
+                          {r.error && <div className="text-neg">{r.error}</div>}
                         </td>
                       </tr>
                     ))}
@@ -545,7 +563,7 @@ function ProposalRow({ p }: { p: any }) {
   const needsConfirm = !!p.guarded && status === "promoted";
   const parse = (s: any) => { try { return typeof s === "string" ? JSON.parse(s) : s; } catch { return s; } };
   return (
-    <Card title={<span className="flex flex-wrap items-center gap-2"><Lightbulb size={13} />{p.proposal}{p.guarded ? <Badge color="#dc2626">guarded</Badge> : null}</span>}
+    <Card title={<span className="flex flex-wrap items-center gap-2"><Lightbulb size={13} />{p.proposal}{p.guarded ? <Tag tone="neg">guarded</Tag> : null}</span>}
       subtitle={`#${p.id} · ${p.area} · ${p.status} · updated ${fmtAgo(p.updated_at)}`}>
       <div className="grid md:grid-cols-[1fr_auto] gap-3 items-start">
         <div className="text-[12.5px] space-y-1.5">
@@ -556,7 +574,7 @@ function ProposalRow({ p }: { p: any }) {
         <div className="flex flex-col gap-2 min-w-[220px]">
           <Select label="Status" value={status} onChange={setStatus} options={["proposed", "evaluating", "promoted", "rejected"].map((s) => ({ value: s, label: s }))} />
           {needsConfirm && (
-            <label className="inline-flex items-start gap-1.5 text-[12px] text-amber-500">
+            <label className="inline-flex items-start gap-1.5 text-[12px] text-ink font-medium">
               <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5" />
               I have reviewed this guarded change and confirm promotion.
             </label>
@@ -601,8 +619,8 @@ function Findings() {
                       <tr key={f.id}>
                         <td className="num">{f.id}</td>
                         <td className="min-w-[280px]"><div className={f.stale_reason ? "line-through decoration-faint" : undefined}>{f.claim}</div><div className="text-faint text-[11px]">{f.verification}</div>
-                          {f.stale_reason && <Badge color="#d97706" title={f.stale_reason}>stale citation</Badge>}
-                          {(f.contradicts ?? []).length > 0 && <Badge color="#dc2626">contradicts #{f.contradicts.join(", #")}</Badge>}</td>
+                          {f.stale_reason && <Tag tone="gap" title={f.stale_reason}>stale citation</Tag>}
+                          {(f.contradicts ?? []).length > 0 && <Tag tone="neg">contradicts #{f.contradicts.join(", #")}</Tag>}</td>
                         <td><CategoryPill category={f.category} /></td>
                         <td className="num text-right">{pct(f.confidence)}</td>
                         <td className="text-[12px]">{(f.source_urls ?? []).map((u: string) => <div key={u}><SourceLink url={u} /></div>)}</td>

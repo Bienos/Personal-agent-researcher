@@ -15,7 +15,7 @@ export function BookmarkButton({ type, id, label }: { type: string; id: string; 
     // far edge inside a scrolling table and makes the whole page scroll sideways
     <Button size="sm" variant="ghost" className="relative" title={err ? `Bookmark failed: ${err.message}` : existing ? "Remove bookmark" : "Bookmark"}
       onClick={() => existing ? del.mutate({ id: existing.id }) : add.mutate({ target_type: type, target_id: id, label } as any)}>
-      {existing ? <BookmarkCheck size={14} className="text-accent" /> : <Bookmark size={14} className={err ? "text-red-500" : undefined} />}
+      {existing ? <BookmarkCheck size={14} className="text-accent" /> : <Bookmark size={14} className={err ? "text-neg" : undefined} />}
       <span className="sr-only">{err ? `Bookmark failed: ${err.message}` : existing ? "Remove bookmark" : "Bookmark"}</span>
     </Button>
   );
@@ -32,7 +32,7 @@ export function ExportButton({ dataset }: { dataset: string }) {
     <div className="inline-flex gap-1 items-center">
       <button type="button" className={cls} onClick={() => get("csv")}><Download size={12} />CSV</button>
       <button type="button" className={cls} onClick={() => get("json")}>JSON</button>
-      {err && <span role="alert" className="text-[11.5px] text-red-500">Export failed: {err}</span>}
+      {err && <span role="alert" className="text-[11.5px] text-neg">Export failed: {err}</span>}
     </div>
   );
 }
@@ -60,7 +60,7 @@ export function SavedViews<T extends object>({ workspace, state, onLoad }: { wor
       <Button size="sm" disabled={!name || save.isPending} onClick={() => save.mutate({ workspace, name, state } as any, { onSuccess: () => setName("") })}>
         <Save size={12} />Save
       </Button>
-      {(save.error || del.error) && <span className="text-[11px] text-red-500">{(save.error ?? del.error)?.message}</span>}
+      {(save.error || del.error) && <span className="text-[11px] text-neg">{(save.error ?? del.error)?.message}</span>}
     </div>
   );
 }

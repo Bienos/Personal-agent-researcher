@@ -178,8 +178,8 @@ export default function AgentBuilders() {
                                 aria-label={`${c.name}, ${x.label}: ${cellState(cell)}`}
                                 style={cell?.stated && x.id !== "lifecycle" ? { color: cell.testimonial_only ? "var(--dim)" : "var(--viz)", fontWeight: cell.testimonial_only ? undefined : 600 } : undefined}
                                 className={`w-full px-2 py-1.5 num whitespace-nowrap hover:bg-panel2 ${!cell || (!cell.stated && !cell.pending_only) ? "text-faint"
-                                  : cell.pending_only ? "text-dim" : x.id === "lifecycle" ? "text-amber-500 font-medium" : ""}`}>
-                                {valueText(x.id, cell)}{cell?.variants?.length ? <sup className="text-amber-500 ml-0.5" title="varies between reads">~</sup> : null}
+                                  : cell.pending_only ? "text-dim" : x.id === "lifecycle" ? "text-ink font-semibold underline decoration-dotted underline-offset-4" : ""}`}>
+                                {valueText(x.id, cell)}{cell?.variants?.length ? <sup className="text-ink font-semibold ml-0.5" title="varies between reads">~</sup> : null}
                               </button>
                             </td>
                           );
@@ -315,7 +315,7 @@ function InclusionNote({ co, fv }: { co: Company; fv: FoundViaRead | null }) {
       <FoundVia co={co} fv={fv} />
       {life?.stated ? (
         <div>
-          <div className="font-medium mb-1 text-amber-500">Lifecycle notice on its pages</div>
+          <div className="font-medium mb-1">Lifecycle notice on its pages</div>
           <QuoteList quotes={life.quotes} testid="inclusion-lifecycle" />
         </div>
       ) : null}

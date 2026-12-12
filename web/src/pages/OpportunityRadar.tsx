@@ -2,13 +2,14 @@ import { Lightbulb, RefreshCw, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { BookmarkButton, ExportButton, SavedViews } from "../components/Actions";
-import { Badge, Button, Card, CategoryPill, Note, PageHeader, Q, Select } from "../components/ui";
+import { Badge, Button, Card, CategoryPill, Note, PageHeader, Q, Select, Tag, type Tone } from "../components/ui";
 import { Dot, Hero, STRIPE } from "../components/viz";
 import { useApi, useApiMutation } from "../lib/api";
 import { fmtAgo } from "../lib/format";
 
 type W = Record<string, number>;
-const STATUS_COLOR: Record<string, string> = { hypothesis: "#ea580c", validating: "#2563eb", validated: "#16a34a", rejected: "#64748b" };
+/** Opportunity status: a hypothesis is striped (assumed), validating light blue, validated blue, rejected gray. */
+const STATUS_TONE: Record<string, Tone> = { hypothesis: "gap", validating: "soft", validated: "pos", rejected: "mid" };
 const label = (k: string) => k.replace(/_/g, " ");
 
 function score(factors: Record<string, { value: number }>, w: W, inverted: string[]) {
@@ -51,8 +52,8 @@ export default function OpportunityRadar() {
           <ExportButton dataset="opportunities" />
           <Button onClick={() => regen.mutate({} as any)} disabled={regen.isPending}><RefreshCw size={13} className={regen.isPending ? "animate-spin" : ""} />Regenerate</Button>
         </>} />
-      <div role="note" className="mb-4 flex gap-3 items-start rounded-xl border border-orange-500/40 bg-orange-500/10 px-4 py-3 text-[13px] leading-relaxed">
-        <span className="mt-1.5 inline-block h-2 w-2 rounded-full shrink-0" style={{ background: "#d28e05" }} aria-hidden />
+      <div role="note" className="mb-4 flex gap-3 items-start rounded-xl border border-line bg-panel2 px-4 py-3 text-[13px] leading-relaxed">
+        <span className="mt-1.5 inline-block h-2 w-2 rounded-full shrink-0" style={{ background: STRIPE, border: "1px solid var(--faint)" }} aria-hidden />
         <div><b>Hypotheses, not findings.</b> Every score mixes numbers measured from collected evidence with analyst assumptions, and each opportunity stays a hypothesis until its experiments say otherwise.
           The <span className="inline-block align-middle w-6 h-2.5 rounded-sm mx-0.5" style={{ background: STRIPE }} aria-hidden /> striped part of a bar is the share of the score that rests on assumptions.</div>
       </div>
@@ -105,11 +106,11 @@ function Body({ d, w, setW, sel, setSel, patch }: { d: any; w: W; setW: (w: W) =
                   <div className="flex items-center gap-2">
                     <span className="num text-faint w-5">{i + 1}</span>
                     <span className="font-medium flex-1 min-w-0 truncate">{o.title}</span>
-                    {changed && delta !== 0 && <span className={`num text-[11px] ${delta > 0 ? "text-emerald-500" : "text-red-500"}`}>{delta > 0 ? "▲" : "▼"}{Math.abs(delta)}</span>}
+                    {changed && delta !== 0 && <span className={`num text-[11px] ${delta > 0 ? "text-ink" : "text-neg"}`}>{delta > 0 ? "▲" : "▼"}{Math.abs(delta)}</span>}
                     <span className="num font-semibold">{(o.live * 100).toFixed(0)}</span>
                   </div>
                   <div className="flex items-center gap-2 mt-1 pl-7">
-                    <Badge color={STATUS_COLOR[o.status]}>{o.status}</Badge>
+                    <Tag tone={STATUS_TONE[o.status] ?? "mid"}>{o.status}</Tag>
                     <Badge>{label(o.kind)}</Badge>
                     <div className="flex-1 flex gap-0.5 h-2" role="img" aria-label={`${o.parts.measured.toFixed(1)} points measured, ${o.parts.assumed.toFixed(1)} points assumed`}
                       title={`${o.parts.measured.toFixed(1)} measured · ${o.parts.assumed.toFixed(1)} assumed`}>
@@ -134,7 +135,7 @@ function Body({ d, w, setW, sel, setSel, patch }: { d: any; w: W; setW: (w: W) =
               <div className="flex-1 min-w-[220px]">
                 <div className="flex flex-wrap items-center gap-2 mb-2"><CategoryPill category="hypothesis" /></div>
                 <p className="text-dim text-[13px] leading-relaxed">{cur.description}</p>
-                {patch.error && <div className="text-red-500 text-[12px] mt-2">{patch.error.message}</div>}
+                {patch.error && <div className="text-neg text-[12px] mt-2">{patch.error.message}</div>}
               </div>
               <div className="text-right">
                 <Hero value={<span data-testid="opp-score">{(cur.live * 100).toFixed(1)}</span>} />

@@ -87,7 +87,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
         setTimeout(() => setDone(null), 1800);
       }}
       className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel hover:bg-panel2 px-2 py-1 text-[12px]">
-      {done === "ok" ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
+      {done === "ok" ? <Check size={12} className="text-accent" /> : <Copy size={12} />}
       {done === "ok" ? "Copied" : done === "err" ? "Copy failed — select text manually" : label}
     </button>
   );
@@ -115,7 +115,7 @@ export function MutationError({ error }: { error?: { message: string; status?: n
   if (!error) return null;
   const st = (error as any).status;
   return (
-    <div role="alert" className="text-[12px] text-red-500 border border-red-500/30 bg-red-500/5 rounded-lg px-2.5 py-1.5">
+    <div role="alert" className="text-[12px] text-neg border border-neg/30 bg-neg/5 rounded-lg px-2.5 py-1.5">
       {st ? `HTTP ${st}: ` : ""}{error.message}
       {(st === 401 || st === 403) && <span className="text-dim"> — writes require a local (loopback) session or a valid token.</span>}
     </div>

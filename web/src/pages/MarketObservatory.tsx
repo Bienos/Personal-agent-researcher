@@ -3,11 +3,11 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useEvidence } from "../components/Evidence";
 import { ExportButton, SavedViews } from "../components/Actions";
-import { Badge, Button, Card, Note, PageHeader, Q, Select } from "../components/ui";
+import { Badge, Button, Card, Note, PageHeader, Q, Select, Tag } from "../components/ui";
 import { BreadthScatter, Fig, HeatGrid, Hero, PickBars, ThresholdBars } from "../components/viz";
 import { useApi } from "../lib/api";
 import { DOMAIN_LABEL, REGION_LABEL } from "../lib/format";
-import { DistList, SIGNAL_COLOR, slugOf, Table } from "./a/shared";
+import { DistList, SIGNAL_TONE, slugOf, Table } from "./a/shared";
 
 type MapPt = { id: string; name: string; region: string; group: string; breadth: number; evidence: number; events: number; feedback: number; scored: boolean };
 type Filters = { region: string; group: string };
@@ -124,7 +124,7 @@ export default function MarketObservatory() {
                           <td><div className="flex flex-wrap gap-1">{Object.entries(v.by_kind).map(([k, n]) => <Badge key={k}>{k} {String(n)}</Badge>)}</div></td>
                           <td className="num" title={v.events_90d === v.events_30d ? "All events fall in the last 30 days — no baseline" : undefined}>
                             {v.acceleration === null || v.acceleration === undefined ? <span className="text-faint" title="No events before the last 30 days are tracked, so there is no baseline">—</span> :
-                              <span className={v.acceleration > 2 ? "text-emerald-500" : v.acceleration < 0.75 ? "text-red-500" : ""}>{v.acceleration.toFixed(1)}×</span>}
+                              <span className={v.acceleration > 2 ? "text-ink font-semibold" : v.acceleration < 0.75 ? "text-dim" : ""}>{v.acceleration.toFixed(1)}×</span>}
                           </td>
                         </tr>
                       ))}
@@ -143,7 +143,7 @@ export default function MarketObservatory() {
 function ConvergenceDetail({ r }: { r: any }) {
   return (
     <div className="space-y-3 text-[13px]">
-      <div className="flex gap-2 items-center"><Badge color={SIGNAL_COLOR[r.signal]}>{r.signal}</Badge><span className="num">{(r.share * 100).toFixed(0)}% share</span></div>
+      <div className="flex gap-2 items-center"><Tag tone={SIGNAL_TONE[r.signal] ?? "mid"}>{r.signal}</Tag><span className="num">{(r.share * 100).toFixed(0)}% share</span></div>
       <ul className="space-y-1">
         <li><b className="num">{r.supported}</b> of <b className="num">{r.profiled}</b> profiled products document or independently show support.</li>
         <li><b className="num">{r.partial_or_limited}</b> products have partial, limited or conditional support.</li>
