@@ -60,17 +60,22 @@ export function buildSpread(domains: string[], adoption: Record<string, Record<s
   }).sort((a, b) => b.doc - a.doc);
 }
 
-/** One row per domain with a four-part bar. `onPick` makes the label a filter button; `linkTo` makes it a link. */
-export function CapSpread({ rows, onPick, active, linkTo }: { rows: SpreadRow[]; onPick?: (dom: string) => void; active?: string; linkTo?: string }) {
+/** One row per domain (or per product) with a four-part bar. `onPick` makes the label a filter button; `linkTo` / `hrefOf` make it a link.
+ *  `labelOf` names the row when the key is not a capability domain. */
+export function CapSpread({ rows, onPick, active, linkTo, labelOf, hrefOf }: {
+  rows: SpreadRow[]; onPick?: (dom: string) => void; active?: string; linkTo?: string; labelOf?: (key: string) => string; hrefOf?: (key: string) => string | undefined;
+}) {
   return (
     <ul className="space-y-3.5">
       {rows.map((s, i) => {
-        const name = DOMAIN_LABEL[s.dom] ?? s.dom;
+        const name = labelOf ? labelOf(s.dom) : DOMAIN_LABEL[s.dom] ?? s.dom;
+        const href = hrefOf ? hrefOf(s.dom) : linkTo ?? "/capabilities";
         return (
           <li key={s.dom} className={clsx("grid gap-x-3 gap-y-1.5 items-center grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_3rem]", active === s.dom && "rounded-md bg-accent-soft -mx-1.5 px-1.5 py-1")}>
             {onPick
               ? <button type="button" onClick={() => onPick(s.dom)} aria-pressed={active === s.dom} className="truncate text-left text-[13px] hover:underline" title={`${name}: sort the matrix by this domain`}>{name}</button>
-              : <Link to={linkTo ?? "/capabilities"} className="truncate text-[13px] link-ink hover:underline" title={name}>{name}</Link>}
+              : href ? <Link to={href} className="truncate text-[13px] link-ink hover:underline" title={name}>{name}</Link>
+                : <span className="truncate text-[13px]" title={name}>{name}</span>}
             <span className="num text-right text-[13px] font-semibold sm:order-3" title="products that document or verify it">{s.doc}</span>
             <div className="col-span-2 sm:col-span-1 sm:order-2">
               <SegBar height={10} delay={`${0.05 + i * 0.04}s`} label={`${name}: ${s.by.map((b) => `${b.n} ${b.label.toLowerCase()}`).join(", ")}`}

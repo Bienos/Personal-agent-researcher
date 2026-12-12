@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { BookmarkButton, SavedViews } from "../components/Actions";
 import { Badge, Button, Card, Empty, Input, PageHeader, Q, SourceLink } from "../components/ui";
+import { Hero, PickBars } from "../components/viz";
 import { qs, useApi } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { Drawer, Json, KV, SectionTitle } from "./b/common";
@@ -42,6 +43,14 @@ export default function ResearchLibrary() {
         actions={<SavedViews workspace="library" state={{ kind, track, topic, q }}
           onLoad={(s: any) => set({ kind: s.kind || null, track: s.track || null, topic: s.topic || null, q: s.q || null })} />} />
 
+      {lib.data && (
+        <div className="mb-5" data-testid="library-kpis">
+          <Hero value={lib.data.total.toLocaleString()}>
+            documents{(kind || track || topic || q) ? " match the filters" : " in the knowledge base"}
+            <div className="text-[12px] text-faint">{q ? "ranked by relevance to your search" : "newest published first"}</div>
+          </Hero>
+        </div>
+      )}
       <div className="grid lg:grid-cols-[240px_1fr] gap-4">
         <aside className="space-y-3">
           <div className="relative">
@@ -67,7 +76,7 @@ export default function ResearchLibrary() {
               const pages = Math.max(1, Math.ceil(d.total / SIZE));
               return (
                 <Card pad={false}
-                  title={<span>{d.total.toLocaleString()} documents {q && <span className="text-faint font-normal">for “{q}” (ranked by relevance)</span>}</span>}
+                  title={<span>Results {q && <span className="text-faint font-normal">for “{q}”</span>}</span>}
                   actions={<Pager page={page} pages={pages} onPage={(p) => set({ page: String(p) }, false)} />}>
                   <ul className="divide-y divide-line">
                     {d.items.map((it: any) => (
@@ -76,7 +85,7 @@ export default function ResearchLibrary() {
                           <button onClick={() => set({ doc: it.id }, false)} className="text-left font-medium text-[13.5px] hover:underline">{it.title}</button>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11.5px] text-faint">
                             <Badge>{it.kind}</Badge>
-                            {it.track && <Badge color="#7c3aed">{it.track}</Badge>}
+                            {it.track && <Badge>{it.track}</Badge>}
                             {it.topic && <span>{it.topic}</span>}
                             <span>· {fmtDate(it.published)}</span>
                             {it.venue && <span>· {it.venue}</span>}
@@ -114,18 +123,9 @@ function Facet({ title, values, active, onPick }: { title: string; values: Recor
   const entries = Object.entries(values ?? {}).sort((a, b) => b[1] - a[1]);
   const shown = all ? entries : entries.slice(0, 10);
   return (
-    <div className="bg-panel border border-line rounded-xl p-3">
+    <div className="bg-panel border border-line rounded-xl p-3" data-testid={`facet-${title.split(" ")[0].toLowerCase()}`}>
       <SectionTitle>{title}</SectionTitle>
-      <ul className="space-y-0.5">
-        {shown.map(([k, n]) => (
-          <li key={k}>
-            <button onClick={() => onPick(k)} aria-pressed={active === k}
-              className={`w-full flex justify-between gap-2 text-left px-1.5 py-0.5 rounded text-[12.5px] ${active === k ? "bg-accent-soft text-accent" : "hover:bg-panel2"}`}>
-              <span className="truncate">{k}</span><span className="num text-faint">{n}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <PickBars stacked active={active} onPick={onPick} items={shown.map(([k, n]) => ({ key: k, label: k, value: n }))} />
       {entries.length > 10 && <button className="text-[11.5px] text-accent mt-1" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${entries.length}`}</button>}
     </div>
   );
@@ -154,7 +154,7 @@ function DocDetail({ id }: { id: string }) {
           <div className="space-y-4">
             <div>
               <div className="flex flex-wrap gap-1.5 mb-1.5">
-                <Badge>{d.kind}</Badge>{d.track && <Badge color="#7c3aed">{d.track}</Badge>}{d.origin && <Badge>origin: {d.origin}</Badge>}
+                <Badge>{d.kind}</Badge>{d.track && <Badge>{d.track}</Badge>}{d.origin && <Badge>origin: {d.origin}</Badge>}
               </div>
               <h3 className="text-[15px] font-semibold leading-snug">{d.title}</h3>
               {d.authors && <div className="text-dim text-[12.5px] mt-1">{d.authors.split("|").join(", ")}</div>}
@@ -200,7 +200,7 @@ function DocDetail({ id }: { id: string }) {
                 <SectionTitle>Products</SectionTitle>
                 <div className="flex flex-wrap gap-1">
                   {[...(a.product_ids ?? []), ...(a.entities ?? []).map((e: string) => e.replace(/^product:/, ""))].map((p: string) =>
-                    <Link key={p} to={`/competitors/${p}`} className="no-underline"><Badge color="#0284c7">{p}</Badge></Link>)}
+                    <Link key={p} to={`/competitors/${p}`} className="no-underline"><Badge>{p}</Badge></Link>)}
                 </div>
               </div>
             ) : null}
@@ -208,7 +208,7 @@ function DocDetail({ id }: { id: string }) {
               <div>
                 <SectionTitle>Classified as</SectionTitle>
                 <div className="flex flex-wrap gap-1">
-                  {(a.failure_modes ?? []).map((f: string) => <Link key={f} to={`/failures#${f}`} className="no-underline"><Badge color="#d97706">{f.replace(/_/g, " ")}</Badge></Link>)}
+                  {(a.failure_modes ?? []).map((f: string) => <Link key={f} to={`/failures#${f}`} className="no-underline"><Badge>{f.replace(/_/g, " ")}</Badge></Link>)}
                   {(a.themes ?? []).map((t: string) => <Badge key={t}>{t.replace(/_/g, " ")}</Badge>)}
                 </div>
                 <div className="text-faint text-[11px] mt-1">Deterministic keyword classification; may be noisy.</div>

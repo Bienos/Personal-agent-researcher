@@ -174,7 +174,7 @@ await pl.close();
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
 await page.waitForSelector('section[aria-label="Founder questions"]', { timeout: 15000 });
 check((await page.locator('section[aria-label="Founder questions"] h2').count()) === 6, "home answers six founder questions with evidence links");
-const CHART_ROUTES = { "/graph": [1], "/economics": [1], "/research-ops#prov": [1, "Provider yield"], "/doddy": [1] };
+const CHART_ROUTES = { "/graph": [1], "/research-ops#prov": [1, "Provider yield"], "/doddy": [1] };
 for (const [key, [min, tab]] of Object.entries(CHART_ROUTES)) {
   const r = key.split("#")[0];
   const errs = [];
@@ -451,6 +451,65 @@ check((await page.locator("text=/statements/").count()) > 0, "consumer page show
   check((await page.getByTestId("arch-count").textContent()) === `${Math.max(...Object.values(fmWant))} of ${ar.patterns.length} patterns`, `Architecture: clicking the top failure mode keeps its ${Math.max(...Object.values(fmWant))} patterns`);
 }
 
+// Memory Lab, Unit Economics, Benchmark Lab, Research Library: figures and bars must agree with the API
+{
+  const mem = await (await fetch(BASE + "/api/topics/memory")).json();
+  await page.goto(BASE + "/memory-lab", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="memory-kpis"]', { timeout: 10000 });
+  const memHero = (await page.locator('[data-testid="memory-kpis"] .viz-rise').first().textContent())?.trim();
+  check(memHero === String(mem.records.length), `Memory Lab hero shows the capability records (${memHero} vs ${mem.records.length})`);
+  const stWant = {};
+  for (const r of mem.records) stWant[r.status ?? "unknown"] = (stWant[r.status ?? "unknown"] ?? 0) + 1;
+  const stNums = (await page.locator('[data-testid="memory-status"] button .num').allTextContents()).map((t) => Number(t.trim()));
+  check(stNums.length === Object.keys(stWant).length && stNums.reduce((a, b) => a + b, 0) === mem.records.length, `Memory Lab: status bars add up to the ${mem.records.length} records`);
+  const topSt = Object.entries(stWant).sort((a, b) => b[1] - a[1])[0];
+  const stBtns = page.locator('[data-testid="memory-status"] button');
+  let clicked = false;
+  for (let i = 0; i < (await stBtns.count()); i++) {
+    if (Number(((await stBtns.nth(i).locator(".num").textContent()) ?? "").trim()) === topSt[1]) { await stBtns.nth(i).click(); clicked = true; break; }
+  }
+  check(clicked && (await page.getByTestId("memory-count").textContent())?.startsWith(`${topSt[1]} of ${mem.records.length}`), `Memory Lab: clicking the biggest status keeps its ${topSt[1]} records`);
+  const tracks = Object.entries(mem.paper_tracks ?? {});
+  check((await page.locator('[data-testid="memory-tracks"] button').count()) === tracks.length, `Memory Lab draws one bar per paper track (${tracks.length})`);
+
+  await page.goto(BASE + "/economics", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="econ-kpis"]', { timeout: 10000 });
+  const costRows = await page.locator('[data-testid="econ-cost"] li').count();
+  check(costRows === 6, `Unit Economics lists revenue, four costs and the remainder (${costRows} rows)`);
+  check((await page.locator('[data-testid="econ-sens"] svg[role="img"]').count()) === 2, "Unit Economics: price sensitivity draws margin and LTV/CAC (cost per task does not move with price)");
+  await page.getByRole("button", { name: "Success rate" }).click();
+  await page.waitForTimeout(300);
+  check((await page.locator('[data-testid="econ-sens"] svg[role="img"]').count()) === 3, "Unit Economics: success-rate sensitivity adds cost per successful task");
+  const heroBefore = (await page.locator('[data-testid="econ-kpis"] .viz-rise').first().textContent())?.trim();
+  const priceBox = page.locator("label", { hasText: "Price" }).locator("input").first();
+  await priceBox.fill("30");
+  await page.waitForTimeout(300);
+  const heroAfter = (await page.locator('[data-testid="econ-kpis"] .viz-rise').first().textContent())?.trim();
+  check(heroBefore !== heroAfter, `Unit Economics: the hero follows the inputs (${heroBefore} → ${heroAfter})`);
+
+  const bm = await (await fetch(BASE + "/api/benchmarks")).json();
+  await page.goto(BASE + "/benchmarks", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="bench-kpis"]', { timeout: 10000 });
+  const bmHero = (await page.locator('[data-testid="bench-kpis"] .viz-rise').first().textContent())?.trim();
+  check(bmHero === String(bm.leaderboards.length), `Benchmark Lab hero counts the evaluators (${bmHero} vs ${bm.leaderboards.length})`);
+  const figNums = (await page.locator('[data-testid="bench-kpis"] .num').allTextContents()).map((t) => Number(t.trim()));
+  check(JSON.stringify(figNums) === JSON.stringify(bm.leaderboards.map((l) => l.rows.length)), `Benchmark Lab: each evaluator keeps its own product count (${bm.leaderboards.map((l) => l.rows.length).join(", ")}), no total`);
+
+  const lib = await (await fetch(BASE + "/api/library?size=40")).json();
+  await page.goto(BASE + "/library", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="library-kpis"]', { timeout: 10000 });
+  const libHero = ((await page.locator('[data-testid="library-kpis"] .viz-rise').first().textContent()) ?? "").replace(/[^0-9]/g, "");
+  check(libHero === String(lib.total), `Research Library hero shows the documents (${libHero} vs ${lib.total})`);
+  const kindNums = (await page.locator('[data-testid="facet-kind"] button .num').allTextContents()).map((t) => Number(t.trim()));
+  check(JSON.stringify(kindNums) === JSON.stringify(Object.values(lib.facets.kind).sort((a, b) => b - a)), `Research Library: kind bars show the facet counts (${kindNums.join(", ")})`);
+  const kindBtn = page.locator('[data-testid="facet-kind"] button').nth(1);
+  const kindWant = Number(((await kindBtn.locator(".num").textContent()) ?? "").trim());
+  await kindBtn.click();
+  await page.waitForTimeout(600);
+  const heroFiltered = ((await page.locator('[data-testid="library-kpis"] .viz-rise').first().textContent()) ?? "").replace(/[^0-9]/g, "");
+  check(heroFiltered === String(kindWant), `Research Library: picking a kind narrows the documents to its ${kindWant}`);
+}
+
 // theme toggle persists
 const before = await page.evaluate(() => document.documentElement.dataset.theme);
 await page.getByRole("button", { name: /theme/i }).first().click();
@@ -506,7 +565,7 @@ await t.close();
 // mobile layout
 const m = await browser.newPage({ viewport: { width: 390, height: 844 } });
 // /open-source and /memory-lab hold tables with bookmark buttons: their hidden labels once made the whole page scroll sideways
-for (const r of ["/", "/open-source", "/memory-lab", "/failures", "/architecture"]) {
+for (const r of ["/", "/open-source", "/memory-lab", "/failures", "/architecture", "/economics", "/benchmarks", "/library"]) {
   await m.goto(BASE + r, { waitUntil: "networkidle" });
   const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(overflow <= 2, `no horizontal overflow on mobile at ${r} (${overflow}px)`);

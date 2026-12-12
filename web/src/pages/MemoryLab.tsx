@@ -1,15 +1,18 @@
 import { Brain, FlaskConical, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Chart } from "../components/Chart";
-import { useEvidence } from "../components/Evidence";
 import { BookmarkButton } from "../components/Actions";
-import { Badge, Button, Card, CategoryPill, Empty, Input, Note, PageHeader, Q, Select, SourceLink, Stat, StatusPill, Tabs } from "../components/ui";
+import { bucketOf, buildSpread, CAP_BUCKETS, CapLegend, CapSpread } from "../components/CapStatus";
+import { useEvidence } from "../components/Evidence";
+import { Badge, Button, Card, CategoryPill, Empty, Input, Note, PageHeader, Q, Select, SourceLink, StatusPill, Tabs } from "../components/ui";
+import { Dot, Fig, Hero, PickBars, POLARITY_TOKEN } from "../components/viz";
 import { useApi } from "../lib/api";
-import { fmtDate, PALETTE, STATUS_META } from "../lib/format";
+import { fmtDate, STATUS_META } from "../lib/format";
 import { parseJsonList, TableWrap } from "./b/common";
 
 type Topic = "memory" | "proactive";
+const rank = (s: string) => STATUS_META[s]?.rank ?? 9;
+const polToken = (p: number | null | undefined) => (p && p < 0 ? POLARITY_TOKEN.negative : p && p > 0 ? POLARITY_TOKEN.positive : POLARITY_TOKEN.mixed);
 
 export default function MemoryLab() {
   const [tab, setTab] = useState<Topic>("memory");
@@ -25,6 +28,8 @@ export default function MemoryLab() {
 
 function TopicView({ topic }: { topic: Topic }) {
   const q = useApi<any>(`/api/topics/${topic}`);
+  const [status, setStatus] = useState("");
+  const [track, setTrack] = useState("");
   return (
     <Q q={q} rows={8}>
       {(d) => {
@@ -32,25 +37,40 @@ function TopicView({ topic }: { topic: Topic }) {
         for (const r of d.records) statusCounts[r.status ?? "unknown"] = (statusCounts[r.status ?? "unknown"] ?? 0) + 1;
         const products = Object.keys(d.status_by_product ?? {}).length;
         const strong = (statusCounts.verified ?? 0) + (statusCounts.documented ?? 0);
+        const keys = Object.keys(statusCounts).sort((a, b) => rank(a) - rank(b));
+        const stated = keys.filter((k) => bucketOf(k) !== "none");
+        const unstated = keys.filter((k) => bucketOf(k) === "none");
+        const bucketColor = (k: string) => CAP_BUCKETS.find((b) => b.id === bucketOf(k))?.color;
+        const bar = (k: string, i = 0) => ({ key: k, label: STATUS_META[k]?.label ?? k, value: statusCounts[k], ...(bucketOf(k) === "none" ? (i === 0 ? { gap: true } : { hatch: true }) : { color: bucketColor(k) }) });
+        const slugByName: Record<string, string> = {};
+        for (const r of d.records) slugByName[r.name] = String(r.entity_id).replace(/^product:/, "");
         return (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-              <Stat label="Capability records" value={d.records.length} hint={`${products} products`} />
-              <Stat label="Documented or verified" value={strong} hint={`${statusCounts.verified ?? 0} independently observed`} />
-              <Stat label="Research papers" value={d.papers.length} hint={`${Object.keys(d.paper_tracks ?? {}).length} tracks`} />
-              <Stat label="User reports" value={d.feedback.length} hint="selected public reports" />
-              <Stat label="Lab tasks" value={d.lab_tasks.length} hint={`${d.patterns.length} related patterns`} />
+            <div className="flex flex-wrap items-end gap-x-12 gap-y-6" data-testid="memory-kpis">
+              <Hero value={d.records.length}>capability records<div className="text-[12px] text-faint">{products} products</div></Hero>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-8 gap-y-5 flex-1 min-w-[260px]">
+                <Fig n={strong} label="documented or verified" hint={`${statusCounts.verified ?? 0} independently observed`} />
+                <Fig n={d.papers.length} label="research papers" hint={`${Object.keys(d.paper_tracks ?? {}).length} tracks`} />
+                <Fig n={d.feedback.length} label="user reports" hint="selected public reports" />
+                <Fig n={d.lab_tasks.length} label="lab tasks" hint={`${d.patterns.length} related patterns`} />
+              </div>
             </div>
-            <RecordsTable records={d.records} topic={topic} />
-            <div className="grid lg:grid-cols-2 gap-4">
-              <Card title="Status distribution" subtitle="Current capability records by evidence status (unknown ≠ unsupported)">
-                <StatusChart counts={statusCounts} />
+            <div className="grid xl:grid-cols-2 gap-4 items-start">
+              <Card title="Status of the records" subtitle="Current capability records by evidence status. Click a bar to filter the table below. Unknown is not unsupported.">
+                <div data-testid="memory-status">
+                  <PickBars wide="12rem" active={status} onPick={(k) => setStatus(status === k ? "" : k)}
+                    items={[...stated.map((k) => bar(k)), ...unstated.map((k, i) => bar(k, i))]} />
+                </div>
               </Card>
-              <Card title="Products by strongest status" subtitle="Per-product record counts, stacked by status (top 20 by records)">
-                <ProductStatusChart byProduct={d.status_by_product ?? {}} />
+              <Card title="Products by documentation" subtitle={`The ${Math.min(12, products)} of ${products} products with the most documented or verified records.`}>
+                <div className="mb-3"><CapLegend /></div>
+                <div data-testid="memory-products">
+                  <ProductSpread byProduct={d.status_by_product ?? {}} slugByName={slugByName} />
+                </div>
               </Card>
             </div>
-            <Papers papers={d.papers} tracks={d.paper_tracks ?? {}} />
+            <RecordsTable records={d.records} topic={topic} status={status} setStatus={setStatus} />
+            <Papers papers={d.papers} tracks={d.paper_tracks ?? {}} track={track} setTrack={setTrack} />
             <div className="grid lg:grid-cols-2 gap-4">
               <Feedback items={d.feedback} />
               <div className="space-y-4">
@@ -65,21 +85,27 @@ function TopicView({ topic }: { topic: Topic }) {
   );
 }
 
-function RecordsTable({ records, topic }: { records: any[]; topic: Topic }) {
-  const [status, setStatus] = useState("");
+function ProductSpread({ byProduct, slugByName }: { byProduct: Record<string, Record<string, number>>; slugByName: Record<string, string> }) {
+  const rows = useMemo(() => buildSpread(Object.keys(byProduct), byProduct)
+    .sort((a, b) => b.doc - a.doc || b.total - a.total || a.dom.localeCompare(b.dom)).slice(0, 12), [byProduct]);
+  if (!rows.length) return <Empty title="No products" />;
+  return <CapSpread rows={rows} labelOf={(k) => k} hrefOf={(k) => (slugByName[k] ? `/competitors/${slugByName[k]}` : undefined)} />;
+}
+
+function RecordsTable({ records, topic, status, setStatus }: { records: any[]; topic: Topic; status: string; setStatus: (s: string) => void }) {
   const [tier, setTier] = useState("");
   const [text, setText] = useState("");
   const ev = useEvidence();
   const tiers = [...new Set(records.map((r) => r.tier).filter(Boolean))].sort();
-  const statuses = [...new Set(records.map((r) => r.status ?? "unknown"))].sort((a, b) => (STATUS_META[a]?.rank ?? 9) - (STATUS_META[b]?.rank ?? 9));
+  const statuses = [...new Set(records.map((r) => r.status ?? "unknown"))].sort((a, b) => rank(a) - rank(b));
   const t = text.toLowerCase();
   const rows = records.filter((r) => (!status || (r.status ?? "unknown") === status) && (!tier || r.tier === tier) &&
     (!t || `${r.name} ${r.attribute} ${r.value}`.toLowerCase().includes(t)))
-    .sort((a, b) => (STATUS_META[a.status]?.rank ?? 9) - (STATUS_META[b.status]?.rank ?? 9) || a.name.localeCompare(b.name));
+    .sort((a, b) => rank(a.status) - rank(b.status) || a.name.localeCompare(b.name));
   return (
     <Card pad={false} title={`Per-product ${topic === "memory" ? "memory" : "proactivity / autonomy"} records`}
       subtitle="Click a row's evidence button to open all observations and sources for that product's domain"
-      actions={<span className="text-faint text-[12px]">{rows.length} of {records.length}</span>}>
+      actions={<span className="text-faint text-[12px]" data-testid="memory-count">{rows.length} of {records.length}</span>}>
       <div className="flex flex-wrap gap-2 items-center px-4 py-2.5 border-b border-line">
         <Input aria-label="Filter records" placeholder="Filter product, capability, text…" value={text} onChange={(e) => setText(e.target.value)} className="w-64" />
         <Select label="Status" value={status} onChange={setStatus} options={[{ value: "", label: "All" }, ...statuses.map((s) => ({ value: s, label: STATUS_META[s]?.label ?? s }))]} />
@@ -95,7 +121,7 @@ function RecordsTable({ records, topic }: { records: any[]; topic: Topic }) {
                 const [dom, cap] = String(r.attribute).replace(/^capability:/, "").split("/");
                 return (
                   <tr key={i}>
-                    <td className="whitespace-nowrap"><Link to={`/competitors/${slug}`}>{r.name}</Link></td>
+                    <td className="whitespace-nowrap"><Link to={`/competitors/${slug}`} className="link-ink hover:underline">{r.name}</Link></td>
                     <td className="min-w-[160px]">{cap ?? dom}</td>
                     <td><StatusPill status={r.status} /></td>
                     <td><Badge>{r.tier ?? "—"}</Badge><div className="mt-1"><CategoryPill category={r.category} /></div></td>
@@ -117,63 +143,19 @@ function RecordsTable({ records, topic }: { records: any[]; topic: Topic }) {
   );
 }
 
-function StatusChart({ counts }: { counts: Record<string, number> }) {
-  const keys = Object.keys(counts).sort((a, b) => (STATUS_META[a]?.rank ?? 9) - (STATUS_META[b]?.rank ?? 9));
-  if (!keys.length) return <Empty title="No records" />;
-  return (
-    <Chart height={240} ariaLabel="Capability record count by status"
-      option={{
-        tooltip: { trigger: "axis" },
-        xAxis: { type: "value" },
-        yAxis: { type: "category", data: keys.map((k) => STATUS_META[k]?.label ?? k), inverse: true },
-        series: [{ type: "bar", data: keys.map((k) => ({ value: counts[k], itemStyle: { color: STATUS_META[k]?.color ?? "#64748b" } })), barMaxWidth: 18, label: { show: true, position: "right" } }],
-      }} />
-  );
-}
-
-function ProductStatusChart({ byProduct }: { byProduct: Record<string, Record<string, number>> }) {
-  const prods = Object.entries(byProduct)
-    .map(([p, c]) => ({ p, c, n: Object.values(c).reduce((a, b) => a + b, 0), best: Math.min(...Object.keys(c).map((s) => STATUS_META[s]?.rank ?? 9)) }))
-    .sort((a, b) => a.best - b.best || b.n - a.n).slice(0, 20);
-  const statuses = [...new Set(prods.flatMap((x) => Object.keys(x.c)))].sort((a, b) => (STATUS_META[a]?.rank ?? 9) - (STATUS_META[b]?.rank ?? 9));
-  if (!prods.length) return <Empty title="No products" />;
-  return (
-    <Chart height={Math.max(240, prods.length * 18 + 60)} ariaLabel="Per-product records stacked by status"
-      option={{
-        tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-        legend: { top: 0 },
-        grid: { top: 30 },
-        xAxis: { type: "value", minInterval: 1 },
-        yAxis: { type: "category", data: prods.map((x) => x.p.length > 28 ? x.p.slice(0, 27) + "…" : x.p), inverse: true, axisLabel: { fontSize: 10 } },
-        series: statuses.map((s) => ({
-          type: "bar", stack: "s", name: STATUS_META[s]?.label ?? s, itemStyle: { color: STATUS_META[s]?.color ?? "#64748b" },
-          data: prods.map((x) => x.c[s] ?? 0), barMaxWidth: 14,
-        })),
-      }} />
-  );
-}
-
-function Papers({ papers, tracks }: { papers: any[]; tracks: Record<string, number> }) {
-  const [track, setTrack] = useState("");
+function Papers({ papers, tracks, track, setTrack }: { papers: any[]; tracks: Record<string, number>; track: string; setTrack: (t: string) => void }) {
   const [text, setText] = useState("");
   const [limit, setLimit] = useState(30);
   const t = text.toLowerCase();
   const list = useMemo(() => papers.filter((p) => (!track || p.track === track) && (!t || `${p.title} ${p.authors ?? ""}`.toLowerCase().includes(t))), [papers, track, t]);
-  const tr = Object.entries(tracks).sort((a, b) => b[1] - a[1]);
+  const tr = Object.entries(tracks).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return (
-    <Card title="Research papers by track" subtitle="Click a bar to filter. Counts are papers in the knowledge base for this topic; list shows the most recent retrieved set.">
-      <div className="grid lg:grid-cols-5 gap-4">
-        <div className="lg:col-span-2">
-          {tr.length ? (
-            <Chart height={Math.max(200, tr.length * 26 + 40)} ariaLabel="Paper count by research track"
-              onEvents={{ click: (e: any) => setTrack(track === e.name ? "" : e.name) }}
-              option={{
-                tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-                xAxis: { type: "value" },
-                yAxis: { type: "category", data: tr.map(([k]) => k), inverse: true },
-                series: [{ type: "bar", data: tr.map(([k, v], i) => ({ value: v, itemStyle: { color: track && track !== k ? "#64748b55" : PALETTE[i % PALETTE.length] } })), barMaxWidth: 16, label: { show: true, position: "right" } }],
-              }} />
-          ) : <Empty title="No tracks" />}
+    <Card title="Research papers by track" subtitle="Click a bar to filter. Counts are papers in the knowledge base for this topic; the list shows the most recent retrieved set.">
+      <div className="grid lg:grid-cols-5 gap-x-8 gap-y-4">
+        <div className="lg:col-span-2" data-testid="memory-tracks">
+          {tr.length
+            ? <PickBars wide="11rem" active={track} onPick={(k) => { setTrack(track === k ? "" : k); setLimit(30); }} items={tr.map(([k, v]) => ({ key: k, label: k, value: v }))} />
+            : <Empty title="No tracks" />}
         </div>
         <div className="lg:col-span-3">
           <div className="flex flex-wrap gap-2 items-center mb-2">
@@ -182,13 +164,13 @@ function Papers({ papers, tracks }: { papers: any[]; tracks: Record<string, numb
               <Input aria-label="Search papers" placeholder="Search titles / authors" value={text} onChange={(e) => { setText(e.target.value); setLimit(30); }} className="pl-7 w-64" />
             </div>
             <Select label="Track" value={track} onChange={(v) => { setTrack(v); setLimit(30); }} options={[{ value: "", label: "All tracks" }, ...tr.map(([k]) => ({ value: k, label: k }))]} />
-            <span className="text-faint text-[12px]">{list.length} papers</span>
+            <span className="text-faint text-[12px]" data-testid="memory-papers">{list.length} papers</span>
           </div>
           <ul className="divide-y divide-line max-h-[420px] overflow-y-auto scroll-thin">
             {list.slice(0, limit).map((p) => (
               <li key={p.id} className="py-1.5 flex items-start gap-2">
                 <div className="flex-1 min-w-0">
-                  <Link to={`/library?doc=${encodeURIComponent(p.id)}`} className="text-[13px] hover:underline">{p.title}</Link>
+                  <Link to={`/library?doc=${encodeURIComponent(p.id)}`} className="text-[13px] link-ink hover:underline">{p.title}</Link>
                   <div className="text-[11.5px] text-faint truncate">{fmtDate(p.published)} · {p.track ?? "—"} · {(p.authors ?? "").split("|").slice(0, 3).join(", ")}</div>
                 </div>
                 <SourceLink url={p.url} />
@@ -210,10 +192,10 @@ function Feedback({ items }: { items: any[] }) {
       {items.length === 0 ? <Empty title="No user reports for this topic" /> : (
         <ul className="space-y-2.5 max-h-[520px] overflow-y-auto scroll-thin">
           {items.map((f) => (
-            <li key={f.id} className="border border-line rounded-lg p-2.5">
+            <li key={f.id} className="border border-line rounded-lg p-2.5" style={{ borderLeft: `3px solid ${polToken(f.polarity)}` }}>
               <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                {f.product_id && <Link to={`/competitors/${f.product_id}`}><Badge>{f.product_id}</Badge></Link>}
-                <Badge color={f.polarity > 0 ? "#16a34a" : f.polarity < 0 ? "#dc2626" : "#d97706"}>{f.sentiment ?? "—"}</Badge>
+                <span className="inline-flex items-center gap-1.5 text-[12px] font-medium"><Dot color={polToken(f.polarity)} />{f.sentiment ?? "unrated"}</span>
+                {f.product_id && <Link to={`/competitors/${f.product_id}`} className="link-ink text-[12px] font-medium hover:underline">{f.product_id}</Link>}
                 {f.date && <span className="text-faint text-[11.5px]">{fmtDate(f.date)}</span>}
               </div>
               <div className="font-medium text-[13px]">{f.topic}</div>
@@ -238,14 +220,14 @@ function LabTasks({ tasks }: { tasks: any[] }) {
               <div className="flex flex-wrap items-center gap-1.5 mb-1">
                 <span className="font-medium">{t.title}</span>
                 <Badge>{t.metric_focus}</Badge>
-                {t.longitudinal ? <Badge color="#7c3aed">longitudinal</Badge> : null}
-                {t.sensitive ? <Badge color="#dc2626">sensitive</Badge> : null}
+                {t.longitudinal ? <Badge>longitudinal</Badge> : null}
+                {t.sensitive ? <Badge title="needs a controlled (mocks-only) executor"><Dot color="var(--viz-neg)" />sensitive</Badge> : null}
               </div>
               <div className="text-[12.5px]"><span className="text-faint">Prompt: </span>{t.prompt}</div>
               <div className="text-[12.5px]"><span className="text-faint">Success: </span>{t.success_criteria}</div>
               <div className="text-[12px] text-faint mt-1">Environment: {t.environment}</div>
               <div className="flex flex-wrap gap-1 mt-1">
-                {parseJsonList(t.failure_modes).map((f) => <Link key={f} to={`/failures#${f}`} className="no-underline"><Badge color="#d97706">{f.replace(/_/g, " ")}</Badge></Link>)}
+                {parseJsonList(t.failure_modes).map((f) => <Link key={f} to={`/failures#${f}`} className="link-ink no-underline"><Badge>{f.replace(/_/g, " ")}</Badge></Link>)}
               </div>
             </li>
           ))}

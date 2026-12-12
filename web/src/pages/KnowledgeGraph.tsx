@@ -1,23 +1,36 @@
 import { Crosshair, ExternalLink, Network, RotateCcw, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Chart } from "../components/Chart";
+import { Chart, chartTokens, useThemeName } from "../components/Chart";
 import { Badge, Button, Card, Empty, Input, Note, PageHeader, Q, Select } from "../components/ui";
+import { Fig, Hero } from "../components/viz";
 import { qs, useApi } from "../lib/api";
-import { PALETTE } from "../lib/format";
 import { groupBy, KV, SectionTitle } from "./b/common";
 
 type GNode = { id: string; type: string; name: string };
 type GEdge = { src: string; dst: string; rel: string; weight: number };
 
-const TYPE_COLOR: Record<string, string> = {
-  product: PALETTE[0], company: PALETTE[11], capability: PALETTE[2], doddy_capability: PALETTE[3],
-  doddy_gap: PALETTE[4], failure_mode: PALETTE[8], paper: PALETTE[1], benchmark: PALETTE[6], study: PALETTE[7],
+/** Nine node types, five looks: colour says the kind of thing, the shape says it again, and the type is always written.
+ *  Market things are blue, the capability they share is light blue, DODDY's own is ink, a gap or a failure is red, evidence is gray. */
+type Look = { token: "viz" | "soft" | "ink" | "neg" | "gray"; symbol: "circle" | "triangle" | "diamond" | "rect" };
+const TYPE_LOOK: Record<string, Look> = {
+  product: { token: "viz", symbol: "circle" }, company: { token: "gray", symbol: "circle" }, capability: { token: "soft", symbol: "circle" },
+  doddy_capability: { token: "ink", symbol: "circle" }, doddy_gap: { token: "neg", symbol: "triangle" }, failure_mode: { token: "neg", symbol: "diamond" },
+  paper: { token: "gray", symbol: "rect" }, benchmark: { token: "gray", symbol: "rect" }, study: { token: "gray", symbol: "rect" },
 };
+const FALLBACK: Look = { token: "gray", symbol: "circle" };
+const CSS_OF: Record<Look["token"], string> = { viz: "var(--viz)", soft: "var(--viz-soft)", ink: "var(--ink)", neg: "var(--viz-neg)", gray: "var(--viz-gray)" };
+const lookOf = (t: string) => TYPE_LOOK[t] ?? FALLBACK;
 const TYPE_LABEL: Record<string, string> = {
   product: "Product", company: "Company", capability: "Capability domain", doddy_capability: "DODDY capability",
-  doddy_gap: "DODDY gap", failure_mode: "Failure mode",
+  doddy_gap: "DODDY gap", failure_mode: "Failure mode", paper: "Paper", benchmark: "Benchmark", study: "Study",
 };
+/** A small swatch in the node's colour and shape, for chips and lists. */
+function TypeMark({ type }: { type: string }) {
+  const l = lookOf(type), c = CSS_OF[l.token];
+  const clip = l.symbol === "triangle" ? "polygon(50% 0, 100% 100%, 0 100%)" : l.symbol === "diamond" ? "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)" : undefined;
+  return <span aria-hidden className="inline-block w-2.5 h-2.5 shrink-0" style={{ background: c, borderRadius: l.symbol === "circle" ? "50%" : l.symbol === "rect" ? 2 : 0, clipPath: clip }} />;
+}
 const RELS = ["made_by", "has_capability", "in_domain", "exhibits_failure", "missing", "evaluated_by"];
 
 function nodeLink(n: GNode): { to: string; label: string } | null {
@@ -59,7 +72,7 @@ export default function KnowledgeGraph() {
         <Select label="Depth" value={depth} onChange={(v) => { const n = new URLSearchParams(sp); n.set("depth", v); setSp(n); }}
           options={[{ value: "1", label: "1 hop" }, { value: "2", label: "2 hops" }]} />
         {center && <Button size="sm" onClick={() => setCenter(null)}><RotateCcw size={12} />Overview</Button>}
-        {center && <Badge color={PALETTE[0]}>centre: {center}</Badge>}
+        {center && <Badge>centre: {center}</Badge>}
         {g.isFetching && <span className="text-faint text-[12px]">loading…</span>}
       </div>
       <div className="flex flex-wrap items-center gap-1.5 mb-3" role="group" aria-label="Relationship filter">
@@ -69,7 +82,7 @@ export default function KnowledgeGraph() {
           return (
             <button key={r} aria-pressed={rels.includes(r)}
               onClick={() => setRels(rels.includes(r) ? rels.filter((x) => x !== r) : [...rels, r])}
-              className={`px-2 py-0.5 rounded-md border text-[11.5px] ${rels.includes(r) ? "border-accent text-accent bg-accent-soft" : on ? "border-line text-dim" : "border-line text-faint"}`}>
+              className={`px-2 py-0.5 rounded-md border text-[11.5px] ${rels.includes(r) ? "border-accent text-ink bg-accent-soft" : on ? "border-line text-dim" : "border-line text-faint"}`}>
               {r.replace(/_/g, " ")}
             </button>
           );
@@ -97,8 +110,8 @@ export default function KnowledgeGraph() {
                     {types.map((t) => (
                       <button key={t} onClick={() => setHidden(hidden.includes(t) ? hidden.filter((x) => x !== t) : [...hidden, t])}
                         aria-pressed={!hidden.includes(t)} title={hidden.includes(t) ? "Show type" : "Hide type"}
-                        className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded border border-line ${hidden.includes(t) ? "opacity-40" : ""}`}>
-                        <span className="w-2 h-2 rounded-full" style={{ background: TYPE_COLOR[t] ?? "#94a3b8" }} />{TYPE_LABEL[t] ?? t}
+                        className={`inline-flex items-center gap-1.5 text-[11px] px-1.5 py-0.5 rounded border border-line ${hidden.includes(t) ? "opacity-40" : ""}`}>
+                        <TypeMark type={t} />{TYPE_LABEL[t] ?? t}<span className="num text-faint">{d.nodes.filter((n) => n.type === t).length}</span>
                       </button>
                     ))}
                   </div>
@@ -151,7 +164,10 @@ function CenterSearch({ onPick }: { onPick: (id: string) => void }) {
 function GraphChart({ nodes, edges, center, onClick, onDbl }: {
   nodes: GNode[]; edges: GEdge[]; center: string; onClick: (id: string) => void; onDbl: (id: string) => void;
 }) {
+  const theme = useThemeName();
   const option = useMemo(() => {
+    const tk = chartTokens();
+    const colour = (t: string) => ({ viz: tk.viz, soft: tk.soft, ink: tk.ink, neg: tk.neg, gray: tk.gray }[lookOf(t).token]);
     const deg: Record<string, number> = {};
     for (const e of edges) { deg[e.src] = (deg[e.src] ?? 0) + 1; deg[e.dst] = (deg[e.dst] ?? 0) + 1; }
     const types = [...new Set(nodes.map((n) => n.type))];
@@ -162,20 +178,20 @@ function GraphChart({ nodes, edges, center, onClick, onDbl }: {
       series: [{
         type: "graph", layout: "force", roam: true, draggable: true,
         force: { repulsion: big ? 60 : 160, edgeLength: big ? [20, 60] : [50, 120], gravity: big ? 0.12 : 0.08, friction: 0.2 },
-        categories: types.map((t) => ({ name: t, itemStyle: { color: TYPE_COLOR[t] ?? "#94a3b8" } })),
+        categories: types.map((t) => ({ name: t, itemStyle: { color: colour(t) } })),
         data: nodes.map((n) => ({
-          id: n.id, name: n.name, t: n.type, category: types.indexOf(n.type),
+          id: n.id, name: n.name, t: n.type, category: types.indexOf(n.type), symbol: lookOf(n.type).symbol,
           symbolSize: n.id === center ? 26 : Math.min(26, 6 + Math.sqrt(deg[n.id] ?? 0) * 3),
           label: { show: n.id === center || (!big && (deg[n.id] ?? 0) >= 3) || n.type === "capability" || n.type === "failure_mode" },
         })),
         links: edges.map((e) => ({ source: e.src, target: e.dst, rel: e.rel, lineStyle: { type: e.rel === "missing" ? "dashed" : "solid" } })),
-        label: { position: "right", fontSize: 10, color: "inherit" },
-        lineStyle: { color: "source", opacity: 0.35, width: 1 },
+        label: { position: "right", fontSize: 10, color: tk.dim },
+        lineStyle: { color: tk.gray, opacity: 0.45, width: 1 },
         emphasis: { focus: "adjacency", lineStyle: { width: 2, opacity: 0.9 } },
       }],
     };
     // selection is shown in the side panel; excluding it here keeps the force layout stable on click
-  }, [nodes, edges, center]);
+  }, [nodes, edges, center, theme]);
   return (
     <Chart option={option} height={620} ariaLabel="Force-directed knowledge graph"
       onEvents={{
@@ -194,7 +210,7 @@ function NodePanel({ node, edges, nodes, isCenter, onCenter, onSelect }: {
   const grouped = groupBy(mine, (e) => `${e.src === node.id ? "→" : "←"} ${e.rel}`);
   const link = nodeLink(node);
   return (
-    <Card title={node.name} subtitle={<span><span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: TYPE_COLOR[node.type] ?? "#94a3b8" }} />{TYPE_LABEL[node.type] ?? node.type}</span>}>
+    <Card title={node.name} subtitle={<span className="inline-flex items-center gap-1.5"><TypeMark type={node.type} />{TYPE_LABEL[node.type] ?? node.type}</span>}>
       <div className="space-y-3">
         <KV k="ID"><span className="num text-[11.5px] break-all">{node.id}</span></KV>
         <KV k="Links (loaded)">{mine.length}</KV>
@@ -212,7 +228,7 @@ function NodePanel({ node, edges, nodes, isCenter, onCenter, onSelect }: {
                   const o = byId[other];
                   return (
                     <li key={other + e.rel} className="flex items-center gap-1.5 text-[12.5px]">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: TYPE_COLOR[o?.type ?? ""] ?? "#94a3b8" }} />
+                      <TypeMark type={o?.type ?? ""} />
                       <button className="text-left hover:underline truncate" onClick={() => onSelect(other)}>{o?.name ?? other}</button>
                       {e.weight !== 1 && <span className="num text-faint text-[10.5px]">w{e.weight}</span>}
                     </li>

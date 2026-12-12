@@ -1,8 +1,9 @@
+import clsx from "clsx";
 import { Calculator, RotateCcw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { SavedViews } from "../components/Actions";
-import { Chart } from "../components/Chart";
-import { Button, Card, Input, PageHeader, Select, Stat } from "../components/ui";
+import { Button, Card, Input, Note, PageHeader, Select } from "../components/ui";
+import { Fig, Hero, MiniLine, Segmented } from "../components/viz";
 import { compute, DEFAULTS, type EconInputs } from "./a/econ";
 import { Table } from "./a/shared";
 
@@ -30,6 +31,8 @@ export default function UnitEconomics() {
     const xs = sens === "price" ? Array.from({ length: 31 }, (_, i) => +(inp.price * (0.25 + i * 0.075)).toFixed(2)) : Array.from({ length: 19 }, (_, i) => +(0.1 + i * 0.05).toFixed(2));
     return xs.map((x) => { const c = compute(sens === "price" ? { ...inp, price: x } : { ...inp, success: x }); return { x, margin: c.margin, cps: c.costPerSuccess, ltvCac: c.ltvCac }; });
   }, [inp, sens]);
+  const pct = (v: number, d = 1) => `${(v * 100).toFixed(d)}%`;
+  const negInk = (v: number, node: React.ReactNode) => (v < 0 ? <span style={{ color: "var(--viz-neg)" }}>{node}</span> : node);
 
   return (
     <div>
@@ -39,23 +42,27 @@ export default function UnitEconomics() {
           <SavedViews<State> workspace="economics" state={{ inputs: inp, currency: cur, fx }} onLoad={(s) => { if (s.inputs) setInp({ ...DEFAULTS, ...s.inputs }); if (s.currency) setCur(s.currency); if (s.fx) setFx(s.fx); }} />
           <Button size="sm" variant="ghost" onClick={() => setInp(DEFAULTS)}><RotateCcw size={12} />Defaults</Button>
         </>} />
-      <div role="note" className="mb-4 rounded-lg border border-orange-500/40 bg-orange-500/10 px-3 py-2 text-[12.5px]">
-        <b>Assumptions, not data.</b> Defaults are illustrative starting points (token prices are indicative list-price tiers, not quotes). Save scenarios to compare; validate with real usage telemetry and Evaluation Lab cost measurements.
-      </div>
+      <Note><b>Assumptions, not data.</b> Defaults are illustrative starting points (token prices are indicative list-price tiers, not quotes). Everything below follows from the inputs, so figures and bars are not marked as assumed one by one. Save scenarios to compare; validate with real usage telemetry and Evaluation Lab cost measurements.</Note>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4">
-        <Stat label="Cost / task" value={money(r.costPerTask, 4)} hint="blended model mix, per attempt" />
-        <Stat label="Cost / successful task" value={money(r.costPerSuccess, 4)} hint={`÷ ${(inp.success * 100).toFixed(0)}% success`} />
-        <Stat label="Gross margin" value={`${(r.margin * 100).toFixed(1)}%`} tone={r.margin < 0 ? "bad" : r.margin < 0.5 ? "warn" : "good"} />
-        <Stat label="Contribution / user" value={money(r.contribution)} hint="per month" tone={r.contribution < 0 ? "bad" : undefined} />
-        <Stat label="LTV" value={money(r.ltv, 0)} hint={`${r.lifetimeMonths.toFixed(1)} mo avg lifetime`} tone={r.ltv < 0 ? "bad" : undefined} />
-        <Stat label="LTV / CAC" value={isFinite(r.ltvCac) ? `${r.ltvCac.toFixed(2)}×` : "∞"} tone={r.ltvCac < 1 ? "bad" : r.ltvCac < 3 ? "warn" : "good"} hint="≥3× commonly targeted" />
-        <Stat label="CAC payback" value={isFinite(r.payback) ? `${r.payback.toFixed(1)} mo` : "never"} tone={!isFinite(r.payback) || r.payback > 12 ? "bad" : undefined} />
+      <div className="space-y-6 my-5" data-testid="econ-kpis">
+        <Hero value={negInk(r.contribution, money(r.contribution))}>
+          contribution per user, per month
+          <div className="text-[12px] text-faint">from your assumptions · gross margin {negInk(r.margin, pct(r.margin))} at a price of {money(inp.price)}</div>
+        </Hero>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-x-8 gap-y-5">
+          <Fig n={money(r.costPerTask, 4)} label="cost per task" hint="blended model mix, per attempt" />
+          <Fig n={money(r.costPerSuccess, 4)} label="cost per successful task" hint={`÷ ${(inp.success * 100).toFixed(0)}% success`} />
+          <Fig n={negInk(r.ltv, money(r.ltv, 0))} label="lifetime value" hint={`${r.lifetimeMonths.toFixed(1)} months average lifetime`} />
+          <Fig n={isFinite(r.ltvCac) ? negInk(r.ltvCac - 1, `${r.ltvCac.toFixed(2)}×`) : "∞"} label="LTV / CAC"
+            hint={!isFinite(r.ltvCac) ? "no acquisition cost entered" : r.ltvCac < 1 ? "below 1×: lifetime does not repay acquisition" : r.ltvCac < 3 ? "under 3×, a common rule of thumb" : "at or above 3×, a common rule of thumb"} />
+          <Fig n={isFinite(r.payback) ? negInk(12 - r.payback, `${r.payback.toFixed(1)} mo`) : negInk(-1, "never")} label="CAC payback"
+            hint={!isFinite(r.payback) ? "contribution is not positive" : r.payback > 12 ? "longer than a year" : "within a year"} />
+        </div>
       </div>
 
       <div className="grid xl:grid-cols-12 gap-4">
         <div className="xl:col-span-4 space-y-4">
-          <Card title="Currency" subtitle="Money inputs/outputs display in this currency; token prices stay USD">
+          <Card title="Currency" subtitle="Money inputs and outputs display in this currency; token prices stay USD">
             <div className="flex flex-wrap items-center gap-3">
               <Select label="Display" value={cur} onChange={(v) => setCur(v as Cur)} options={[{ value: "USD", label: "USD" }, { value: "PLN", label: "PLN" }]} />
               <label className="inline-flex items-center gap-1.5 text-[12.5px] text-dim">USD→PLN rate (assumption)
@@ -85,19 +92,19 @@ export default function UnitEconomics() {
             </div>
           </Card>
           <Card title="Model mix & token prices" subtitle="USD per million tokens (input / output)">
-            <Table head={["Tier", "Mix %", "$ in /M", "$ out /M", "Cost/task"]}>
+            <Table head={["Tier", "Mix %", "$ in /M", "$ out /M", "Per task"]}>
               {([["Fast", "mixFast", "fastIn", "fastOut", r.costFast], ["Default", "mixDefault", "defIn", "defOut", r.costDef], ["Deep", "mixDeep", "deepIn", "deepOut", r.costDeep]] as const).map(([name, mk, ik, ok, c]) => (
                 <tr key={name}>
                   <td>{name}</td>
                   {[mk, ik, ok].map((key) => (
-                    <td key={key}><Input aria-label={`${name} ${key}`} type="number" min={0} step={key === mk ? 5 : 0.1} value={inp[key]} className="num w-16 text-right"
+                    <td key={key}><Input aria-label={`${name} ${key}`} type="number" min={0} step={key === mk ? 5 : 0.1} value={inp[key]} className="num w-14 text-right"
                       onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) set(key, n); }} /></td>
                   ))}
                   <td className="num text-dim">{money(c, 4)}</td>
                 </tr>
               ))}
             </Table>
-            {inp.mixFast + inp.mixDefault + inp.mixDeep !== 100 && <div className="text-[11px] text-amber-500 mt-1">Mix sums to {inp.mixFast + inp.mixDefault + inp.mixDeep}% — shares are normalised.</div>}
+            {inp.mixFast + inp.mixDefault + inp.mixDeep !== 100 && <div className="text-[11px] text-dim mt-1">Mix sums to {inp.mixFast + inp.mixDefault + inp.mixDeep}% — shares are normalised.</div>}
           </Card>
           <Card title="Other cost assumptions">
             <div className="space-y-1.5">
@@ -109,45 +116,66 @@ export default function UnitEconomics() {
         </div>
 
         <div className="xl:col-span-8 space-y-4">
-          <Card title="Monthly cost stack per user" subtitle={`Revenue ${money(inp.price)} · COGS ${money(r.cogs)} · break-even price ${money(r.breakEvenPrice)}`}>
-            <Chart height={130} ariaLabel="Stacked bar of per-user monthly costs and contribution" option={{
-              tooltip: { trigger: "item", formatter: (p: any) => `${p.seriesName}: ${money(p.value)}` },
-              grid: { left: 8, right: 16, top: 30, bottom: 8, containLabel: true },
-              xAxis: { type: "value", axisLabel: { formatter: (v: number) => (v * k).toFixed(1) } }, yAxis: { type: "category", data: ["per user"] },
-              series: [
-                { name: "LLM", type: "bar", stack: "s", data: [r.llm], itemStyle: { color: "#a78bfa" } },
-                { name: "Infra", type: "bar", stack: "s", data: [inp.infra], itemStyle: { color: "#60a5fa" } },
-                { name: "Telephony", type: "bar", stack: "s", data: [r.tel], itemStyle: { color: "#fbbf24" } },
-                { name: "Payment fees", type: "bar", stack: "s", data: [r.fees], itemStyle: { color: "#94a3b8" } },
-                { name: "Contribution", type: "bar", stack: "s", data: [Math.max(0, r.contribution)], itemStyle: { color: "#34d399" } },
-              ],
-            }} />
-            <Table head={["Line", "Per user / month", "Share of price", `All users (${inp.users.toLocaleString()})`]}>
-              {[["Revenue", inp.price], [`LLM (${r.attempts.toFixed(1)} attempts → ${r.successful.toFixed(1)} successes)`, r.llm], ["Infra", inp.infra], ["Telephony", r.tel], ["Payment fees", r.fees], ["Contribution", r.contribution]].map(([n, v]) => (
-                <tr key={n as string}><td>{n}</td><td className="num">{money(v as number)}</td><td className="num">{inp.price ? (((v as number) / inp.price) * 100).toFixed(1) + "%" : "—"}</td><td className="num">{money((v as number) * inp.users, 0)}</td></tr>
-              ))}
-            </Table>
+          <Card title="Where the price goes" subtitle={`Per user, per month. Revenue ${money(inp.price)} · COGS ${money(r.cogs)} · break-even price ${money(r.breakEvenPrice)}`}>
+            <CostRows inp={inp} r={r} money={money} />
           </Card>
-          <Card title="Sensitivity" subtitle="All other assumptions held constant"
-            actions={<Select label="Vary" value={sens} onChange={(v) => setSens(v as any)} options={[{ value: "price", label: "Price" }, { value: "success", label: "Success rate" }]} />}>
-            <Chart height={320} ariaLabel={`Gross margin and cost per successful task versus ${sens}`} option={{
-              tooltip: { trigger: "axis", valueFormatter: undefined },
-              grid: { left: 8, right: 8, top: 32, bottom: 24, containLabel: true },
-              xAxis: { type: "category", name: sens === "price" ? `price (${cur})` : "success rate", nameLocation: "middle", nameGap: 26,
-                data: sensData.map((d) => (sens === "price" ? (d.x * k).toFixed(1) : `${Math.round(d.x * 100)}%`)) },
-              yAxis: [{ type: "value", name: "margin", axisLabel: { formatter: (v: number) => `${Math.round(v * 100)}%` }, min: (v: any) => Math.min(-0.5, v.min) },
-                { type: "value", name: cur, splitLine: { show: false } }],
-              series: [
-                { name: "Gross margin", type: "line", smooth: true, showSymbol: false, data: sensData.map((d) => +d.margin.toFixed(4)),
-                  markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed" }, data: [{ yAxis: 0 }], label: { formatter: "break-even" } } },
-                { name: "Cost / successful task", type: "line", yAxisIndex: 1, smooth: true, showSymbol: false, data: sensData.map((d) => +(d.cps * k).toFixed(4)) },
-                { name: "LTV/CAC", type: "line", yAxisIndex: 1, showSymbol: false, lineStyle: { type: "dotted" }, data: sensData.map((d) => (isFinite(d.ltvCac) ? +d.ltvCac.toFixed(2) : null)) },
-              ],
-            }} />
-            <div className="text-[11px] text-faint">Left axis: gross margin. Right axis: cost per successful task ({cur}) and LTV/CAC (×). Current value: {sens === "price" ? money(inp.price) : `${(inp.success * 100).toFixed(0)}%`}.</div>
+          <Card title="Sensitivity" subtitle="One input varies, every other assumption stays as entered. Each measure has its own scale, so none is plotted against another."
+            actions={<Segmented label="Vary" value={sens} onChange={setSens} options={[{ id: "price", label: "Price" }, { id: "success", label: "Success rate" }]} />}>
+            {sens === "price" && !(inp.price > 0) ? <div className="text-[12.5px] text-dim">Enter a price above zero to see how the result changes with it.</div> : (
+              <div className="space-y-6" data-testid="econ-sens">
+                <MiniLine title="Gross margin" nowText={`now ${pct(r.margin)}`} xs={sensData.map((d) => d.x)} ys={sensData.map((d) => d.margin)}
+                  now={{ x: sens === "price" ? inp.price : inp.success, y: r.margin }} refs={[{ y: 0, label: "break-even" }]}
+                  xName={sens === "price" ? "price" : "success"} xFmt={(x) => (sens === "price" ? money(x) : pct(x, 0))} yFmt={(y) => pct(y, 0)}
+                  ariaLabel={`Gross margin as ${sens === "price" ? "price" : "task success rate"} varies, with the current value marked`} />
+                {sens === "success"
+                  ? <MiniLine title="Cost per successful task" nowText={`now ${money(r.costPerSuccess, 4)}`} xs={sensData.map((d) => d.x)} ys={sensData.map((d) => d.cps)}
+                      now={{ x: inp.success, y: r.costPerSuccess }} xName="success" xFmt={(x) => pct(x, 0)} yFmt={(y) => money(y, 4)} delay=".1s"
+                      ariaLabel="Cost per successful task as the success rate varies, with the current value marked" />
+                  : <div className="text-[12px] text-faint">Cost per task does not depend on price, so it is not drawn here. Switch to success rate to see it.</div>}
+                <MiniLine title="LTV / CAC" nowText={isFinite(r.ltvCac) ? `now ${r.ltvCac.toFixed(2)}×` : "now ∞"} xs={sensData.map((d) => d.x)} ys={sensData.map((d) => (isFinite(d.ltvCac) ? d.ltvCac : null))}
+                  now={{ x: sens === "price" ? inp.price : inp.success, y: isFinite(r.ltvCac) ? r.ltvCac : null }} refs={[{ y: 3, label: "3× rule of thumb" }]} delay=".2s"
+                  xName={sens === "price" ? "price" : "success"} xFmt={(x) => (sens === "price" ? money(x) : pct(x, 0))} yFmt={(y) => `${y.toFixed(1)}×`}
+                  ariaLabel={`LTV to CAC ratio as ${sens === "price" ? "price" : "task success rate"} varies, with the current value marked`} />
+              </div>
+            )}
           </Card>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Revenue, each cost and what is left, all on one scale so the bars can be compared by length. */
+function CostRows({ inp, r, money }: { inp: EconInputs; r: ReturnType<typeof compute>; money: (v: number, d?: number) => string }) {
+  const rows: { key: string; label: string; hint?: string; v: number; color: string; strong?: boolean }[] = [
+    { key: "rev", label: "Revenue", v: inp.price, color: "var(--viz-soft)" },
+    { key: "llm", label: "LLM", hint: `${r.attempts.toFixed(1)} attempts → ${r.successful.toFixed(1)} successes`, v: r.llm, color: "var(--viz-gray)" },
+    { key: "infra", label: "Infra", v: inp.infra, color: "var(--viz-gray)" },
+    { key: "tel", label: "Telephony", v: r.tel, color: "var(--viz-gray)" },
+    { key: "fees", label: "Payment fees", v: r.fees, color: "var(--viz-gray)" },
+    { key: "contrib", label: r.contribution < 0 ? "Loss" : "Contribution", v: r.contribution, color: r.contribution < 0 ? "var(--viz-neg)" : "var(--viz)", strong: true },
+  ];
+  const max = Math.max(1e-9, inp.price, r.cogs, Math.abs(r.contribution));
+  const grid = "sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_5.5rem_3.5rem_6.5rem]";
+  return (
+    <div data-testid="econ-cost">
+      <div className={clsx("hidden sm:grid gap-3 text-[11px] text-faint px-1.5 pb-1 border-b border-line", grid)}>
+        <span>Line</span><span /><span className="text-right">Per user</span><span className="text-right">Of price</span><span className="text-right">{`All ${inp.users.toLocaleString()} users`}</span>
+      </div>
+      <ul>
+        {rows.map((row, i) => (
+          <li key={row.key} className={clsx("grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 items-center px-1.5 py-2 text-[13px]", grid, row.strong && "border-t border-dashed border-line mt-1")}>
+            <span className="min-w-0"><span className={row.strong ? "font-semibold" : undefined}>{row.label}</span>{row.hint && <span className="block text-[11px] text-faint">{row.hint}</span>}</span>
+            <span className="num text-right font-semibold sm:order-3">{money(row.v)}</span>
+            <span className="col-span-2 sm:col-span-1 sm:order-2 block h-3 border-l border-line">
+              <span className="block h-3 viz-growx" title={money(row.v)} style={{ width: `${Math.min(100, (100 * Math.abs(row.v)) / max)}%`, background: row.color, borderRadius: "0 4px 4px 0", ["--d" as string]: `${0.1 + i * 0.05}s` }} />
+            </span>
+            <span className="hidden sm:block num text-right text-dim sm:order-4">{inp.price ? `${((row.v / inp.price) * 100).toFixed(1)}%` : "—"}</span>
+            <span className="hidden sm:block num text-right text-dim sm:order-5">{money(row.v * inp.users, 0)}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 text-[11.5px] text-faint">Costs are gray, revenue light blue and what is left blue; a loss turns red. Bars share one scale.</div>
     </div>
   );
 }

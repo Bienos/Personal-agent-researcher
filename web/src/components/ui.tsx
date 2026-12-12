@@ -3,6 +3,8 @@ import { AlertTriangle, Inbox, Loader2, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { CATEGORY_META, STATUS_META } from "../lib/format";
 import { safeHref } from "../lib/format";
+import { bucketOf, CAP_BUCKETS } from "./CapStatus";
+import { Dot, STRIPE } from "./viz";
 
 export function PageHeader({ title, subtitle, actions, icon }: { title: string; subtitle?: ReactNode; actions?: ReactNode; icon?: ReactNode }) {
   return (
@@ -58,14 +60,35 @@ export function Badge({ children, color, className, title }: { children: ReactNo
   );
 }
 
-export function StatusPill({ status }: { status?: string | null }) {
-  const m = STATUS_META[status ?? "unknown"] ?? STATUS_META.unknown;
-  return <Badge color={m.color} title={m.label}>{m.label}</Badge>;
+/** A neutral outline with a marker: the words carry the meaning, the marker says how firm it is (never colour alone). */
+function Pill({ marker, children, title }: { marker: string | null; children: ReactNode; title?: string }) {
+  return (
+    <span title={title} className="inline-flex items-center gap-1.5 rounded-md border border-line px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap">
+      {marker ? <Dot color={marker} /> : <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0 border border-dashed border-faint" />}{children}
+    </span>
+  );
 }
 
+/** Capability status. Same four groups as the matrix: documented or observed is solid blue, partial or planned is light blue,
+ *  stated as unsupported is gray, not stated is hatched. DODDY's own inventory statuses map the same way (missing is red: it is absent). */
+export function StatusPill({ status }: { status?: string | null }) {
+  const m = STATUS_META[status ?? "unknown"] ?? STATUS_META.unknown;
+  const own: Record<string, string> = { implemented: "var(--viz)", experimental: "var(--viz-soft)", missing: "var(--viz-neg)" };
+  const b = bucketOf(status ?? "unknown");
+  const marker = own[status ?? ""] ?? (b ? CAP_BUCKETS.find((x) => x.id === b)!.color : null);
+  return <Pill marker={marker} title={m.label}>{m.label}</Pill>;
+}
+
+/** Evidence category, marked by how firm the evidence is: measured or confirmed is solid blue, reported by someone is gray,
+ *  inferred or predicted is striped (assumed), unknown is an empty ring. The category's own name is always written. */
+const CATEGORY_MARK: Record<string, string> = {
+  confirmed_fact: "var(--viz)", independent_observation: "var(--viz)", scientific_finding: "var(--viz)",
+  vendor_claim: "var(--viz-gray)", third_party_report: "var(--viz-gray)", user_experience: "var(--viz-gray)",
+  inference: STRIPE, prediction: STRIPE, hypothesis: STRIPE,
+};
 export function CategoryPill({ category }: { category?: string | null }) {
   const m = CATEGORY_META[category ?? "unknown"] ?? CATEGORY_META.unknown;
-  return <Badge color={m.color}>{m.label}</Badge>;
+  return <Pill marker={CATEGORY_MARK[category ?? ""] ?? null} title={m.label}>{m.label}</Pill>;
 }
 
 export function Button({ children, onClick, variant = "default", disabled, type = "button", title, className, size = "md", "aria-label": ariaLabel }: {

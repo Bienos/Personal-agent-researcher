@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ExportButton } from "../components/Actions";
 import { Badge, Button, Card, Empty, Input, Note, PageHeader, Q, Select } from "../components/ui";
+import { Fig, Hero } from "../components/viz";
 import { useApi, useApiMutation } from "../lib/api";
 import { fmtDate } from "../lib/format";
 import { groupBy, MutationError, TableWrap } from "./b/common";
@@ -40,11 +41,27 @@ function targetLink(type: string, id: string): string | null {
   }
 }
 
+function Totals() {
+  const b = useApi<any[]>("/api/bookmarks"), v = useApi<any[]>("/api/views");
+  if (!b.data) return null;
+  const types = new Set(b.data.map((x) => x.target_type)).size;
+  return (
+    <div className="flex flex-wrap items-end gap-x-12 gap-y-5 mb-5" data-testid="bookmarks-kpis">
+      <Hero value={b.data.length}>bookmarks<div className="text-[12px] text-faint">{b.data.length ? `across ${types} record type${types === 1 ? "" : "s"}` : "none saved yet"}</div></Hero>
+      <div className="grid grid-cols-2 gap-x-8">
+        <Fig n={v.data?.length ?? "…"} label="saved views" hint={v.data?.length ? `in ${new Set(v.data.map((x) => x.workspace)).size} workspace${new Set(v.data.map((x) => x.workspace)).size === 1 ? "" : "s"}` : "none saved yet"} />
+        <Fig n={DATASETS.length} label="dataset exports" hint="CSV or JSON" />
+      </div>
+    </div>
+  );
+}
+
 export default function Bookmarks() {
   return (
     <div>
       <PageHeader icon={<Bookmark size={18} />} title="Bookmarks & Exports"
         subtitle="Records you bookmarked across workspaces, saved filter views, and raw dataset exports for offline analysis." />
+      <Totals />
       <div className="space-y-4">
         <BookmarkList />
         <SavedViewList />

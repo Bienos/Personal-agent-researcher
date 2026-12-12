@@ -245,13 +245,85 @@ export function Spark({ values, ariaLabel, delay = "0s" }: { values: number[]; a
   );
 }
 
+/** One measure against one input, drawn small so that several can sit side by side (never two scales on one chart).
+ *  `now` marks the value the visitor currently has; `refs` are labelled reference lines (e.g. break-even). */
+export function MiniLine({ title, nowText, xs, ys, now, refs = [], xFmt, yFmt, xName, ariaLabel, delay = "0s" }: {
+  title: string; nowText?: string; xs: number[]; ys: (number | null)[]; now: { x: number; y: number | null };
+  refs?: { y: number; label: string }[]; xFmt: (x: number) => string; yFmt: (y: number) => string; xName: string; ariaLabel: string; delay?: string;
+}) {
+  const [hv, setHv] = useState<number | null>(null);
+  const [ref, mw] = useWidth<HTMLDivElement>();
+  const n = xs.length;
+  const W = Math.max(260, mw || 560), H = 150, pl = 54, pr = 12, pt = 14, pb = 26, pw = W - pl - pr, ph = H - pt - pb, base = pt + ph;
+  const fin = ys.filter((y): y is number => y !== null && isFinite(y));
+  const x0 = xs[0], x1 = xs[n - 1];
+  if (n < 2 || !fin.length || !(x1 > x0)) return null;
+  const dmin = Math.min(...fin), dmax = Math.max(...fin);
+  let lo = Math.min(dmin, ...refs.map((r) => r.y)), hi = Math.max(dmax, ...refs.map((r) => r.y));
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const padY = (hi - lo) * 0.08; lo -= padY; hi += padY;
+  const X = (x: number) => pl + ((x - x0) / (x1 - x0)) * pw;
+  const Y = (y: number) => pt + ph * (1 - (y - lo) / (hi - lo));
+  const segs: number[][][] = [];
+  ys.forEach((y, i) => {
+    if (y === null || !isFinite(y)) { segs.push([]); return; }
+    if (!segs.length) segs.push([]);
+    segs[segs.length - 1].push([X(xs[i]), Y(y)]);
+  });
+  const lines = segs.filter((sg) => sg.length > 1);
+  const L = lines.reduce((a, sg) => a + pathLen(sg), 0);
+  const inRange = now.x >= x0 && now.x <= x1;
+  const hp = hv !== null && ys[hv] !== null && isFinite(ys[hv] as number) ? [X(xs[hv]), Y(ys[hv] as number)] : null;
+  const bx = hp ? (hp[0] > W * 0.55 ? hp[0] - 158 : hp[0] + 12) : 0;
+  const tick = (v: number) => <text key={v} x={pl - 8} y={Y(v) + 4} textAnchor="end" fontSize={11} style={FILL.faint}>{yFmt(v)}</text>;
+  return (
+    <div ref={ref}>
+      <div className="flex items-baseline justify-between gap-3 mb-1">
+        <div className="text-[13px] font-medium">{title}</div>
+        {nowText && <div className="text-[12px] text-dim num">{nowText}</div>}
+      </div>
+      {mw > 0 && <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block max-w-full" role="img" aria-label={ariaLabel}>
+        <line x1={pl} x2={W - pr} y1={base} y2={base} style={FILL.line} strokeWidth={1} />
+        {tick(dmin)}{dmax - dmin > 1e-9 && tick(dmax)}
+        {refs.map((r) => (
+          <g key={r.label}><line x1={pl} x2={W - pr} y1={Y(r.y)} y2={Y(r.y)} style={{ stroke: "var(--faint)" }} strokeWidth={1} strokeDasharray="4 4" />
+            <text x={W - pr} y={Y(r.y) - 5} textAnchor="end" fontSize={11} style={FILL.dim}>{r.label}</text></g>
+        ))}
+        <text x={pl} y={H - 7} fontSize={11} style={FILL.faint}>{xFmt(x0)}</text>
+        <text x={W - pr} y={H - 7} textAnchor="end" fontSize={11} style={FILL.faint}>{xFmt(x1)}</text>
+        {inRange && <line x1={X(now.x)} x2={X(now.x)} y1={pt} y2={base} style={{ stroke: "var(--faint)" }} strokeWidth={1} strokeDasharray="1 4" strokeLinecap="round" />}
+        {lines.map((sg, i) => <path key={i} d={poly(sg)} fill="none" stroke="var(--viz)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="viz-draw" style={css({ "--L": L.toFixed(1), "--d": delay })} />)}
+        {inRange && now.y !== null && isFinite(now.y) && <>
+          <circle cx={X(now.x)} cy={Y(now.y)} r={4.5} fill="var(--viz)" style={{ stroke: "var(--panel)" }} strokeWidth={2} className="viz-pop" />
+          <text x={X(now.x)} y={pt - 3} textAnchor={X(now.x) > W * 0.8 ? "end" : "middle"} fontSize={11} style={FILL.dim}>{xFmt(now.x)} now</text>
+        </>}
+        {hp && hv !== null && (
+          <g pointerEvents="none">
+            <line x1={hp[0]} x2={hp[0]} y1={pt} y2={base} style={{ stroke: "var(--faint)" }} strokeWidth={1} />
+            <circle cx={hp[0]} cy={hp[1]} r={4} fill="var(--viz)" style={{ stroke: "var(--panel)" }} strokeWidth={2} />
+            <rect x={bx} y={pt + 8} width={146} height={44} rx={8} style={{ fill: "var(--panel2)", stroke: "var(--line)" }} />
+            <text x={bx + 10} y={pt + 26} fontSize={11} style={FILL.dim}>{`${xName} ${xFmt(xs[hv!])}`}</text>
+            <text x={bx + 10} y={pt + 44} fontSize={14} fontWeight={600} style={FILL.ink}>{yFmt(ys[hv!] as number)}</text>
+          </g>
+        )}
+        {xs.map((x, i) => (
+          <rect key={i} x={X(x) - pw / (n - 1) / 2} y={pt} width={pw / (n - 1)} height={ph} fill="transparent" tabIndex={0}
+            aria-label={`${xName} ${xFmt(x)}: ${ys[i] === null || !isFinite(ys[i] as number) ? "not defined" : yFmt(ys[i] as number)}`}
+            onMouseEnter={() => setHv(i)} onMouseLeave={() => setHv(null)} onFocus={() => setHv(i)} onBlur={() => setHv(null)} />
+        ))}
+      </svg>}
+      <TableView head={[xName, title]} rows={xs.map((x, i) => [xFmt(x), ys[i] === null || !isFinite(ys[i] as number) ? "not defined" : yFmt(ys[i] as number)])} />
+    </div>
+  );
+}
+
 /** Pill buttons for a single choice (e.g. 30 or 90 days). */
 export function Segmented<T extends string>({ options, value, onChange, label }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label: string }) {
   return (
     <div role="group" aria-label={label} className="inline-flex gap-0.5 p-0.5 rounded-lg border border-line bg-bg">
       {options.map((o) => (
         <button key={o.id} type="button" aria-pressed={o.id === value} onClick={() => onChange(o.id)}
-          className={clsx("px-3 py-1 rounded-md text-[12px] font-semibold transition-colors", o.id === value ? "bg-panel2 text-ink" : "text-dim hover:text-ink")}>{o.label}</button>
+          className={clsx("px-3 py-1 rounded-md text-[12px] font-semibold whitespace-nowrap transition-colors", o.id === value ? "bg-panel2 text-ink" : "text-dim hover:text-ink")}>{o.label}</button>
       ))}
     </div>
   );
@@ -266,7 +338,7 @@ export const STRIPE = "repeating-linear-gradient(45deg, var(--viz) 0 3px, transp
  *  `wide` gives the label a column of that CSS width (from the sm breakpoint up) and lets long labels wrap instead of being cut;
  *  on a phone the label sits above its bar. */
 export function PickBars({ items, active, onPick, stacked, wide }: {
-  items: { key: string; label: string; value: number; gap?: boolean }[]; active?: string; onPick?: (k: string) => void; stacked?: boolean; wide?: string;
+  items: { key: string; label: string; value: number; gap?: boolean; hatch?: boolean; color?: string }[]; active?: string; onPick?: (k: string) => void; stacked?: boolean; wide?: string;
 }) {
   const max = Math.max(1, ...items.map((i) => i.value));
   const lay = stacked ? "grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1"
@@ -280,14 +352,14 @@ export function PickBars({ items, active, onPick, stacked, wide }: {
             style={wide ? css({ "--lw": wide }) : undefined}
             className={clsx("w-full grid items-center text-left rounded-md px-1.5 py-1", lay,
               onPick && "hover:bg-panel2", active === it.key && "bg-accent-soft")}>
-            <span className={clsx("text-[13px]", !stacked && !wide && "truncate", wide && "min-w-0 break-words", it.gap && "text-dim")} title={it.label}>{it.label}</span>
+            <span className={clsx("text-[13px]", !stacked && !wide && "truncate", wide && "min-w-0 break-words", (it.gap || it.hatch) && "text-dim")} title={it.label}>{it.label}</span>
             {(stacked || wide) && <span className={clsx("num text-right text-[13px] font-semibold", wide && "order-2 sm:order-3")}>{it.value}</span>}
             <span className={clsx("block border-l border-line h-3", stacked && "col-span-2", wide && "col-span-2 order-3 sm:col-span-1 sm:order-2")}>
               {it.value === 0 ? (
                 // nothing recorded under this label: a dashed stub says "empty", a missing bar would read as "not drawn"
                 <span className="block h-3 viz-growx" title="none" style={css({ width: "1.5rem", border: "1px dashed var(--faint)", borderLeft: 0, borderRadius: "0 4px 4px 0", "--d": `${0.1 + i * 0.05}s` })} />
               ) : (
-                <span className="block h-3 viz-growx" style={css({ width: `${(100 * it.value) / max}%`, background: it.gap ? HATCH : "var(--viz)", borderRadius: "0 4px 4px 0", "--d": `${0.1 + i * 0.05}s` })} />
+                <span className="block h-3 viz-growx" style={css({ width: `${(100 * it.value) / max}%`, background: it.gap || it.hatch ? HATCH : it.color ?? "var(--viz)", borderRadius: "0 4px 4px 0", "--d": `${0.1 + i * 0.05}s` })} />
               )}
             </span>
             {!stacked && !wide && <span className="num text-right text-[13px] font-semibold">{it.value}</span>}
