@@ -262,25 +262,35 @@ export const HATCH = "repeating-linear-gradient(135deg, var(--faint) 0 1.5px, tr
 /** Part of a score that rests on an assumption rather than on collected evidence. */
 export const STRIPE = "repeating-linear-gradient(45deg, var(--viz) 0 3px, transparent 3px 6px)";
 
-/** Clickable single-colour bars that act as a filter; a row can be a hatched gap ("not recorded"). */
-export function PickBars({ items, active, onPick, stacked }: {
-  items: { key: string; label: string; value: number; gap?: boolean }[]; active?: string; onPick?: (k: string) => void; stacked?: boolean;
+/** Clickable single-colour bars that act as a filter; a row can be a hatched gap ("not recorded").
+ *  `wide` gives the label a column of that CSS width (from the sm breakpoint up) and lets long labels wrap instead of being cut;
+ *  on a phone the label sits above its bar. */
+export function PickBars({ items, active, onPick, stacked, wide }: {
+  items: { key: string; label: string; value: number; gap?: boolean }[]; active?: string; onPick?: (k: string) => void; stacked?: boolean; wide?: string;
 }) {
   const max = Math.max(1, ...items.map((i) => i.value));
+  const lay = stacked ? "grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1"
+    : wide ? "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,var(--lw))_minmax(0,1fr)_1.75rem] gap-x-3 gap-y-1 sm:gap-y-0"
+      : "gap-3 grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_1.75rem] sm:grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_1.75rem]";
   return (
     <ul className="space-y-1">
       {items.map((it, i) => (
         <li key={it.key} className={clsx(it.gap && "mt-3 pt-3 border-t border-dashed border-line")}>
           <button type="button" disabled={!onPick} onClick={() => onPick?.(it.key)} aria-pressed={active === it.key}
-            className={clsx("w-full grid items-center text-left rounded-md px-1.5 py-1",
-              stacked ? "grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1" : "gap-3 grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_1.75rem] sm:grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_1.75rem]",
+            style={wide ? css({ "--lw": wide }) : undefined}
+            className={clsx("w-full grid items-center text-left rounded-md px-1.5 py-1", lay,
               onPick && "hover:bg-panel2", active === it.key && "bg-accent-soft")}>
-            <span className={clsx("text-[13px]", stacked ? "" : "truncate", it.gap && "text-dim")} title={it.label}>{it.label}</span>
-            {stacked && <span className="num text-right text-[13px] font-semibold">{it.value}</span>}
-            <span className={clsx("block border-l border-line h-3", stacked && "col-span-2")}>
-              <span className="block h-3 viz-growx" style={css({ width: `${(100 * it.value) / max}%`, background: it.gap ? HATCH : "var(--viz)", borderRadius: "0 4px 4px 0", "--d": `${0.1 + i * 0.05}s` })} />
+            <span className={clsx("text-[13px]", !stacked && !wide && "truncate", wide && "min-w-0 break-words", it.gap && "text-dim")} title={it.label}>{it.label}</span>
+            {(stacked || wide) && <span className={clsx("num text-right text-[13px] font-semibold", wide && "order-2 sm:order-3")}>{it.value}</span>}
+            <span className={clsx("block border-l border-line h-3", stacked && "col-span-2", wide && "col-span-2 order-3 sm:col-span-1 sm:order-2")}>
+              {it.value === 0 ? (
+                // nothing recorded under this label: a dashed stub says "empty", a missing bar would read as "not drawn"
+                <span className="block h-3 viz-growx" title="none" style={css({ width: "1.5rem", border: "1px dashed var(--faint)", borderLeft: 0, borderRadius: "0 4px 4px 0", "--d": `${0.1 + i * 0.05}s` })} />
+              ) : (
+                <span className="block h-3 viz-growx" style={css({ width: `${(100 * it.value) / max}%`, background: it.gap ? HATCH : "var(--viz)", borderRadius: "0 4px 4px 0", "--d": `${0.1 + i * 0.05}s` })} />
+              )}
             </span>
-            {!stacked && <span className="num text-right text-[13px] font-semibold">{it.value}</span>}
+            {!stacked && !wide && <span className="num text-right text-[13px] font-semibold">{it.value}</span>}
           </button>
         </li>
       ))}

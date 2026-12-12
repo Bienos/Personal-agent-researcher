@@ -11,7 +11,9 @@ export function BookmarkButton({ type, id, label }: { type: string; id: string; 
   const del = useApiMutation("DELETE", (b: { id: number }) => `/api/bookmarks/${b.id}`, ["/api/bookmarks"]);
   const err = add.error ?? del.error;
   return (
-    <Button size="sm" variant="ghost" title={err ? `Bookmark failed: ${err.message}` : existing ? "Remove bookmark" : "Bookmark"}
+    // `relative` anchors the visually hidden label (position:absolute) to the button; otherwise it lands at the page's
+    // far edge inside a scrolling table and makes the whole page scroll sideways
+    <Button size="sm" variant="ghost" className="relative" title={err ? `Bookmark failed: ${err.message}` : existing ? "Remove bookmark" : "Bookmark"}
       onClick={() => existing ? del.mutate({ id: existing.id }) : add.mutate({ target_type: type, target_id: id, label } as any)}>
       {existing ? <BookmarkCheck size={14} className="text-accent" /> : <Bookmark size={14} className={err ? "text-red-500" : undefined} />}
       <span className="sr-only">{err ? `Bookmark failed: ${err.message}` : existing ? "Remove bookmark" : "Bookmark"}</span>

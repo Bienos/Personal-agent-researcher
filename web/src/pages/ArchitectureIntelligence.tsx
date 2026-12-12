@@ -1,11 +1,11 @@
-import { Boxes, ExternalLink, FileText, Layers, ShieldAlert } from "lucide-react";
+import { Boxes, ExternalLink, FileText, Layers, ShieldAlert, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Chart } from "../components/Chart";
 import { useEvidence } from "../components/Evidence";
-import { Badge, Button, Card, Input, Note, PageHeader, Q, Select, SourceLink, Stat } from "../components/ui";
+import { Badge, Button, Card, Input, Note, PageHeader, Q, Select, SourceLink } from "../components/ui";
+import { Fig, Hero, PickBars } from "../components/viz";
 import { useApi } from "../lib/api";
-import { fmtDate, PALETTE } from "../lib/format";
+import { fmtDate } from "../lib/format";
 import { groupBy, KV, SectionTitle } from "./b/common";
 
 type Pattern = {
@@ -16,6 +16,8 @@ type Pattern = {
 };
 type Component = { id: string; component: string; description: string; paths: string[]; tech: string[] };
 
+const byCountThenName = (a: { value: number; label: string }, b: { value: number; label: string }) => b.value - a.value || a.label.localeCompare(b.label);
+
 export default function ArchitectureIntelligence() {
   const arch = useApi<{ patterns: Pattern[]; note: string }>("/api/architecture");
   const doddy = useApi<any>("/api/doddy");
@@ -23,6 +25,7 @@ export default function ArchitectureIntelligence() {
   const [area, setArea] = useState("");
   const [text, setText] = useState("");
   const [selComp, setSelComp] = useState<string | null>(null);
+  const [fm, setFm] = useState("");
   const ev = useEvidence();
 
   const fmName = useMemo(() => {
@@ -32,6 +35,9 @@ export default function ArchitectureIntelligence() {
   }, [failures.data]);
   const components: Component[] = doddy.data?.inventory?.architecture ?? [];
   const compById = useMemo(() => Object.fromEntries(components.map((c) => [c.id, c])), [components]);
+  const nameOf = (id: string) => fmName[id] ?? id.replace(/_/g, " ");
+  const anyFilter = !!(area || text || selComp || fm);
+  const clearAll = () => { setArea(""); setText(""); setSelComp(null); setFm(""); };
 
   return (
     <div>
@@ -51,47 +57,78 @@ export default function ArchitectureIntelligence() {
           const t = text.toLowerCase();
           const filtered = d.patterns.filter((p) => (!area || p.area === area) &&
             (!t || `${p.name} ${p.summary} ${p.pros.join(" ")} ${p.cons.join(" ")}`.toLowerCase().includes(t)) &&
-            (!selComp || p.doddy_components.some((c) => c.id === selComp)));
+            (!selComp || p.doddy_components.some((c) => c.id === selComp)) &&
+            (!fm || p.failure_modes.includes(fm)));
           const groups = groupBy(filtered, (p) => p.area);
           const evidenceCount = new Set(d.patterns.flatMap((p) => p.evidence.map((e) => e.id))).size;
           const fmCovered = new Set(d.patterns.flatMap((p) => p.failure_modes)).size;
+
+          // everything below is counted from the catalogue itself
+          const areaRows = areas.map((a) => ({ key: a, label: a, value: d.patterns.filter((p) => p.area === a).length })).sort(byCountThenName);
+          const fmCount: Record<string, number> = {};
+          for (const p of d.patterns) for (const f of new Set(p.failure_modes)) fmCount[f] = (fmCount[f] ?? 0) + 1;
+          const taxonomy: string[] = (failures.data?.modes ?? []).map((m: any) => m.id);
+          const fmRows = [...new Set([...taxonomy, ...Object.keys(fmCount)])].map((id) => ({ key: id, label: nameOf(id), value: fmCount[id] ?? 0 })).sort(byCountThenName);
+          const fmAddressed = fmRows.filter((r) => r.value > 0);
+          const fmOpen = fmRows.filter((r) => r.value === 0);
+          const compRows = components.map((c) => ({ key: c.id, label: c.component, value: d.patterns.filter((p) => p.doddy_components.some((x) => x.id === c.id)).length })).sort(byCountThenName);
+          const compLinked = compRows.filter((r) => r.value > 0);
+          const compOpen = compRows.filter((r) => r.value === 0);
           return (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <Stat label="Patterns" value={d.patterns.length} hint={`${areas.length} areas`} />
-                <Stat label="Evidence documents" value={evidenceCount} hint="retrieved from knowledge base" />
-                <Stat label="Failure modes addressed" value={fmCovered} hint={failures.data ? `of ${failures.data.modes.length} in taxonomy` : undefined} />
-                <Stat label="DODDY components" value={components.length || "—"} hint={doddy.data?.commit ? `commit ${doddy.data.commit.slice(0, 8)}` : "inventory unavailable"} />
+              <div className="flex flex-wrap items-end gap-x-12 gap-y-6" data-testid="arch-kpis">
+                <Hero value={d.patterns.length}>patterns<div className="text-[12px] text-faint">across {areas.length} {areas.length === 1 ? "area" : "areas"}, written by an analyst</div></Hero>
+                <div className="grid grid-cols-3 gap-x-8 gap-y-5 flex-1 min-w-[260px]">
+                  <Fig n={evidenceCount} label="evidence documents" hint="retrieved from the knowledge base" />
+                  <Fig n={fmCovered} label="failure modes addressed" hint={failures.data ? `of ${taxonomy.length} in the taxonomy` : undefined} />
+                  <Fig n={components.length || "—"} label="DODDY components"
+                    hint={components.length ? `${compOpen.length} with no pattern${doddy.data?.commit ? ` · commit ${doddy.data.commit.slice(0, 8)}` : ""}` : "inventory unavailable"} />
+                </div>
               </div>
 
-              <Card title={<span className="flex items-center gap-2"><Boxes size={14} />DODDY component map</span>}
-                subtitle="DODDY components from the repository inventory (outer ring) linked to catalogue patterns that reference them (inner ring). Click a component to filter patterns."
+              <div className="grid xl:grid-cols-2 gap-4 items-start">
+                <Card title="Patterns by area" subtitle="How many catalogue patterns each area holds. Click a bar to filter the patterns below.">
+                  <div data-testid="arch-areas"><PickBars wide="9rem" items={areaRows} active={area} onPick={(k) => setArea(area === k ? "" : k)} /></div>
+                </Card>
+                <Card title="Failure modes addressed" subtitle="How many patterns address each mode of the failure taxonomy. Click a bar to filter.">
+                  {failures.data ? (
+                    <div data-testid="arch-failure-modes">
+                      <PickBars wide="15rem" items={fmAddressed} active={fm} onPick={(k) => setFm(fm === k ? "" : k)} />
+                      {fmOpen.length > 0 && (
+                        <>
+                          <div className="mt-3 pt-3 border-t border-dashed border-line text-[11.5px] text-faint mb-1">
+                            No pattern in the catalogue · {fmOpen.length} {fmOpen.length === 1 ? "mode" : "modes"}. A gap in the catalogue, not a statement that nothing helps.
+                          </div>
+                          <PickBars wide="15rem" items={fmOpen} active={fm} onPick={(k) => setFm(fm === k ? "" : k)} />
+                        </>
+                      )}
+                    </div>
+                  ) : <Note>The failure taxonomy is loading.</Note>}
+                </Card>
+              </div>
+
+              <Card title={<span className="flex items-center gap-2"><Boxes size={14} />DODDY components</span>}
+                subtitle="Components from the repository inventory, by how many catalogue patterns reference them. Click a component to filter the patterns."
                 actions={selComp && <Button size="sm" onClick={() => setSelComp(null)}>Clear component filter</Button>}>
                 <Q q={doddy} rows={5} isEmpty={(x) => !x?.inventory?.architecture?.length}
                   empty={<Note>DODDY inventory not available — run the doddy_ingest job from Research Ops.</Note>}>
                   {() => (
-                    <div className="grid lg:grid-cols-3 gap-4">
-                      <div className="lg:col-span-2">
-                        <ComponentGraph components={components} patterns={d.patterns} selected={selComp} onSelect={setSelComp} />
-                      </div>
-                      <div className="text-[12.5px]">
-                        {selComp && compById[selComp] ? (
-                          <ComponentDetail c={compById[selComp]} patterns={d.patterns.filter((p) => p.doddy_components.some((x) => x.id === selComp))} />
-                        ) : (
-                          <div className="space-y-1 max-h-[420px] overflow-y-auto scroll-thin">
-                            <SectionTitle>Components ({components.length})</SectionTitle>
-                            {components.map((c) => {
-                              const n = d.patterns.filter((p) => p.doddy_components.some((x) => x.id === c.id)).length;
-                              return (
-                                <button key={c.id} onClick={() => setSelComp(c.id)}
-                                  className="w-full text-left flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-panel2">
-                                  <span className="truncate">{c.component}</span>
-                                  <span className="num text-faint text-[11px]">{n} pattern{n === 1 ? "" : "s"}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
+                    <div className="grid lg:grid-cols-5 gap-x-8 gap-y-4">
+                      <div className="lg:col-span-3" data-testid="arch-components">
+                        <PickBars wide="19rem" items={compLinked} active={selComp ?? ""} onPick={(k) => setSelComp(selComp === k ? null : k)} />
+                        {compOpen.length > 0 && (
+                          <>
+                            <div className="mt-3 pt-3 border-t border-dashed border-line text-[11.5px] text-faint mb-1">
+                              No pattern references these · {compOpen.length}. Either the catalogue has no pattern for them or the mapping is missing.
+                            </div>
+                            <PickBars wide="19rem" items={compOpen} active={selComp ?? ""} onPick={(k) => setSelComp(selComp === k ? null : k)} />
+                          </>
                         )}
+                      </div>
+                      <div className="lg:col-span-2 text-[12.5px]">
+                        {selComp && compById[selComp]
+                          ? <ComponentDetail c={compById[selComp]} patterns={d.patterns.filter((p) => p.doddy_components.some((x) => x.id === selComp))} />
+                          : <p className="text-faint">Select a component to see what it is, its technology, its paths and the patterns that touch it.</p>}
                       </div>
                     </div>
                   )}
@@ -101,8 +138,10 @@ export default function ArchitectureIntelligence() {
               <div className="flex flex-wrap items-center gap-2">
                 <Select label="Area" value={area} onChange={setArea} options={[{ value: "", label: "All areas" }, ...areas.map((a) => ({ value: a, label: a }))]} />
                 <Input aria-label="Filter patterns" placeholder="Filter patterns…" value={text} onChange={(e) => setText(e.target.value)} className="w-64" />
-                {selComp && <Badge color={PALETTE[0]}>component: {compById[selComp]?.component ?? selComp}</Badge>}
-                <span className="text-faint text-[12px]">{filtered.length} of {d.patterns.length} patterns</span>
+                {selComp && <Badge>component: {compById[selComp]?.component ?? selComp}</Badge>}
+                {fm && <Badge>failure mode: {nameOf(fm)}</Badge>}
+                {anyFilter && <Button size="sm" variant="ghost" onClick={clearAll}><X size={12} />Clear filters</Button>}
+                <span className="text-faint text-[12px]" data-testid="arch-count">{filtered.length} of {d.patterns.length} patterns</span>
               </div>
 
               {Object.keys(groups).length === 0 && <Card><Note>No patterns match the current filters.</Note></Card>}
@@ -111,7 +150,7 @@ export default function ArchitectureIntelligence() {
                   <h2 className="text-[12px] uppercase tracking-wide text-faint mb-2">{a} · {ps.length}</h2>
                   <div className="grid lg:grid-cols-2 gap-3">
                     {ps.map((p) => (
-                      <PatternCard key={p.id} p={p} fmName={fmName} compById={compById}
+                      <PatternCard key={p.id} p={p} nameOf={nameOf} compById={compById}
                         onEvidence={() => ev({
                           kind: "custom", title: `Evidence · ${p.name}`,
                           body: <EvidenceList p={p} />,
@@ -128,7 +167,7 @@ export default function ArchitectureIntelligence() {
   );
 }
 
-function PatternCard({ p, fmName, compById, onEvidence }: { p: Pattern; fmName: Record<string, string>; compById: Record<string, Component>; onEvidence: () => void }) {
+function PatternCard({ p, nameOf, compById, onEvidence }: { p: Pattern; nameOf: (id: string) => string; compById: Record<string, Component>; onEvidence: () => void }) {
   return (
     <Card title={p.name} subtitle={<span>maturity: <span className="text-dim">{p.maturity}</span> · source: {p.source}</span>}
       actions={<Button size="sm" onClick={onEvidence}><FileText size={12} />Evidence ({p.evidence.length})</Button>}>
@@ -136,18 +175,18 @@ function PatternCard({ p, fmName, compById, onEvidence }: { p: Pattern; fmName: 
       <div className="grid sm:grid-cols-2 gap-3 mb-3">
         <div>
           <SectionTitle>Pros</SectionTitle>
-          <ul className="space-y-0.5 text-[12.5px]">{p.pros.map((x) => <li key={x} className="flex gap-1.5"><span className="text-emerald-500">+</span>{x}</li>)}</ul>
+          <ul className="space-y-0.5 text-[12.5px]">{p.pros.map((x) => <li key={x} className="flex gap-1.5"><span style={{ color: "var(--viz)" }} aria-hidden>+</span>{x}</li>)}</ul>
         </div>
         <div>
           <SectionTitle>Cons</SectionTitle>
-          <ul className="space-y-0.5 text-[12.5px]">{p.cons.map((x) => <li key={x} className="flex gap-1.5"><span className="text-red-500">−</span>{x}</li>)}</ul>
+          <ul className="space-y-0.5 text-[12.5px]">{p.cons.map((x) => <li key={x} className="flex gap-1.5"><span style={{ color: "var(--viz-neg)" }} aria-hidden>−</span>{x}</li>)}</ul>
         </div>
       </div>
       <div className="mb-2">
         <SectionTitle>Failure modes addressed</SectionTitle>
         <div className="flex flex-wrap gap-1">
           {p.failure_modes.map((f) => (
-            <Link key={f} to={`/failures#${f}`} className="no-underline"><Badge color="#d97706">{fmName[f] ?? f.replace(/_/g, " ")}</Badge></Link>
+            <Link key={f} to={`/failures#${f}`} className="link-ink no-underline"><Badge>{nameOf(f)}</Badge></Link>
           ))}
         </div>
       </div>
@@ -156,7 +195,7 @@ function PatternCard({ p, fmName, compById, onEvidence }: { p: Pattern; fmName: 
         <div className="flex flex-wrap gap-1">
           {p.doddy_components.length === 0 && <span className="text-faint text-[12px]">none mapped</span>}
           {p.doddy_components.map((c) => (
-            <Link key={c.id} to="/doddy" className="no-underline" title={compById[c.id]?.description}><Badge color="#0284c7">{c.component}</Badge></Link>
+            <Link key={c.id} to="/doddy" className="link-ink no-underline" title={compById[c.id]?.description}><Badge>{c.component}</Badge></Link>
           ))}
         </div>
       </div>
@@ -166,7 +205,7 @@ function PatternCard({ p, fmName, compById, onEvidence }: { p: Pattern; fmName: 
           {p.evidence.slice(0, 3).map((e) => (
             <li key={e.id} className="text-[12px] flex flex-wrap items-baseline gap-1.5">
               <Badge>{e.kind}</Badge>
-              <Link to={`/library?doc=${encodeURIComponent(e.id)}`} className="hover:underline">{e.title}</Link>
+              <Link to={`/library?doc=${encodeURIComponent(e.id)}`} className="link-ink hover:underline">{e.title}</Link>
               <span className="text-faint">{fmtDate(e.published)}</span>
             </li>
           ))}
@@ -207,47 +246,4 @@ function ComponentDetail({ c, patterns }: { c: Component; patterns: Pattern[] })
       <Link to="/doddy" className="inline-flex items-center gap-1 text-[12px]">DODDY Engineering <ExternalLink size={11} /></Link>
     </div>
   );
-}
-
-function ComponentGraph({ components, patterns, selected, onSelect }: { components: Component[]; patterns: Pattern[]; selected: string | null; onSelect: (id: string | null) => void }) {
-  const option = useMemo(() => {
-    const areas = [...new Set(patterns.map((p) => p.area))].sort();
-    const compIds = new Set(components.map((c) => c.id));
-    const nodes: any[] = [
-      ...components.map((c) => {
-        const deg = patterns.filter((p) => p.doddy_components.some((x) => x.id === c.id)).length;
-        return {
-          id: `c:${c.id}`, name: c.component, category: 0, symbolSize: 12 + deg * 3, value: deg,
-          itemStyle: selected === c.id ? { borderColor: "#f59e0b", borderWidth: 3 } : undefined,
-          label: { show: true, fontSize: 10 },
-          tooltip: { formatter: `<b>${esc(c.component)}</b><br/>${esc(c.description.slice(0, 180))}…<br/>${deg} linked patterns` },
-        };
-      }),
-      ...patterns.map((p) => ({
-        id: `p:${p.id}`, name: p.name, category: 1 + areas.indexOf(p.area), symbol: "diamond", symbolSize: 10,
-        label: { show: false }, tooltip: { formatter: `<b>${esc(p.name)}</b><br/>area: ${esc(p.area)}` },
-      })),
-    ];
-    const links = patterns.flatMap((p) => p.doddy_components.filter((c) => compIds.has(c.id)).map((c) => ({ source: `p:${p.id}`, target: `c:${c.id}` })));
-    return {
-      tooltip: {},
-      legend: { data: ["DODDY component", ...areas.map((a) => `pattern · ${a}`)], top: 0, itemWidth: 10, itemHeight: 8 },
-      series: [{
-        type: "graph", layout: "circular", circular: { rotateLabel: true }, top: 70, bottom: 40, left: 90, right: 90, roam: true, draggable: false,
-        data: nodes, links,
-        categories: [{ name: "DODDY component", itemStyle: { color: PALETTE[0] } }, ...areas.map((a, i) => ({ name: `pattern · ${a}`, itemStyle: { color: PALETTE[(i + 1) % PALETTE.length] } }))],
-        lineStyle: { color: "source", opacity: 0.35, curveness: 0.25 },
-        emphasis: { focus: "adjacency", lineStyle: { width: 2, opacity: 0.9 } },
-        label: { position: "right", color: "inherit" },
-      }],
-    };
-  }, [components, patterns, selected]);
-  return (
-    <Chart option={option} height={440} ariaLabel="Graph linking DODDY components to architecture patterns"
-      onEvents={{ click: (e: any) => { if (e.dataType === "node" && String(e.data.id).startsWith("c:")) { const id = e.data.id.slice(2); onSelect(selected === id ? null : id); } } }} />
-  );
-}
-
-function esc(s: string) {
-  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 }

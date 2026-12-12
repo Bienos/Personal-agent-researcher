@@ -174,8 +174,7 @@ await pl.close();
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
 await page.waitForSelector('section[aria-label="Founder questions"]', { timeout: 15000 });
 check((await page.locator('section[aria-label="Founder questions"] h2').count()) === 6, "home answers six founder questions with evidence links");
-const CHART_ROUTES = { "/failures": [1],
-  "/graph": [1], "/economics": [1], "/research-ops#prov": [1, "Provider yield"], "/open-source": [1], "/doddy": [1] };
+const CHART_ROUTES = { "/graph": [1], "/economics": [1], "/research-ops#prov": [1, "Provider yield"], "/doddy": [1] };
 for (const [key, [min, tab]] of Object.entries(CHART_ROUTES)) {
   const r = key.split("#")[0];
   const errs = [];
@@ -366,6 +365,92 @@ check((await page.locator("text=/statements/").count()) > 0, "consumer page show
   check(page.url().includes("theme=" + encodeURIComponent(c0.theme)) && (await page.getByText(`${fb.length} matching`).count()) === 1, `Consumer Intelligence: clicking the top theme lists its ${fb.length} reports`);
 }
 
+// Failure Atlas, Open-Source Radar and Architecture Intelligence: hero, bars and filters must agree with the API
+{
+  const fa = await (await fetch(BASE + "/api/failures")).json();
+  await page.goto(BASE + "/failures", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="failure-kpis"]', { timeout: 10000 });
+  const total = fa.modes.reduce((n, m) => n + m.reports, 0);
+  const faHero = (await page.locator('[data-testid="failure-kpis"] .viz-rise').first().textContent())?.trim();
+  check(faHero === String(total), `Failure Atlas hero shows the report tags (${faHero} vs ${total})`);
+  const faRows = page.locator("button[aria-expanded]").filter({ has: page.locator("span.viz-growx") });
+  check((await faRows.count()) === fa.modes.length, `Failure Atlas draws one row per failure mode (${fa.modes.length})`);
+  const sorted = [...fa.modes].sort((a, b) => b.reports - a.reports);
+  const faNums = (await faRows.locator(".num").allTextContents()).map((t) => Number(t.trim()));
+  check(JSON.stringify(faNums) === JSON.stringify(sorted.map((m) => m.reports)), `Failure Atlas: every row's number is the mode's report count, largest first (${sorted.slice(0, 4).map((m) => m.reports).join(", ")}, …)`);
+  const withNone = fa.modes.filter((m) => m.reports === 0).length;
+  check((await page.getByText(`No selected report yet · ${withNone}`).count()) === (withNone ? 1 : 0), `Failure Atlas lists the ${withNone} mode(s) with no report apart, as empty bars`);
+  await faRows.first().click();
+  check((await faRows.first().getAttribute("aria-expanded")) === "true" && (await page.getByText("Root causes", { exact: true }).count()) === 1, "Failure Atlas: a row opens its root causes");
+  const exShown = await page.locator('a[href^="/consumers?focus="]').count();
+  check(exShown === sorted[0].examples.length, `Failure Atlas: the open mode shows its ${sorted[0].examples.length} example reports`);
+  const hashId = sorted[sorted.length - 1].id;
+  await page.goto(BASE + "/failures#" + hashId, { waitUntil: "networkidle" });
+  await page.waitForTimeout(400);
+  check((await page.locator(`#fm-${hashId} button`).first().getAttribute("aria-expanded")) === "true", `Failure Atlas: /failures#${hashId} opens that mode`);
+
+  const os = await (await fetch(BASE + "/api/opensource")).json();
+  await page.goto(BASE + "/open-source", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="oss-kpis"]', { timeout: 10000 });
+  const osHero = (await page.locator('[data-testid="oss-kpis"] .viz-rise').first().textContent())?.trim();
+  check(osHero === String(os.repos.length), `Open-Source Radar hero shows the projects (${osHero} vs ${os.repos.length})`);
+  const PERM = /^(MIT|Apache|BSD|ISC|0BSD|Unlicense|CC0|Zlib|MPL)/i, COPY = /^(GPL|AGPL|LGPL|EUPL|SSPL|OSL)/i;
+  const lc = (l) => (!l ? "unknown" : l === "NOASSERTION" || l === "Other" ? "other" : COPY.test(l) ? "copyleft" : PERM.test(l) ? "permissive" : "other");
+  const repos = os.repos.filter((r) => r.attrs?.meta?.stars !== undefined);
+  const licWant = ["permissive", "copyleft", "other", "unknown"].map((k) => repos.filter((r) => lc(r.attrs.meta.license) === k).length);
+  const licBars = page.locator('[data-testid="oss-licence"] button');
+  const licNums = (await licBars.locator(".num").allTextContents()).map((t) => Number(t.trim()));
+  check(JSON.stringify(licNums) === JSON.stringify(licWant), `Open-Source Radar: licence bars count the projects per class (${licWant.join(", ")})`);
+  const langWant = {};
+  for (const r of repos) { const l = r.attrs.meta.language ?? "unknown"; langWant[l] = (langWant[l] ?? 0) + 1; }
+  const langNums = (await page.locator('[data-testid="oss-language"] button .num').allTextContents()).map((t) => Number(t.trim()));
+  check(langNums.reduce((a, b) => a + b, 0) === repos.length && langNums.length === Object.keys(langWant).length, `Open-Source Radar: language bars add up to the ${repos.length} projects with metadata`);
+  const maintNums = (await page.locator('[data-testid="oss-maintenance"] button .num').allTextContents()).map((t) => Number(t.trim()));
+  check(maintNums.reduce((a, b) => a + b, 0) === repos.length, `Open-Source Radar: maintenance bars add up to the ${repos.length} projects with metadata`);
+  const rowsOf = async () => Number(((await page.getByTestId("oss-count").textContent()) ?? "").split(" of ")[0]);
+  check((await rowsOf()) === os.repos.length, `Open-Source Radar lists all ${os.repos.length} projects before filtering`);
+  await licBars.nth(3).click();
+  check((await rowsOf()) === licWant[3] && (await page.locator('[data-testid="oss-table"] tbody tr').count()) === licWant[3], `Open-Source Radar: clicking "none detected" keeps exactly the ${licWant[3]} projects without a licence`);
+  await licBars.nth(3).click();
+  await page.locator('[data-testid="oss-language"] button').first().click();
+  const topLang = Object.entries(langWant).filter(([k]) => k !== "unknown").sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  check((await rowsOf()) === topLang[1], `Open-Source Radar: clicking ${topLang[0]} keeps its ${topLang[1]} projects`);
+
+  const ar = await (await fetch(BASE + "/api/architecture")).json();
+  const dd = await (await fetch(BASE + "/api/doddy")).json();
+  const comps = dd.inventory?.architecture ?? [];
+  await page.goto(BASE + "/architecture", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="arch-kpis"]', { timeout: 10000 });
+  const arHero = (await page.locator('[data-testid="arch-kpis"] .viz-rise').first().textContent())?.trim();
+  check(arHero === String(ar.patterns.length), `Architecture hero shows the patterns (${arHero} vs ${ar.patterns.length})`);
+  const areaWant = {};
+  for (const p of ar.patterns) areaWant[p.area] = (areaWant[p.area] ?? 0) + 1;
+  const areaBars = page.locator('[data-testid="arch-areas"] button');
+  check((await areaBars.count()) === Object.keys(areaWant).length, `Architecture draws one bar per area (${Object.keys(areaWant).length})`);
+  const topArea = Object.entries(areaWant).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+  check(((await areaBars.first().locator(".num").textContent()) ?? "").trim() === String(topArea[1]), `Architecture: the top area bar counts its ${topArea[1]} patterns`);
+  await areaBars.first().click();
+  check((await page.getByTestId("arch-count").textContent()) === `${topArea[1]} of ${ar.patterns.length} patterns`, `Architecture: clicking an area keeps its ${topArea[1]} patterns`);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  const compWant = comps.map((c) => ar.patterns.filter((p) => p.doddy_components.some((x) => x.id === c.id)).length);
+  const compBars = page.locator('[data-testid="arch-components"] button');
+  check((await compBars.count()) === comps.length, `Architecture draws one bar per DODDY component (${comps.length})`);
+  const compNums = (await compBars.locator(".num").allTextContents()).map((t) => Number(t.trim()));
+  check(JSON.stringify([...compNums].sort((a, b) => b - a)) === JSON.stringify([...compWant].sort((a, b) => b - a)), `Architecture: component bars count the patterns that reference each one (${[...compWant].sort((a, b) => b - a).slice(0, 5).join(", ")}, …)`);
+  const unmapped = compWant.filter((n) => n === 0).length;
+  check((await page.locator('[data-testid="arch-kpis"]').getByText(`${unmapped} with no pattern`).count()) === 1, `Architecture says ${unmapped} component(s) have no pattern`);
+  await compBars.first().click();
+  check((await page.getByTestId("arch-count").textContent()) === `${Math.max(...compWant)} of ${ar.patterns.length} patterns`, `Architecture: clicking the top component keeps its ${Math.max(...compWant)} patterns`);
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  const fmWant = {};
+  for (const p of ar.patterns) for (const f of new Set(p.failure_modes)) fmWant[f] = (fmWant[f] ?? 0) + 1;
+  const fmBars = page.locator('[data-testid="arch-failure-modes"] button');
+  const fmNums = (await fmBars.locator(".num").allTextContents()).map((t) => Number(t.trim()));
+  check(fmNums.filter((n) => n > 0).reduce((a, b) => a + b, 0) === Object.values(fmWant).reduce((a, b) => a + b, 0), `Architecture: failure-mode bars add up to the ${Object.values(fmWant).reduce((a, b) => a + b, 0)} pattern-to-mode links`);
+  await fmBars.first().click();
+  check((await page.getByTestId("arch-count").textContent()) === `${Math.max(...Object.values(fmWant))} of ${ar.patterns.length} patterns`, `Architecture: clicking the top failure mode keeps its ${Math.max(...Object.values(fmWant))} patterns`);
+}
+
 // theme toggle persists
 const before = await page.evaluate(() => document.documentElement.dataset.theme);
 await page.getByRole("button", { name: /theme/i }).first().click();
@@ -420,9 +505,12 @@ await t.close();
 
 // mobile layout
 const m = await browser.newPage({ viewport: { width: 390, height: 844 } });
-await m.goto(BASE + "/", { waitUntil: "networkidle" });
-const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-check(overflow <= 2, `no horizontal overflow on mobile (${overflow}px)`);
+// /open-source and /memory-lab hold tables with bookmark buttons: their hidden labels once made the whole page scroll sideways
+for (const r of ["/", "/open-source", "/memory-lab", "/failures", "/architecture"]) {
+  await m.goto(BASE + r, { waitUntil: "networkidle" });
+  const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(overflow <= 2, `no horizontal overflow on mobile at ${r} (${overflow}px)`);
+}
 
 await browser.close();
 console.log(failures.length ? `\n${failures.length} FAILED` : "\nall e2e checks passed");
