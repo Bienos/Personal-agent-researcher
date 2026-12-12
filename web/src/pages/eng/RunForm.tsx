@@ -182,10 +182,10 @@ export function RunForm({ onRecorded }: { onRecorded?: (r: any) => void }) {
         </label>
         <div className="flex items-center gap-2">
           <Button variant="primary" onClick={submit} disabled={save.isPending}><Save size={13} />Record run</Button>
-          {clientError && <span role="alert" className="text-red-500 text-[12.5px]">{clientError}</span>}
-          {save.error && <span role="alert" className="text-red-500 text-[12.5px]">Not recorded: {save.error.message}</span>}
+          {clientError && <span role="alert" className="text-neg text-[12.5px]">{clientError}</span>}
+          {save.error && <span role="alert" className="text-neg text-[12.5px]">Not recorded: {save.error.message}</span>}
           {save.data && !save.isPending && (
-            <span role="status" className="text-emerald-500 text-[12.5px]">
+            <span role="status" className="text-dim text-[12.5px]">
               Recorded run #{(save.data as any).run_id} ({(save.data as any).trials} trials, outcome {(save.data as any).outcome}).
             </span>
           )}

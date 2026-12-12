@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useApi, qs } from "../../lib/api";
-import { Badge, Card, Empty, Note, Q, Select } from "../../components/ui";
+import { Card, Empty, Note, Q, Select, Tag } from "../../components/ui";
 import { METRIC_LABEL, RateValue, SmallSample, SUITE_LABEL, type Rate } from "./shared";
 
 const RATE_METRICS = ["completion", "trusted_execution", "false_completion", "memory_accuracy", "proactivity_precision", "proactivity_recall", "recovery"];
@@ -85,7 +85,7 @@ function ProductMetrics({ p, onTask }: { p: any; onTask: (id: string) => void })
             <div className="flex flex-wrap gap-x-3 gap-y-1">
               {m.pass_k.values.map((v: any) => (
                 <span key={v.k} className="num text-[12.5px]" title={`${v.tasks} tasks, ${v.trials} trials`}>
-                  k={v.k}: <b>{v.value === null ? "—" : `${(v.value * 100).toFixed(1)}%`}</b>{v.small_sample && <span className="text-amber-500">*</span>}
+                  k={v.k}: <b>{v.value === null ? "—" : `${(v.value * 100).toFixed(1)}%`}</b>{v.small_sample && <span className="text-dim" title="small sample">*</span>}
                 </span>
               ))}
             </div>
@@ -103,7 +103,7 @@ function ProductMetrics({ p, onTask }: { p: any; onTask: (id: string) => void })
                   <td className="pr-3 num">{t.trials}</td>
                   <td className="pr-3 num">{t.passed}</td>
                   <td className="pr-3"><RateValue r={t.completion} compact /></td>
-                  <td className="num">{t.false_completions ? <Badge color="#f59e0b">{t.false_completions}</Badge> : 0}</td>
+                  <td className="num">{t.false_completions ? <Tag tone="neg">{t.false_completions}</Tag> : 0}</td>
                 </tr>
               ))}
             </tbody>

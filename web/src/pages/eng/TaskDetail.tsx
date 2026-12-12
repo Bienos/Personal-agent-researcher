@@ -1,6 +1,6 @@
 import { useApi } from "../../lib/api";
 import { fmtDate } from "../../lib/format";
-import { Badge, Note, Q } from "../../components/ui";
+import { Badge, Note, Q, Tag } from "../../components/ui";
 import { Json, KV, List, METRIC_LABEL, Section, SUITE_LABEL, label } from "./shared";
 
 /** Full, reproducible task definition: setup/fixtures, steps, expected outcome, checker, metrics, controlled environment, versions. */
@@ -18,8 +18,8 @@ export function TaskDetail({ id }: { id: string }) {
               <Badge>{SUITE_LABEL[t.suite] ?? t.suite}</Badge>
               <Badge title={`spec hash ${t.spec_hash}`}>v{t.version}</Badge>
               <Badge>focus: {METRIC_LABEL[t.metric_focus] ?? t.metric_focus}</Badge>
-              {t.sensitive && <Badge color="#f87171" title="Runs only with an executor that keeps every call inside the controlled environment">sensitive</Badge>}
-              {t.longitudinal && <Badge color="#a78bfa">multi-session</Badge>}
+              {t.sensitive && <Tag tone="neg" title="Runs only with an executor that keeps every call inside the controlled environment">sensitive</Tag>}
+              {t.longitudinal && <Tag>multi-session</Tag>}
               <Badge>{s.trials ?? t.trials} trials / run</Badge>
             </div>
             <div className="text-dim font-mono text-[11.5px]">{t.id} · catalogue {s.catalogue_version} · spec {t.spec_hash}</div>

@@ -1,7 +1,7 @@
 import { Compass, Edit3, HelpCircle, Map, Plus, Scale } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Badge, Button, Card, Empty, Input, Note, PageHeader, Q, Select, StatusPill, Tabs, Textarea } from "../components/ui";
+import { Badge, Button, Card, Empty, Input, Note, PageHeader, Q, Select, StatusPill, Tabs, Tag, Textarea, type Tone } from "../components/ui";
 import { ExportButton } from "../components/Actions";
 import { qs, useApi, useApiMutation } from "../lib/api";
 import { DOMAIN_LABEL, fmtDate, pct, STATUS_META } from "../lib/format";
@@ -10,7 +10,7 @@ import { safeHref } from "../lib/format";
 
 type TabId = "questions" | "journal" | "positioning" | "roadmap";
 const DSTATUS = ["proposed", "accepted", "rejected", "superseded", "reviewed"] as const;
-const DSTATUS_COLOR: Record<string, string> = { proposed: "#0284c7", accepted: "#16a34a", rejected: "#dc2626", superseded: "#78716c", reviewed: "#7c3aed" };
+const DSTATUS_TONE: Record<string, Tone> = { proposed: "gap", accepted: "pos", rejected: "neg", superseded: "mid", reviewed: "soft" };
 
 type Draft = {
   title: string; context: string; decision: string; alternatives: string; evidence: string; counter_evidence: string;
@@ -49,7 +49,7 @@ function QCard({ n, q, to, toLabel, children, loading, error }: { n: number; q: 
   return (
     <Card title={<span className="flex items-start gap-2"><span className="num text-faint">{String(n).padStart(2, "0")}</span>{q}</span>}
       actions={<Link to={to} className="text-[12px] whitespace-nowrap">{toLabel} →</Link>}>
-      {loading ? <div className="skeleton h-16" /> : error ? <div className="text-red-500 text-[12px]">Could not load: {String((error as any)?.message ?? error)}</div> : children}
+      {loading ? <div className="skeleton h-16" /> : error ? <div className="text-neg text-[12px]">Could not load: {String((error as any)?.message ?? error)}</div> : children}
     </Card>
   );
 }
@@ -114,7 +114,7 @@ function Questions({ onLog }: { onLog: (d: Draft) => void }) {
             {[...(evo.data?.convergence ?? [])].sort((a: any, b: any) => b.share - a.share).slice(0, 6).map((c: any) => (
               <li key={c.domain} className="flex justify-between gap-2 items-center">
                 <span>{DOMAIN_LABEL[c.domain] ?? c.domain}</span>
-                <span className="flex items-center gap-1.5"><span className="num text-faint">{pct(c.share)} of {c.profiled}</span><Badge color={c.signal === "differentiating" ? "#16a34a" : "#d97706"}>{c.signal}</Badge></span>
+                <span className="flex items-center gap-1.5"><span className="num text-faint">{pct(c.share)} of {c.profiled}</span><Tag tone={c.signal === "differentiating" ? "pos" : "mid"}>{c.signal}</Tag></span>
               </li>
             ))}
           </ul>
@@ -240,7 +240,7 @@ function Journal({ onEdit }: { onEdit: (id: number | null, d: Draft) => void }) 
           return (
             <div className="space-y-3">
               {list.map((x) => (
-                <Card key={x.id} title={<span className="flex flex-wrap items-center gap-2">{x.title}<Badge color={DSTATUS_COLOR[x.status]}>{x.status}</Badge></span>}
+                <Card key={x.id} title={<span className="flex flex-wrap items-center gap-2">{x.title}<Tag tone={DSTATUS_TONE[x.status] ?? "mid"}>{x.status}</Tag></span>}
                   subtitle={`#${x.id} · updated ${fmtDate(x.updated_at)}${x.review_at ? ` · review ${fmtDate(x.review_at)}` : ""}${x.confidence !== null && x.confidence !== undefined ? ` · confidence ${pct(x.confidence)}` : ""}`}
                   actions={<Button size="sm" onClick={() => onEdit(x.id, toDraft(x))}><Edit3 size={12} />Edit</Button>}>
                   <div className="grid md:grid-cols-2 gap-x-6 gap-y-3 text-[12.5px]">
@@ -332,7 +332,7 @@ function DecisionForm({ id, initial, onDone }: { id: number | null; initial: Dra
         <L label="Review date"><Input type="date" value={f.review_at} onChange={set("review_at")} className="w-full" /></L>
         <L label="Outcome" wide><Textarea rows={2} value={f.outcome} onChange={set("outcome")} placeholder="Fill in when reviewing: what actually happened vs. success criteria" /></L>
       </div>
-      {localErr && <div role="alert" className="text-[12px] text-red-500">{localErr}</div>}
+      {localErr && <div role="alert" className="text-[12px] text-neg">{localErr}</div>}
       <MutationError error={m.error} />
       <div className="flex justify-end gap-2">
         <Button onClick={onDone}>Cancel</Button>
@@ -372,7 +372,7 @@ function Positioning() {
         {ids.map((i) => (
           <span key={i} className="inline-flex items-center gap-1 border border-line rounded-lg px-2 py-0.5 text-[12px]">
             {(prods.data ?? []).find((p) => p.slug === i)?.name ?? i}
-            <button aria-label={`Remove ${i}`} className="text-faint hover:text-red-500" onClick={() => setIds(ids.filter((x) => x !== i))}>×</button>
+            <button aria-label={`Remove ${i}`} className="text-faint hover:text-neg" onClick={() => setIds(ids.filter((x) => x !== i))}>×</button>
           </span>
         ))}
         {ids.length < 5 && (
@@ -400,7 +400,7 @@ function Positioning() {
                     {domains.map((d) => (
                       <tr key={d}>
                         <td className="text-dim">{DOMAIN_LABEL[d] ?? d}</td>
-                        <td>{doddyDomain[d] ? <span className="inline-flex items-center gap-1"><StatusPill status={doddyDomain[d].status} /><span className="num text-faint text-[11px]">{doddyDomain[d].n}</span>{gapCount[d] ? <Badge color="#dc2626" title="missing capabilities in this domain">{gapCount[d]} gap{gapCount[d] > 1 ? "s" : ""}</Badge> : null}</span> : <span className="text-faint text-[12px]">no record</span>}</td>
+                        <td>{doddyDomain[d] ? <span className="inline-flex items-center gap-1"><StatusPill status={doddyDomain[d].status} /><span className="num text-faint text-[11px]">{doddyDomain[d].n}</span>{gapCount[d] ? <Tag tone="neg" title="missing capabilities in this domain">{gapCount[d]} gap{gapCount[d] > 1 ? "s" : ""}</Tag> : null}</span> : <span className="text-faint text-[12px]">no record</span>}</td>
                         {comps.map((c) => {
                           const x = c.attrs?.domains?.[d];
                           return <td key={c.id}>{x ? <span className="inline-flex items-center gap-1"><StatusPill status={x.status} /><span className="num text-faint text-[11px]" title={Object.entries(x.counts ?? {}).map(([k, v]) => `${k}: ${v}`).join(", ")}>{Object.values<number>(x.counts ?? {}).reduce((a, b) => a + b, 0)}</span></span> : <span className="text-faint text-[12px]">unknown</span>}</td>;

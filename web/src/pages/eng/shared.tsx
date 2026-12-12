@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { Check, Copy } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Badge, Button } from "../../components/ui";
+import { Button, Tag, type Tone } from "../../components/ui";
 
 /** Shared pieces for the Evaluation Lab and Engineering Proposals workspaces. */
 
@@ -31,30 +31,18 @@ export const METRIC_LABEL: Record<string, string> = {
 /** Metrics where a lower value is better (used only to colour the value, never to rank products). */
 export const LOWER_IS_BETTER = new Set(["false_completion"]);
 
-export const VERDICT_COLOR: Record<string, string> = {
-  build: "#38bdf8",
-  improve: "#34d399",
-  simplify: "#a78bfa",
-  remove: "#f87171",
-  investigate: "#fbbf24",
-};
-
-export const STATUS_COLOR: Record<string, string> = {
-  proposed: "#94a3b8",
-  accepted: "#38bdf8",
-  in_progress: "#fbbf24",
-  done: "#34d399",
-  rejected: "#f87171",
-};
+/** Blue is for what to add or keep, red for what to take out, gray for neutral, striped for "not settled yet". */
+export const VERDICT_TONE: Record<string, Tone> = { build: "pos", improve: "soft", simplify: "mid", remove: "neg", investigate: "gap" };
+export const STATUS_TONE: Record<string, Tone> = { proposed: "mid", accepted: "soft", in_progress: "gap", done: "pos", rejected: "neg" };
 
 export const label = (s?: string | null) => (s ?? "").replace(/_/g, " ");
 
 export function VerdictPill({ verdict }: { verdict: string }) {
-  return <Badge color={VERDICT_COLOR[verdict] ?? "#94a3b8"}>{verdict}</Badge>;
+  return <Tag tone={VERDICT_TONE[verdict] ?? "mid"}>{verdict}</Tag>;
 }
 
 export function ProposalStatusPill({ status }: { status: string }) {
-  return <Badge color={STATUS_COLOR[status] ?? "#94a3b8"}>{label(status)}</Badge>;
+  return <Tag tone={STATUS_TONE[status] ?? "mid"}>{label(status)}</Tag>;
 }
 
 export const fmtRate = (v?: number | null) => (v === null || v === undefined ? "—" : `${(v * 100).toFixed(1)}%`);
@@ -71,7 +59,7 @@ export function RateValue({ r, metric, compact }: { r?: Rate | null; metric?: st
     <div className={clsx("min-w-[9rem]", compact && "min-w-[7rem]")} title={r.formula}>
       <div className="flex items-baseline gap-1.5 flex-wrap">
         <span className={clsx("num font-semibold", compact ? "text-[13px]" : "text-[15px]",
-          lowerBetter ? (r.value > 0 ? "text-amber-500" : "") : "")}>{fmtRate(r.value)}</span>
+          lowerBetter && r.value > 0 && "text-neg")}>{fmtRate(r.value)}</span>
         {r.k !== undefined && <span className="num text-[11px] text-faint">{r.k}/{r.n}</span>}
         {r.small_sample && <SmallSample n={r.n} />}
       </div>
@@ -83,16 +71,16 @@ export function RateValue({ r, metric, compact }: { r?: Rate | null; metric?: st
 }
 
 export function SmallSample({ n }: { n: number }) {
-  return <Badge color="#f59e0b" title={`Fewer than 20 observations (n = ${n}): the interval is wide and the value can move a lot with more runs.`}>small sample</Badge>;
+  return <Tag tone="gap" title={`Fewer than 20 observations (n = ${n}): the interval is wide and the value can move a lot with more runs.`}>small sample</Tag>;
 }
 
 /** Horizontal 0–100% track showing the Wilson 95% interval and the point estimate. */
 export function IntervalBar({ low, high, value }: { low: number; high: number; value: number }) {
   return (
     <div className="mt-1">
-      <div className="relative h-1.5 bg-panel2 rounded-full" aria-hidden>
-        <div className="absolute h-full rounded-full bg-accent/40" style={{ left: `${low * 100}%`, width: `${Math.max(0.5, (high - low) * 100)}%` }} />
-        <div className="absolute -top-0.5 h-2.5 w-0.5 bg-accent" style={{ left: `calc(${value * 100}% - 1px)` }} />
+      <div className="relative h-1.5 rounded-full" style={{ background: "var(--line)" }} aria-hidden>
+        <div className="absolute h-full rounded-full" style={{ left: `${low * 100}%`, width: `${Math.max(0.5, (high - low) * 100)}%`, background: "color-mix(in srgb, var(--viz) 38%, transparent)" }} />
+        <div className="absolute -top-0.5 h-2.5 w-0.5" style={{ left: `calc(${value * 100}% - 1px)`, background: "var(--viz)" }} />
       </div>
       <div className="num text-[10.5px] text-faint mt-0.5">95% CI {fmtRate(low)} – {fmtRate(high)}</div>
     </div>

@@ -1,14 +1,15 @@
 import { FlaskConical } from "lucide-react";
 import { useState } from "react";
 import { ExportButton } from "../../components/Actions";
-import { Badge, Button, Card, Empty, Input, Note, Q, SourceLink, Stat, Textarea } from "../../components/ui";
+import { Button, Card, Empty, Input, Note, Q, SourceLink, Tag, Textarea, type Tone } from "../../components/ui";
+import { Dot, Fig } from "../../components/viz";
 import { useApi, useApiMutation } from "../../lib/api";
 import { fmtDate, pct } from "../../lib/format";
 import { ProductSelect, useProducts } from "./ProductPicker";
 import { Field, Table } from "./shared";
 
 const OUTCOMES = ["success", "trusted_success", "partial", "failure", "false_completion", "blocked"] as const;
-const OUTCOME_COLOR: Record<string, string> = { success: "#22c55e", trusted_success: "#16a34a", partial: "#d97706", failure: "#ef4444", false_completion: "#be123c", blocked: "#64748b" };
+const OUTCOME_TONE: Record<string, Tone> = { success: "pos", trusted_success: "pos", partial: "soft", failure: "neg", false_completion: "neg", blocked: "mid" };
 
 export function EvalLab() {
   const q = useApi<any>("/api/evallab");
@@ -26,11 +27,11 @@ export function EvalLab() {
     <Q q={q} rows={8}>
       {(d) => (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Stat label="Task definitions" value={d.tasks.length} hint={`${d.tasks.filter((t: any) => t.sensitive).length} sensitive · ${d.tasks.filter((t: any) => t.longitudinal).length} longitudinal`} />
-            <Stat label="Recorded runs" value={d.summary.runs} tone={d.summary.runs ? undefined : "warn"} />
-            <Stat label="Products tested" value={d.summary.metrics.length} />
-            <Stat label="Longitudinal series" value={Object.keys(d.summary.longitudinal).length} hint="product×task with >1 run" />
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-5" data-testid="evallab-figs">
+            <Fig n={d.tasks.length} label="task definitions" hint={`${d.tasks.filter((t: any) => t.sensitive).length} sensitive · ${d.tasks.filter((t: any) => t.longitudinal).length} longitudinal`} />
+            <Fig n={d.summary.runs} label="recorded runs" hint={d.summary.runs ? undefined : "nothing measured yet"} />
+            <Fig n={d.summary.metrics.length} label="products tested" />
+            <Fig n={Object.keys(d.summary.longitudinal).length} label="longitudinal series" hint="product × task with more than one run" />
           </div>
           <Note>{d.summary.note}</Note>
 
@@ -51,7 +52,7 @@ export function EvalLab() {
                         <td className="num">{m.interventions_per_task}</td>
                         <td className="num">{m.mean_latency_s ?? "—"}{m.mean_latency_s !== null && "s"}</td>
                         <td className="num">{m.cost_per_success_usd ?? "—"}</td>
-                        <td>{m.small_sample && <Badge color="#d97706" title="Fewer than 20 runs — rates are unstable">small sample (n&lt;20)</Badge>}</td>
+                        <td>{m.small_sample && <Tag tone="gap" title="Fewer than 20 runs — rates are unstable">small sample (n&lt;20)</Tag>}</td>
                       </tr>
                     ))}
                   </Table>
@@ -67,8 +68,8 @@ export function EvalLab() {
                       <td><div>{t.prompt}</div><div className="text-dim text-[11.5px]">✓ {t.success_criteria}</div>
                         {t.environment && <div className="text-faint text-[11px]">env: {t.environment}</div>}</td>
                       <td><div className="flex flex-wrap gap-1">
-                        {!!t.sensitive && <Badge color="#dc2626" title="Involves real accounts, money or personal data — run in a sandbox">sensitive</Badge>}
-                        {!!t.longitudinal && <Badge color="#7c3aed" title="Repeat over time to observe drift">longitudinal</Badge>}
+                        {!!t.sensitive && <Tag tone="neg" title="Involves real accounts, money or personal data — run in a sandbox">sensitive</Tag>}
+                        {!!t.longitudinal && <Tag title="Repeat over time to observe drift">longitudinal</Tag>}
                       </div></td>
                     </tr>
                   ))}
@@ -83,7 +84,7 @@ export function EvalLab() {
                         <td className="num whitespace-nowrap">{fmtDate(r.run_at)}</td>
                         <td>{r.task_id}</td>
                         <td>{pname(r.product_id)}{r.product_version && <span className="text-faint"> {r.product_version}</span>}</td>
-                        <td><Badge color={OUTCOME_COLOR[r.outcome]}>{r.outcome.replace(/_/g, " ")}</Badge></td>
+                        <td><Tag tone={OUTCOME_TONE[r.outcome] ?? "mid"}>{r.outcome.replace(/_/g, " ")}</Tag></td>
                         <td className="num">{r.interventions}</td>
                         <td>{r.failure_modes?.join(", ")}</td>
                         <td><SourceLink url={r.evidence_url} /></td>
@@ -141,8 +142,8 @@ export function EvalLab() {
                 <Field label="Operator"><Input value={f.operator} onChange={(e) => setF({ ...f, operator: e.target.value })} placeholder="who ran it" /></Field>
                 <Field label="Notes"><Textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
                 <Field label="Evidence URL"><Input type="url" value={f.evidence_url} onChange={(e) => setF({ ...f, evidence_url: e.target.value })} placeholder="recording, transcript, screenshot…" /></Field>
-                {add.error && <div className="text-red-500 text-[12px]">{add.error.message}</div>}
-                {ok && <div className="text-emerald-500 text-[12px]">Run recorded.</div>}
+                {add.error && <div className="text-neg text-[12px]">{add.error.message}</div>}
+                {ok && <div className="text-dim text-[12px]"><Dot color="var(--viz)" /> Run recorded.</div>}
                 <Button type="submit" variant="primary" disabled={!valid || add.isPending}>Record run</Button>
               </form>
             </Card>

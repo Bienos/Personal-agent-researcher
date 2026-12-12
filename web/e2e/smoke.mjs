@@ -174,7 +174,7 @@ await pl.close();
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
 await page.waitForSelector('section[aria-label="Founder questions"]', { timeout: 15000 });
 check((await page.locator('section[aria-label="Founder questions"] h2').count()) === 6, "home answers six founder questions with evidence links");
-const CHART_ROUTES = { "/graph": [1], "/research-ops#prov": [1, "Provider yield"], "/doddy": [1] };
+const CHART_ROUTES = { "/graph": [1], "/research-ops#prov": [1, "Provider yield"] };
 for (const [key, [min, tab]] of Object.entries(CHART_ROUTES)) {
   const r = key.split("#")[0];
   const errs = [];
@@ -510,6 +510,49 @@ check((await page.locator("text=/statements/").count()) > 0, "consumer page show
   check(heroFiltered === String(kindWant), `Research Library: picking a kind narrows the documents to its ${kindWant}`);
 }
 
+// Evaluation Lab, Engineering Proposals, DODDY Engineering: figures and bars must agree with the API
+{
+  const heroNum = async (testid) => ((await page.locator(`[data-testid="${testid}"] .viz-rise`).first().textContent()) ?? "").replace(/[^0-9]/g, "");
+  const suites = await (await fetch(BASE + "/api/engineering/eval/suites")).json();
+  await page.goto(BASE + "/eval-lab", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="evallab-kpis"]', { timeout: 10000 });
+  const taskSum = suites.suites.reduce((a, s) => a + s.tasks, 0);
+  check((await heroNum("evallab-kpis")) === String(taskSum), `Evaluation Lab hero shows the catalogue's tasks (${taskSum})`);
+  const runSum = suites.suites.reduce((a, s) => a + s.runs, 0);
+  check((await page.locator('[data-testid="evallab-kpis"]').getByText(`${suites.suites.length}`, { exact: true }).count()) >= 1 && (runSum > 0 || (await page.locator('[data-testid="evallab-kpis"]').getByText("no metric values yet").count()) === 1), `Evaluation Lab: ${runSum} recorded runs, and it says so when there are none`);
+
+  const props = await (await fetch(BASE + "/api/engineering/proposals?include_stale=true")).json();
+  const liveWant = props.proposals.filter((p) => !p.stale).length;
+  await page.goto(BASE + "/engineering", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="proposal-kpis"]', { timeout: 10000 });
+  check((await heroNum("proposal-kpis")) === String(liveWant), `Engineering Proposals hero shows the current proposals (${liveWant})`);
+  const vBtns = page.locator('[data-testid="proposal-verdicts"] button');
+  const vNums = (await vBtns.locator(".num").allTextContents()).map((t) => Number(t.trim()));
+  check(vNums.length === props.verdicts.length && vNums.reduce((a, b) => a + b, 0) === liveWant, `Engineering Proposals: verdict bars add up to the ${liveWant} current proposals`);
+  const topV = Math.max(...vNums);
+  for (let i = 0; i < vNums.length; i++) if (vNums[i] === topV) { await vBtns.nth(i).click(); break; }
+  await page.waitForTimeout(600);
+  const rowCount = await page.locator("main ul.divide-y > li").count();
+  check(rowCount === topV, `Engineering Proposals: picking the biggest verdict lists its ${topV} proposals (${rowCount})`);
+  await vBtns.nth(vNums.indexOf(topV)).click();
+
+  const dd = await (await fetch(BASE + "/api/doddy")).json();
+  await page.goto(BASE + "/doddy", { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="doddy-kpis"]', { timeout: 10000 });
+  const capN = dd.inventory.capabilities.length;
+  check((await heroNum("doddy-kpis")) === String(capN), `DODDY Engineering hero shows the capabilities (${capN})`);
+  check((await page.locator('[data-testid="repo-bars"] ul, [data-testid="repo-bars"] > div').count()) >= 3, "DODDY Engineering: three repo-snapshot bar charts are drawn");
+  await page.getByRole("tab", { name: /Capabilities/ }).click();
+  await page.waitForSelector('[data-testid="doddy-coverage"]', { timeout: 10000 });
+  const covN = Object.keys(dd.coverage ?? {}).length;
+  check((await page.locator('[data-testid="doddy-coverage"] li').count()) === covN, `DODDY Engineering: one coverage bar per domain (${covN})`);
+  await page.getByRole("tab", { name: /Limitations/ }).click();
+  await page.waitForSelector('[data-testid="risk-severity"]', { timeout: 10000 });
+  const riskWant = [dd.inventory.limitations ?? [], dd.inventory.tech_debt ?? [], dd.inventory.reliability_risks ?? []].map((x) => x.length);
+  const riskGot = (await page.locator('[data-testid="risk-severity"] li .num').allTextContents()).map((t) => Number(t.trim()));
+  check(JSON.stringify(riskGot) === JSON.stringify(riskWant), `DODDY Engineering: risk totals match the inventory (${riskWant.join(", ")})`);
+}
+
 // theme toggle persists
 const before = await page.evaluate(() => document.documentElement.dataset.theme);
 await page.getByRole("button", { name: /theme/i }).first().click();
@@ -565,7 +608,7 @@ await t.close();
 // mobile layout
 const m = await browser.newPage({ viewport: { width: 390, height: 844 } });
 // /open-source and /memory-lab hold tables with bookmark buttons: their hidden labels once made the whole page scroll sideways
-for (const r of ["/", "/open-source", "/memory-lab", "/failures", "/architecture", "/economics", "/benchmarks", "/library"]) {
+for (const r of ["/", "/open-source", "/memory-lab", "/failures", "/architecture", "/economics", "/benchmarks", "/library", "/eval-lab", "/engineering", "/doddy", "/strategy"]) {
   await m.goto(BASE + r, { waitUntil: "networkidle" });
   const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(overflow <= 2, `no horizontal overflow on mobile at ${r} (${overflow}px)`);

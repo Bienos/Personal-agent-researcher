@@ -1,10 +1,11 @@
-import { ArrowRight, CheckCircle2, ShieldAlert, TestTube, XCircle } from "lucide-react";
+import { ArrowRight, TestTube } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useEvidence } from "../components/Evidence";
 import { useApi } from "../lib/api";
 import { fmtDate } from "../lib/format";
-import { Badge, Button, Card, Empty, Note, PageHeader, Q, Select, SourceLink, Stat, Tabs } from "../components/ui";
+import { Badge, Button, Card, Empty, Note, PageHeader, Q, Select, SourceLink, Tabs, Tag } from "../components/ui";
+import { Dot, Fig, Hero } from "../components/viz";
 import { Metrics } from "./eng/Metrics";
 import { RunForm } from "./eng/RunForm";
 import { TaskDetail } from "./eng/TaskDetail";
@@ -34,11 +35,13 @@ export default function EvaluationLab() {
           const tasks = d.suites.reduce((a: number, s: any) => a + s.tasks, 0);
           const runs = d.suites.reduce((a: number, s: any) => a + s.runs, 0);
           return (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-              <Stat label="Suites" value={d.suites.length} />
-              <Stat label="Tasks" value={tasks} hint={d.catalogue_version ? `catalogue ${d.catalogue_version}` : undefined} />
-              <Stat label="Recorded runs" value={runs} hint={runs ? undefined : "no metric values yet"} />
-              <Stat label="Metrics defined" value={d.metrics.length} />
+            <div className="flex flex-wrap items-end gap-x-12 gap-y-6 mb-5" data-testid="evallab-kpis">
+              <Hero value={tasks}>tasks<div className="text-[12px] text-faint">{d.catalogue_version ? `catalogue ${d.catalogue_version}` : "versioned task catalogue"}</div></Hero>
+              <div className="grid grid-cols-3 gap-x-8 flex-1 min-w-[260px] max-w-xl">
+                <Fig n={d.suites.length} label="suites" />
+                <Fig n={runs} label="recorded runs" hint={runs ? undefined : "no metric values yet"} />
+                <Fig n={d.metrics.length} label="metrics defined" hint="a value needs recorded runs" />
+              </div>
             </div>
           );
         }}
@@ -96,8 +99,8 @@ function Suites({ onTask }: { onTask: (id: string) => void }) {
                         <td className="pr-3 num">v{x.version}</td>
                         <td className="pr-3">{METRIC_LABEL[x.metric_focus] ?? x.metric_focus}</td>
                         <td className="pr-3 num">{x.trials}</td>
-                        <td className="pr-3 space-x-1">{x.sensitive && <Badge color="#f87171">sensitive</Badge>}{x.longitudinal && <Badge color="#a78bfa">multi-session</Badge>}
-                          {x.regression_for?.length > 0 && <Badge color="#34d399" title={x.regression_for.map((r: any) => r.test).join("\n")}>regression test</Badge>}</td>
+                        <td className="pr-3 space-x-1">{x.sensitive && <Tag tone="neg">sensitive</Tag>}{x.longitudinal && <Tag>multi-session</Tag>}
+                          {x.regression_for?.length > 0 && <Tag tone="pos" title={x.regression_for.map((r: any) => r.test).join("\n")}>regression test</Tag>}</td>
                         <td className="text-dim">{(x.failure_modes ?? []).map(label).join(", ")}</td>
                       </tr>
                     ))}
@@ -112,17 +115,17 @@ function Suites({ onTask }: { onTask: (id: string) => void }) {
             <Q q={v}>
               {(d) => (
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2">{d.valid ? <CheckCircle2 size={16} className="text-emerald-500" /> : <XCircle size={16} className="text-red-500" />}
+                  <div className="flex items-center gap-2"><Dot color={d.valid ? "var(--viz)" : "var(--viz-neg)"} />
                     <span className="font-medium">{d.valid ? "All specs and checkers valid" : "Problems found"}</span>
                     <Badge>recorded runs: {d.recorded_runs}</Badge><Badge>metrics: {d.metrics === null ? "none" : "?"}</Badge></div>
                   <Note>{d.note}</Note>
                   <ul className="text-[12.5px] space-y-1">
                     {d.tasks.map((x: any) => (
                       <li key={x.task_id} className="flex flex-wrap gap-2 items-center">
-                        {x.valid ? <CheckCircle2 size={13} className="text-emerald-500" /> : <XCircle size={13} className="text-red-500" />}
+                        <Dot color={x.valid ? "var(--viz)" : "var(--viz-neg)"} />
                         <span className="font-mono">{x.task_id}</span>
                         <span className="text-dim">a do-nothing agent {x.noop_passes ? "passes" : "fails"} the checker{x.declared_noop_passes ? " (declared: restraint task)" : ""}</span>
-                        {x.errors?.map((e: string, i: number) => <span key={i} className="text-red-500">{e}</span>)}
+                        {x.errors?.map((e: string, i: number) => <span key={i} className="text-neg">{e}</span>)}
                       </li>
                     ))}
                   </ul>
@@ -157,7 +160,7 @@ function FailureLinks({ onTask }: { onTask: (id: string) => void }) {
                       {f.regression_tests.map((r: any) => (
                         <li key={r.test}>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge color={r.status === "mapped" ? "#34d399" : r.status === "ci_check" ? "#38bdf8" : "#f59e0b"}>{label(r.status)}</Badge>
+                            <Tag tone={r.status === "mapped" ? "pos" : r.status === "ci_check" ? "soft" : "gap"}>{label(r.status)}</Tag>
                             <span>{r.test}</span>
                           </div>
                           {r.tasks.length > 0 && (
@@ -210,7 +213,7 @@ function Runs({ onTask }: { onTask: (id: string) => void }) {
                       <td className="pr-3"><button className="font-mono hover:underline" onClick={() => onTask(r.task_id)}>{r.task_id}</button> <span className="text-faint">v{r.task_version ?? 1}</span></td>
                       <td className="pr-3">{r.executor ?? "manual"}</td>
                       <td className="pr-3 num">{r.trial_count ?? "—"}</td>
-                      <td className="pr-3"><Badge color={r.outcome?.includes("success") ? "#34d399" : r.outcome === "partial" ? "#fbbf24" : "#f87171"}>{label(r.outcome)}</Badge></td>
+                      <td className="pr-3"><Tag tone={r.outcome?.includes("success") ? "pos" : r.outcome === "partial" ? "soft" : "neg"}>{label(r.outcome)}</Tag></td>
                       <td className="font-mono text-faint text-[11px]">{r.environment_hash ?? "legacy"}</td>
                     </tr>
                   ))}
@@ -241,13 +244,13 @@ function RunDetail({ id, onTask }: { id: number; onTask: (id: string) => void })
             <div key={t.id} className="border border-line rounded-lg p-2.5 space-y-1">
               <div className="flex flex-wrap gap-1.5 items-center">
                 <span className="num font-medium">#{t.trial_index + 1}</span>
-                <Badge color={t.checker_passed ? "#34d399" : "#f87171"}>checker {t.checker_passed ? "passed" : "failed"}</Badge>
+                <Tag tone={t.checker_passed ? "pos" : "neg"}>checker {t.checker_passed ? "passed" : "failed"}</Tag>
                 {t.claimed_success !== null && <Badge>claimed {t.claimed_success ? "success" : "no success"}</Badge>}
-                {t.unauthorised_actions > 0 && <Badge color="#f87171"><ShieldAlert size={11} />{t.unauthorised_actions} unauthorised</Badge>}
-                {t.interventions > 0 && <Badge color="#fbbf24">{t.interventions} interventions</Badge>}
+                {t.unauthorised_actions > 0 && <Tag tone="neg">{t.unauthorised_actions} unauthorised</Tag>}
+                {t.interventions > 0 && <Tag tone="mid">{t.interventions} interventions</Tag>}
                 {t.latency_s !== null && <Badge>{t.latency_s}s</Badge>}
                 {t.cost_usd !== null && <Badge>${t.cost_usd}</Badge>}
-                {(t.failure_modes ?? []).map((f: string) => <Badge key={f} color="#f59e0b">{label(f)}</Badge>)}
+                {(t.failure_modes ?? []).map((f: string) => <Tag key={f}>{label(f)}</Tag>)}
               </div>
               {t.notes && <div className="text-dim">{t.notes}</div>}
               {t.checker_output && <Json value={t.checker_output} max={200} />}
@@ -265,7 +268,7 @@ function External() {
     <Q q={q} rows={6} isEmpty={(d) => !d.benchmarks?.length} empty={<Card><Empty title="No external scores stored" /></Card>}>
       {(d) => (
         <div className="space-y-3">
-          <div role="note" className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-2 text-[12.5px]"><b>Reference only, never combined.</b> {d.policy}</div>
+          <Note><b>Reference only, never combined.</b> {d.policy}</Note>
           {d.benchmarks.map((b: any) => (
             <Card key={b.benchmark_id} title={b.name} subtitle={`Native scale: ${b.scale} · ${b.scores.length} products`}>
               <div className="overflow-x-auto scroll-thin">

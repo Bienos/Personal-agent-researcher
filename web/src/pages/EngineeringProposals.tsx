@@ -1,11 +1,12 @@
-import { GitPullRequest, RefreshCw, ScanSearch, ShieldAlert } from "lucide-react";
+import { GitPullRequest, RefreshCw, ScanSearch } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useApi, useApiMutation, qs } from "../lib/api";
-import { Badge, Button, Card, Empty, Note, PageHeader, Q, Select, Tabs } from "../components/ui";
+import { Badge, Button, Card, Empty, Note, PageHeader, Q, Select, Tabs, Tag } from "../components/ui";
+import { Hero, PickBars } from "../components/viz";
 import { ProposalDetail } from "./eng/ProposalDetail";
 import { Maturity, Patterns, RepoScan } from "./eng/RepoViews";
-import { ProposalStatusPill, VERDICT_COLOR, VerdictPill, label } from "./eng/shared";
+import { ProposalStatusPill, VERDICT_TONE, VerdictPill, label } from "./eng/shared";
 
 type Tab = "proposals" | "repo" | "maturity" | "patterns";
 
@@ -62,8 +63,20 @@ function Proposals({ selected, onSelect }: { selected: string | null; onSelect: 
     for (const p of all.data?.proposals ?? []) if (!p.stale) c[p.verdict] = (c[p.verdict] ?? 0) + 1;
     return c;
   }, [all.data]);
+  const verdicts: string[] = all.data?.verdicts ?? [];
+  const live = Object.values(counts).reduce((a, b) => a + b, 0);
+  const TONE_FILL: Record<string, string> = { pos: "var(--viz)", soft: "var(--viz-soft)", mid: "var(--viz-gray)", neg: "var(--viz-neg)" };
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {all.data && (
+        <div className="grid lg:grid-cols-[auto_1fr] gap-x-12 gap-y-4 items-center" data-testid="proposal-kpis">
+          <Hero value={live}>current proposals<div className="text-[12px] text-faint">{(all.data.proposals ?? []).length - live} stale, kept for history</div></Hero>
+          <div data-testid="proposal-verdicts" className="max-w-xl">
+            <PickBars wide="9rem" active={verdict} onPick={(k) => setVerdict(verdict === k ? "" : k)}
+              items={verdicts.map((v) => ({ key: v, label: v, value: counts[v] ?? 0, ...(VERDICT_TONE[v] === "gap" ? { hatch: true } : { color: TONE_FILL[VERDICT_TONE[v] ?? "mid"] }) }))} />
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2 items-center">
         <Select label="Verdict" value={verdict} onChange={setVerdict} options={[{ value: "", label: "All verdicts" }, ...(all.data?.verdicts ?? []).map((v: string) => ({ value: v, label: `${v} (${counts[v] ?? 0})` }))]} />
         <Select label="Status" value={status} onChange={setStatus} options={[{ value: "", label: "All statuses" }, ...(all.data?.statuses ?? []).map((s: string) => ({ value: s, label: label(s) }))]} />
@@ -82,8 +95,7 @@ function Proposals({ selected, onSelect }: { selected: string | null; onSelect: 
                   {items.map((p: any) => (
                     <li key={p.id}>
                       <button onClick={() => onSelect(p.id)} aria-current={cur === p.id}
-                        className={`w-full text-left px-3 py-2 hover:bg-panel2 ${cur === p.id ? "bg-accent-soft" : ""}`}
-                        style={{ borderLeft: `3px solid ${VERDICT_COLOR[p.verdict] ?? "transparent"}` }}>
+                        className={`w-full text-left px-3 py-2 hover:bg-panel2 ${cur === p.id ? "bg-accent-soft" : ""}`}>
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-[13px] font-medium leading-snug">{p.title}</span>
                           <span className="num text-[11.5px] text-faint shrink-0">{p.score ?? "—"}</span>
@@ -91,8 +103,8 @@ function Proposals({ selected, onSelect }: { selected: string | null; onSelect: 
                         <div className="flex flex-wrap gap-1 mt-1 items-center">
                           <VerdictPill verdict={p.verdict} /><ProposalStatusPill status={p.status} />
                           {p.domain && <Badge>{label(p.domain)}</Badge>}
-                          {p.guarded && <Badge color="#f87171" title="Needs human confirmation to accept"><ShieldAlert size={10} />guarded</Badge>}
-                          {p.stale && <Badge color="#94a3b8">stale</Badge>}
+                          {p.guarded && <Tag tone="neg" title="Needs human confirmation to accept">guarded</Tag>}
+                          {p.stale && <Tag tone="mid">stale</Tag>}
                           <span className="text-[11px] text-faint">effort {p.effort?.estimate ?? "?"} (est.)</span>
                         </div>
                       </button>

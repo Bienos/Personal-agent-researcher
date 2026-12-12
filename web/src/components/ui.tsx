@@ -69,6 +69,17 @@ function Pill({ marker, children, title }: { marker: string | null; children: Re
   );
 }
 
+export type Tone = "pos" | "soft" | "mid" | "neg" | "gap";
+const TONE_MARK: Record<Tone, string> = { pos: "var(--viz)", soft: "var(--viz-soft)", mid: "var(--viz-gray)", neg: "var(--viz-neg)", gap: STRIPE };
+/** A neutral outline. The words carry the meaning; the optional marker adds direction (blue, red, gray) or firmness (striped = open or assumed). */
+export function Tag({ tone, mark, children, title, className }: { tone?: Tone; mark?: string; children: ReactNode; title?: string; className?: string }) {
+  return (
+    <span title={title} className={clsx("inline-flex items-center gap-1.5 rounded-md border border-line px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap", className)}>
+      {(mark || tone) && <Dot color={mark ?? TONE_MARK[tone!]} />}{children}
+    </span>
+  );
+}
+
 /** Capability status. Same four groups as the matrix: documented or observed is solid blue, partial or planned is light blue,
  *  stated as unsupported is gray, not stated is hatched. DODDY's own inventory statuses map the same way (missing is red: it is absent). */
 export function StatusPill({ status }: { status?: string | null }) {
@@ -200,10 +211,10 @@ export function SourceLink({ url, label }: { url?: string | null; label?: string
   return <a href={href} target="_blank" rel="noopener noreferrer" className="hover:underline text-[12px] break-all">{label ?? h} ↗</a>;
 }
 
-export function Bar({ value, max = 1, color = "var(--accent)" }: { value: number; max?: number; color?: string }) {
+export function Bar({ value, max = 1, color = "var(--viz)" }: { value: number; max?: number; color?: string }) {
   const w = Math.max(0, Math.min(100, (value / (max || 1)) * 100));
   return (
-    <div className="h-1.5 bg-panel2 rounded-full overflow-hidden w-full" aria-hidden>
+    <div className="h-1.5 rounded-full overflow-hidden w-full" style={{ background: "var(--line)" }} aria-hidden>
       <div className="h-full rounded-full" style={{ width: `${w}%`, background: color }} />
     </div>
   );

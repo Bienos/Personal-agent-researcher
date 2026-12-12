@@ -1,9 +1,9 @@
-import { FileText, Link2, ShieldAlert } from "lucide-react";
+import { FileText, Link2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, useApi, useApiMutation } from "../../lib/api";
 import { fmtDate } from "../../lib/format";
-import { Badge, Button, Card, Note, Q, SourceLink, Textarea } from "../../components/ui";
+import { Badge, Button, Card, Note, Q, SourceLink, Tag, Textarea } from "../../components/ui";
 import { CopyButton, KV, List, Path, ProposalStatusPill, Section, VerdictPill, label } from "./shared";
 import { safeHref } from "../../lib/format";
 
@@ -26,8 +26,8 @@ function Body({ p }: { p: any }) {
           {p.domain && <Badge>{label(p.domain)}</Badge>}
           <Badge title={p.score_basis?.formula}>score {p.score ?? "—"}</Badge>
           <Badge title={p.effort?.scale}>effort {p.effort?.estimate ?? "?"} (estimate)</Badge>
-          {p.guarded && <Badge color="#f87171" title="Touches permissions, security or evaluation criteria: accepting it needs explicit human confirmation"><ShieldAlert size={11} />guarded</Badge>}
-          {p.stale && <Badge color="#94a3b8" title="The generator no longer produces this proposal from current evidence; kept for history">stale</Badge>}
+          {p.guarded && <Tag tone="neg" title="Touches permissions, security or evaluation criteria: accepting it needs explicit human confirmation">guarded</Tag>}
+          {p.stale && <Tag tone="mid" title="The generator no longer produces this proposal from current evidence; kept for history">stale</Tag>}
           <Badge>{p.origin}{p.generator_version ? ` v${p.generator_version}` : ""}</Badge>
           {p.commit_sha && <Badge title={p.commit_sha}>commit {String(p.commit_sha).slice(0, 8)}</Badge>}
         </div>
@@ -173,7 +173,7 @@ function StatusControls({ p }: { p: any }) {
         ))}
         <Button size="sm" variant="ghost" disabled={!note.trim() || addNote.isPending} onClick={() => addNote.mutate({ note } as any, { onSuccess: () => setNote("") })}>Add note only</Button>
       </div>
-      {status.error && <div role="alert" className="text-red-500 text-[12.5px]">{status.error.status === 409 ? "Needs human confirmation: " : ""}{status.error.message}</div>}
+      {status.error && <div role="alert" className="text-neg text-[12.5px]">{status.error.status === 409 ? "Needs human confirmation: " : ""}{status.error.message}</div>}
       {p.decision_id && <Note>Linked decision #{p.decision_id} in the decision log.</Note>}
     </div>
   );
@@ -213,13 +213,13 @@ function RepoItem({ r }: { r: any }) {
   );
   if (r.inventory_gap) return <div><b>Inventory gap</b> {r.title} <span className="text-faint">({r.inventory_gap})</span></div>;
   if (!r.path && r.major_version_conflicts) return (
-    <div className="text-amber-500">Major-version conflicts: {(r.major_version_conflicts ?? []).map((c: any) => `${c.name} ${(c.majors ?? []).join("/")} (${(c.manifests ?? []).join(", ")})`).join("; ") || "none"}</div>
+    <div className="text-neg">Major-version conflicts: {(r.major_version_conflicts ?? []).map((c: any) => `${c.name} ${(c.majors ?? []).join("/")} (${(c.manifests ?? []).join(", ")})`).join("; ") || "none"}</div>
   );
   if (r.path) return (
     <div className="flex flex-wrap gap-1.5 items-baseline">
       <Path p={String(r.path)} />
       <span className="text-faint">{r.exists === false ? "missing at this commit" : "exists"}{r.loc ? ` · ${Number(r.loc).toLocaleString()} LOC` : ""}{r.in_largest_files ? " · among the largest files" : ""}</span>
-      {r.major_version_conflicts?.length > 0 && <span className="text-amber-500">major-version conflicts: {r.major_version_conflicts.map((c: any) => `${c.name} ${(c.majors ?? []).join("/")}`).join(", ")}</span>}
+      {r.major_version_conflicts?.length > 0 && <span className="text-neg">major-version conflicts: {r.major_version_conflicts.map((c: any) => `${c.name} ${(c.majors ?? []).join("/")}`).join(", ")}</span>}
     </div>
   );
   return <pre className="text-[11.5px] font-mono whitespace-pre-wrap">{JSON.stringify(r, null, 2)}</pre>;

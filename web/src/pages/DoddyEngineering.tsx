@@ -1,12 +1,13 @@
 import { AlertTriangle, ClipboardList, Code2, FileCode2, GitCommit, ListChecks, Wrench } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Chart } from "../components/Chart";
+import { buildSpread, CapLegend, CapSpread } from "../components/CapStatus";
 import { useEvidence } from "../components/Evidence";
-import { Badge, Button, Card, Empty, Input, Note, PageHeader, Q, Select, Stat, StatusPill, Tabs } from "../components/ui";
+import { Badge, Button, Card, Empty, Input, Note, PageHeader, Q, Select, StatusPill, Tabs, Tag } from "../components/ui";
+import { Dot, Fig, Hero, PickBars, SegBar } from "../components/viz";
 import { useApi } from "../lib/api";
-import { DOMAIN_LABEL, fmtDate, PALETTE, pct, STATUS_META } from "../lib/format";
-import { CopyButton, fmtNum, groupBy, KV, Modal, SectionTitle, SeverityBadge, TableWrap } from "./b/common";
+import { DOMAIN_LABEL, fmtDate, pct, STATUS_META } from "../lib/format";
+import { CopyButton, fmtNum, groupBy, KV, Modal, SectionTitle, SEVERITY_MARK, SeverityBadge, TableWrap } from "./b/common";
 
 type TabId = "overview" | "capabilities" | "risks" | "recommendations";
 const SEV_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -25,14 +26,16 @@ export default function DoddyEngineering() {
           const scan = d.scan ?? {};
           return (
             <div>
-              <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
-                <Stat label="Commit" value={<span className="text-lg">{String(d.commit ?? "").slice(0, 8) || "—"}</span>} hint={`analysed ${fmtDate(d.analysed_at)}`} />
-                <Stat label="Capabilities" value={inv.capabilities?.length ?? 0} hint={`${(inv.capabilities ?? []).filter((c: any) => c.status === "implemented").length} implemented`} />
-                <Stat label="Missing" value={inv.missing_capabilities?.length ?? 0} tone="warn" hint={`${(inv.missing_capabilities ?? []).filter((c: any) => c.priority === "high").length} high priority`} />
-                <Stat label="High-severity risks" tone="bad"
-                  value={[...(inv.limitations ?? []), ...(inv.tech_debt ?? []), ...(inv.reliability_risks ?? [])].filter((x: any) => x.severity === "high" || x.severity === "critical").length} />
-                <Stat label="Lines of code" value={fmtNum(Object.values(scan.lines_of_code ?? {}).reduce((a: number, b: any) => a + Number(b), 0) as number)} hint={`${fmtNum(scan.files)} files`} />
-                <Stat label="Test files" value={fmtNum(scan.test_files)} hint={`${scan.test_dirs?.length ?? 0} test roots`} />
+              <div className="space-y-5 mb-5" data-testid="doddy-kpis">
+                <Hero value={inv.capabilities?.length ?? 0}>DODDY capabilities
+                  <div className="text-[12px] text-faint">{(inv.capabilities ?? []).filter((c: any) => c.status === "implemented").length} implemented · commit <span className="num">{String(d.commit ?? "").slice(0, 8) || "—"}</span>, analysed {fmtDate(d.analysed_at)}</div>
+                </Hero>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-8 gap-y-5">
+                  <Fig n={inv.missing_capabilities?.length ?? 0} label="missing capabilities" hint={`${(inv.missing_capabilities ?? []).filter((c: any) => c.priority === "high").length} high priority`} />
+                  <Fig n={[...(inv.limitations ?? []), ...(inv.tech_debt ?? []), ...(inv.reliability_risks ?? [])].filter((x: any) => x.severity === "high" || x.severity === "critical").length} label="high-severity risks" hint="high or critical, analyst's judgement" />
+                  <Fig n={fmtNum(Object.values(scan.lines_of_code ?? {}).reduce((a: number, b: any) => a + Number(b), 0) as number)} label="lines of code" hint={`${fmtNum(scan.files)} files`} />
+                  <Fig n={fmtNum(scan.test_files)} label="test files" hint={`${scan.test_dirs?.length ?? 0} test roots`} />
+                </div>
               </div>
               <Tabs value={tab} onChange={setTab} tabs={[
                 { id: "overview", label: "Repo snapshot" },
@@ -73,26 +76,15 @@ function Overview({ d }: { d: any }) {
           <ul className="num text-[11.5px] space-y-0.5">{(inv.tests?.paths ?? []).map((p: string) => <li key={p}>{p}</li>)}</ul>
         </Card>
       </div>
-      <div className="grid lg:grid-cols-3 gap-4">
+      <div className="grid lg:grid-cols-3 gap-4" data-testid="repo-bars">
         <Card title="Lines of code by language" subtitle={`Scanned ${fmtDate(scan.scanned_at)}`}>
-          {loc.length ? <Chart height={260} ariaLabel="Lines of code by language" option={{
-            tooltip: { trigger: "item" },
-            series: [{ type: "pie", radius: ["40%", "72%"], data: loc.map(([k, v]) => ({ name: k, value: v })), label: { formatter: "{b}\n{d}%", fontSize: 10 } }],
-          }} /> : <Empty title="No scan data" />}
+          {loc.length ? <PickBars wide="7rem" valueW="3.5rem" fmt={(n) => n.toLocaleString()} items={loc.map(([k, v]) => ({ key: k, label: k, value: v }))} /> : <Empty title="No scan data" />}
         </Card>
         <Card title="Files by language">
-          {files.length ? <Chart height={260} ariaLabel="Files by language" option={{
-            tooltip: { trigger: "axis" }, xAxis: { type: "value" },
-            yAxis: { type: "category", data: files.map(([k]) => k), inverse: true },
-            series: [{ type: "bar", data: files.map(([, v]) => v), itemStyle: { color: PALETTE[1] }, barMaxWidth: 14 }],
-          }} /> : <Empty title="No scan data" />}
+          {files.length ? <PickBars wide="7rem" valueW="3.5rem" fmt={(n) => n.toLocaleString()} items={files.map(([k, v]) => ({ key: k, label: k, value: v }))} /> : <Empty title="No scan data" />}
         </Card>
-        <Card title="Top-level directories (files)">
-          {top.length ? <Chart height={260} ariaLabel="Files per top-level directory" option={{
-            tooltip: { trigger: "axis" }, xAxis: { type: "value" },
-            yAxis: { type: "category", data: top.map(([k]) => k), inverse: true, axisLabel: { fontSize: 10 } },
-            series: [{ type: "bar", data: top.map(([, v]) => v), itemStyle: { color: PALETTE[2] }, barMaxWidth: 12 }],
-          }} /> : <Empty title="No scan data" />}
+        <Card title="Top-level directories (files)" subtitle={`The ${top.length} largest`}>
+          {top.length ? <PickBars wide="8rem" valueW="3.5rem" fmt={(n) => n.toLocaleString()} items={top.map(([k, v]) => ({ key: k, label: k, value: v }))} /> : <Empty title="No scan data" />}
         </Card>
       </div>
       <div className="grid lg:grid-cols-2 gap-4">
@@ -161,21 +153,16 @@ function Capabilities({ d }: { d: any }) {
   return (
     <div className="space-y-4">
       <Card title="Competitor coverage vs DODDY, per domain"
-        subtitle="Bars: number of profiled competitors whose strongest record in the domain is independently observed / documented / limited. DODDY status is the strongest status in the inventory for that domain.">
+        subtitle="Per domain: how many profiled competitors have their strongest record documented or observed, partial or limited, or not stated. The table gives DODDY's own strongest status. Click a domain to filter the capabilities below.">
         {covDomains.length ? (
-          <div className="grid lg:grid-cols-[1fr_360px] gap-4">
-            <Chart height={Math.max(280, covDomains.length * 30 + 60)} ariaLabel="Competitor coverage per domain"
-              onEvents={{ click: (e: any) => { const dm = covDomains[e.dataIndex]; if (dm) setDomain(dm === domain ? "" : dm); } }}
-              option={{
-                tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-                legend: { top: 0 }, grid: { top: 30 },
-                xAxis: { type: "value", name: "competitors" },
-                yAxis: { type: "category", inverse: true, data: covDomains.map((k) => `${DOMAIN_LABEL[k] ?? k}  [DODDY: ${STATUS_META[doddyBest(k) ?? ""]?.label ?? "none"}]`), axisLabel: { fontSize: 10 } },
-                series: (["verified", "documented", "limited"] as const).map((s) => ({
-                  type: "bar", stack: "c", name: STATUS_META[s].label, itemStyle: { color: STATUS_META[s].color },
-                  data: covDomains.map((k) => (coverage[k]?.[s] ?? []).length), barMaxWidth: 16,
-                })),
-              }} />
+          <div className="grid lg:grid-cols-[minmax(0,1fr)_470px] gap-6">
+            <div data-testid="doddy-coverage">
+              <div className="mb-3"><CapLegend /></div>
+              <CapSpread rows={buildSpread(covDomains, Object.fromEntries(covDomains.map((k) => {
+                const c = coverage[k]; const v = c.verified?.length ?? 0, dd = c.documented?.length ?? 0, l = c.limited?.length ?? 0;
+                return [k, { verified: v, documented: dd, limited: l, unknown: Math.max(0, (c.total ?? 0) - v - dd - l) }];
+              })))} onPick={(dm) => setDomain(dm === domain ? "" : dm)} active={domain} pickHint="filter the capabilities below to this domain" />
+            </div>
             <TableWrap maxH="max-h-[420px]">
               <table className="data">
                 <thead><tr><th>Domain</th><th>DODDY</th><th className="text-right">Comp. share</th><th className="text-right">Gaps</th></tr></thead>
@@ -256,7 +243,7 @@ function CoverageBody({ c }: { c: any }) {
       {(["verified", "documented", "limited"] as const).map((s) => (
         <div key={s}>
           <SectionTitle>{STATUS_META[s].label} ({c[s]?.length ?? 0})</SectionTitle>
-          <div className="flex flex-wrap gap-1">{(c[s] ?? []).map((n: string) => <Badge key={n} color={STATUS_META[s].color}>{n}</Badge>)}</div>
+          <div className="flex flex-wrap gap-1">{(c[s] ?? []).map((n: string) => <Tag key={n} tone={s === "limited" ? "soft" : "pos"}>{n}</Tag>)}</div>
           {!(c[s] ?? []).length && <span className="text-faint text-[12px]">none</span>}
         </div>
       ))}
@@ -272,15 +259,31 @@ function Risks({ inv }: { inv: any }) {
   ];
   const all = sections.flatMap(([k, xs]) => xs.map((x) => ({ ...x, kind: k })));
   const sevCounts = (["critical", "high", "medium", "low"] as const).map((s) => sections.map(([, xs]) => xs.filter((x) => x.severity === s).length));
+  const maxTotal = Math.max(1, ...sections.map(([, xs]) => xs.length));
   return (
     <div className="space-y-4">
       <div className="grid lg:grid-cols-[1fr_1fr] gap-4">
-        <Card title="Severity by category">
-          <Chart height={200} ariaLabel="Risk severity by category" option={{
-            tooltip: { trigger: "axis", axisPointer: { type: "shadow" } }, legend: { top: 0 }, grid: { top: 30 },
-            xAxis: { type: "category", data: sections.map(([k]) => k) }, yAxis: { type: "value", minInterval: 1 },
-            series: (["critical", "high", "medium", "low"] as const).map((s, i) => ({ type: "bar", stack: "s", name: s, data: sevCounts[i], itemStyle: { color: { critical: "#b91c1c", high: "#dc2626", medium: "#d97706", low: "#0d9488" }[s] }, barMaxWidth: 40 })),
-          }} />
+        <Card title="Severity by category" subtitle="Bar length is the number of items; the segments are their severity. Severity is the analyst's judgement.">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11.5px] text-dim mb-3">
+            {(["critical", "high", "medium", "low"] as const).map((sv) => <span key={sv} className="flex items-center gap-1.5"><Dot color={SEVERITY_MARK[sv]} />{sv}</span>)}
+          </div>
+          <ul className="space-y-4" data-testid="risk-severity">
+            {sections.map(([k, xs], ci) => {
+              const counts = (["critical", "high", "medium", "low"] as const).map((sv, si) => ({ sv, n: sevCounts[si][ci] }));
+              const total = xs.length;
+              return (
+                <li key={k}>
+                  <div className="flex justify-between text-[13px] mb-1"><span>{k}</span><span className="num font-semibold">{total}</span></div>
+                  {total ? (
+                    <div style={{ width: `${(100 * total) / maxTotal}%` }}>
+                      <SegBar height={10} label={`${k}: ${counts.map((c) => `${c.n} ${c.sv}`).join(", ")}`} segs={counts.map((c) => ({ key: c.sv, value: c.n, color: SEVERITY_MARK[c.sv], title: `${c.n} ${c.sv}` }))} />
+                    </div>
+                  ) : <span className="block h-2.5 w-6 rounded-r border border-dashed border-faint" title="none recorded" />}
+                  <div className="text-[11.5px] text-faint mt-1">{counts.filter((c) => c.n).map((c) => `${c.n} ${c.sv}`).join(" · ") || "none recorded"}</div>
+                </li>
+              );
+            })}
+          </ul>
         </Card>
         <Card title={`Missing capabilities (${inv.missing_capabilities?.length ?? 0})`} pad={false}>
           <TableWrap maxH="max-h-[230px]">
@@ -353,7 +356,7 @@ function Recommendations({ commit }: { commit?: string }) {
                         <Badge title="confidence in the recommendation">conf. {r.confidence}</Badge>
                         <div className="w-28" title={`score ${r.score}`}>
                           <div className="num text-[12px] text-right">{r.score.toFixed(3)}</div>
-                          <div className="h-1.5 bg-panel2 rounded-full overflow-hidden"><div className="h-full bg-accent" style={{ width: `${(r.score / max) * 100}%` }} /></div>
+                          <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--line)" }}><div className="h-full" style={{ width: `${(r.score / max) * 100}%`, background: "var(--viz)" }} /></div>
                         </div>
                         <Button size="sm" onClick={() => setOpen(isOpen ? null : r.id)}><ListChecks size={12} />{isOpen ? "Hide" : "Details"}</Button>
                         <Button size="sm" variant="primary" onClick={() => setIssue({ id: r.id, title: r.title })}><ClipboardList size={12} />Draft GitHub issue</Button>

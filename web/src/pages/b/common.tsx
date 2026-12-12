@@ -1,25 +1,28 @@
 import clsx from "clsx";
 import { Check, Copy, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Badge } from "../../components/ui";
+import { Tag, type Tone } from "../../components/ui";
 
 /** Shared helpers for the B-set of workspace pages (architecture, memory lab, library, ops...). */
 
-export const SEVERITY_COLOR: Record<string, string> = {
-  critical: "#b91c1c", high: "#dc2626", medium: "#d97706", low: "#0d9488", info: "#64748b",
+/** Severity is ordinal and bad, so it is one red in four strengths (the word is always written); low and info are gray. */
+export const SEVERITY_MARK: Record<string, string> = {
+  critical: "var(--viz-neg)",
+  high: "color-mix(in srgb, var(--viz-neg) 70%, transparent)",
+  medium: "color-mix(in srgb, var(--viz-neg) 40%, transparent)",
+  low: "var(--viz-gray)",
+  info: "var(--viz-gray)",
 };
 
 export function SeverityBadge({ level, prefix }: { level?: string | null; prefix?: string }) {
   const l = (level ?? "unknown").toLowerCase();
-  return <Badge color={SEVERITY_COLOR[l] ?? "#64748b"}>{prefix ? `${prefix} ` : ""}{l}</Badge>;
+  return <Tag mark={SEVERITY_MARK[l]} tone={SEVERITY_MARK[l] ? undefined : "gap"}>{prefix ? `${prefix} ` : ""}{l}</Tag>;
 }
 
-export const JOB_STATUS_COLOR: Record<string, string> = {
-  queued: "#64748b", running: "#0284c7", succeeded: "#16a34a", failed: "#dc2626", cancelled: "#78716c", partial: "#d97706",
-};
+export const JOB_STATUS_TONE: Record<string, Tone> = { queued: "mid", running: "gap", succeeded: "pos", failed: "neg", cancelled: "mid", partial: "soft" };
 
 export function JobStatus({ status }: { status?: string | null }) {
-  return <Badge color={JOB_STATUS_COLOR[status ?? ""] ?? "#64748b"}>{status ?? "—"}</Badge>;
+  return <Tag tone={JOB_STATUS_TONE[status ?? ""] ?? "mid"}>{status ?? "—"}</Tag>;
 }
 
 /** Side drawer (right) with backdrop, Escape-to-close and an accessible label. */

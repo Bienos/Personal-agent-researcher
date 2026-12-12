@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Chart } from "../../components/Chart";
 import { useApi } from "../../lib/api";
 import { fmtDate } from "../../lib/format";
-import { Badge, Bar, Card, Empty, Note, Q, Select, SourceLink, Stat } from "../../components/ui";
+import { Badge, Bar, Card, Empty, Note, Q, Select, SourceLink, Tag } from "../../components/ui";
+import { Dot, Fig, Hero, MiniLine } from "../../components/viz";
 import { Json, KV, List, Path, Section, label } from "./shared";
 
 const noSnapshot = <Card><Empty title="No repository snapshot yet">Run “Scan repository” to analyse the read-only DODDY clone.</Empty></Card>;
@@ -29,15 +29,16 @@ export function RepoScan() {
                 Commit <span className="font-mono">{String(s.commit).slice(0, 12)}</span> ({fmtDate(sc.commit_date)}: {sc.commit_subject}) · branch {sc.branch} ·
                 snapshot #{s.id} stored {fmtDate(s.created_at)}, last verified {fmtDate(s.verified_at)} · scanner {s.scanner_version} · listing via {sc.listing}
               </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
-                <Stat label="Files" value={s.summary.files.toLocaleString()} />
-                <Stat label="Production LOC" value={s.summary.prod_loc.toLocaleString()} />
-                <Stat label="Test files" value={s.summary.test_files} />
-                <Stat label="Declared tests" value={s.summary.test_cases.toLocaleString()} hint="statically counted" />
-                <Stat label="Components" value={s.summary.components} />
-                <Stat label="Dependencies" value={s.summary.dependencies} />
-                <Stat label="CI jobs" value={s.summary.ci_jobs} />
-                <Stat label="Feature flags" value={s.summary.feature_flags} />
+              <div className="space-y-5" data-testid="repo-kpis">
+                <Hero value={s.summary.prod_loc.toLocaleString()}>lines of production code<div className="text-[12px] text-faint">{s.summary.files.toLocaleString()} files in the read-only scan</div></Hero>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-8 gap-y-5">
+                  <Fig n={s.summary.test_files} label="test files" />
+                  <Fig n={s.summary.test_cases.toLocaleString()} label="declared tests" hint="statically counted" />
+                  <Fig n={s.summary.components} label="components" />
+                  <Fig n={s.summary.dependencies} label="dependencies" />
+                  <Fig n={s.summary.ci_jobs} label="CI jobs" />
+                  <Fig n={s.summary.feature_flags} label="feature flags" />
+                </div>
               </div>
               <div className="grid lg:grid-cols-2 gap-4">
                 <Card title="Largest files" subtitle={`${sc.god_files?.count ?? 0} files over ${sc.god_files?.threshold_loc ?? "?"} LOC`}>
@@ -70,7 +71,7 @@ export function RepoScan() {
                   <Section title="All declared dependencies" count={(sc.dependencies ?? []).length}>
                     {(sc.dependencies ?? []).map((d: any, i: number) => (
                       <div key={i} className="flex flex-wrap gap-1.5 items-baseline"><span className="font-mono">{d.name}</span><span className="num text-dim">{d.spec}</span>
-                        <Badge color={d.pinned ? "#34d399" : "#f59e0b"}>{d.pinned ? "pinned" : "range"}</Badge><span className="text-faint">{d.manifest}</span></div>
+                        <Tag tone={d.pinned ? "pos" : "gap"}>{d.pinned ? "pinned" : "range"}</Tag><span className="text-faint">{d.manifest}</span></div>
                     ))}
                   </Section>
                 </Card>
@@ -90,8 +91,8 @@ export function RepoScan() {
             <div className="space-y-2 text-[12.5px]">
               <div className="flex flex-wrap gap-1.5">
                 <Badge>#{d.from ?? "—"} → #{d.to}</Badge>
-                {d.baseline && <Badge color="#94a3b8">baseline (first snapshot)</Badge>}
-                <Badge color={d.comparable ? "#34d399" : "#f59e0b"}>{d.comparable ? "comparable" : "not fully comparable"}</Badge>
+                {d.baseline && <Tag tone="mid">baseline (first snapshot)</Tag>}
+                <Tag tone={d.comparable ? "pos" : "gap"}>{d.comparable ? "comparable" : "not fully comparable"}</Tag>
               </div>
               {d.note && <Note>{d.note}</Note>}
               {!d.changes?.length ? <div className="text-faint">No changes recorded.</div> : (
@@ -112,7 +113,7 @@ export function RepoScan() {
           <Card title="Inventory verification" subtitle={v.note}>
             <div className="flex flex-wrap gap-1.5 mb-3">
               {Object.entries(v.evidence_classes ?? {}).map(([k, n]) => <Badge key={k}>{label(k)}: {String(n)}</Badge>)}
-              {Object.entries(v.counts ?? {}).map(([k, n]) => <Badge key={k} color={k === "contradiction" ? "#f87171" : "#f59e0b"}>{label(k)} findings: {String(n)}</Badge>)}
+              {Object.entries(v.counts ?? {}).map(([k, n]) => <Tag key={k} tone={k === "contradiction" ? "neg" : "gap"}>{label(k)} findings: {String(n)}</Tag>)}
             </div>
             {(v.findings ?? []).map((f: any, i: number) => (
               <Section key={i} title={`${label(f.kind)} · ${f.section}/${f.id} · ${f.field}`}>
@@ -128,8 +129,8 @@ export function RepoScan() {
                   <tr key={c.id} className="border-t border-line align-top">
                     <td className="py-1 pr-2">{c.name}<div className="font-mono text-[11px] text-faint">{c.id}</div></td>
                     <td className="pr-2">{label(c.inventory_status)}</td>
-                    <td className="pr-2"><Badge color={c.evidence_class === "code_and_tests" ? "#34d399" : c.evidence_class === "docs_only" ? "#f59e0b" : "#94a3b8"}>{c.label}</Badge>
-                      {c.missing_paths?.length > 0 && <div className="text-red-500 text-[11.5px]">missing: {c.missing_paths.join(", ")}</div>}</td>
+                    <td className="pr-2"><Tag tone={c.evidence_class === "code_and_tests" ? "pos" : c.evidence_class === "docs_only" ? "gap" : "mid"}>{c.label}</Tag>
+                      {c.missing_paths?.length > 0 && <div className="text-neg text-[11.5px]">missing: {c.missing_paths.join(", ")}</div>}</td>
                     <td className="num text-right">{c.wired_source_paths}/{c.source_paths}</td>
                   </tr>
                 ))}
@@ -153,20 +154,22 @@ export function Maturity() {
       {(m) => (
         <div className="space-y-4">
           <Note>{m.note} Overall = {m.overall_formula}.</Note>
-          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
-            <Stat label="Overall" value={m.overall ?? "—"} hint={`snapshot #${m.snapshot_id}`} />
-            {Object.entries(m.dimensions ?? {}).map(([k, d]: [string, any]) => (
-              <Stat key={k} label={label(k)} value={d.score ?? "—"} tone={d.score === null ? undefined : d.score >= 80 ? "good" : d.score < 60 ? "warn" : undefined} />
-            ))}
+          <div className="space-y-5" data-testid="maturity-kpis">
+            <Hero value={m.overall ?? "—"}>overall maturity, out of 100<div className="text-[12px] text-faint">snapshot #{m.snapshot_id} · analyst-weighted, not a benchmark</div></Hero>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-8 gap-y-5">
+              {Object.entries(m.dimensions ?? {}).map(([k, d]: [string, any]) => <Fig key={k} n={d.score ?? "—"} label={label(k)} />)}
+            </div>
           </div>
-          {m.history?.length > 1 && (
-            <Card title="Overall maturity over snapshots">
-              <Chart height={200} ariaLabel="Overall maturity by snapshot" option={{
-                tooltip: { trigger: "axis" }, xAxis: { type: "category", data: m.history.slice().reverse().map((h: any) => `#${h.id}`) },
-                yAxis: { type: "value", min: 0, max: 100 }, series: [{ type: "line", data: m.history.slice().reverse().map((h: any) => h.overall) }],
-              }} />
-            </Card>
-          )}
+          {m.history?.length > 1 && (() => {
+            const h = m.history.slice().reverse().filter((x: any) => x.overall !== null && x.overall !== undefined);
+            return h.length > 1 ? (
+              <Card title="Overall maturity over snapshots" subtitle="Each snapshot is one stored scan of the repository.">
+                <MiniLine title="Overall maturity" nowText={`latest ${h[h.length - 1].overall}`} xs={h.map((x: any) => Number(x.id))} ys={h.map((x: any) => Number(x.overall))}
+                  now={{ x: Number(h[h.length - 1].id), y: Number(h[h.length - 1].overall) }} xName="snapshot" xFmt={(x) => `#${x}`} yFmt={(y) => y.toFixed(0)}
+                  ariaLabel="Overall maturity score by repository snapshot" />
+              </Card>
+            ) : null;
+          })()}
           <div className="grid lg:grid-cols-2 gap-4">
             {Object.entries(m.dimensions ?? {}).map(([k, d]: [string, any]) => (
               <Card key={k} title={label(k)} actions={<span className="num font-semibold">{d.score ?? "—"}</span>}>
@@ -228,7 +231,7 @@ function Area({ a }: { a: any }) {
           {(dd.capabilities ?? []).map((c: any) => (
             <div key={c.id} className="border border-line rounded-lg p-2.5">
               <div className="flex flex-wrap gap-1.5 items-center"><b>{c.name}</b><Badge>{label(c.inventory_status)}</Badge>
-                <Badge color={c.evidence_class === "code_and_tests" ? "#34d399" : "#f59e0b"}>{c.evidence_label}</Badge>
+                <Tag tone={c.evidence_class === "code_and_tests" ? "pos" : "gap"}>{c.evidence_label}</Tag>
                 <span className="text-faint num">{c.wired_source_paths}/{c.source_paths} source paths wired</span></div>
               <div className="text-dim mt-1">{c.description}</div>
               <div className="flex flex-wrap gap-1 mt-1">{(c.existing_paths ?? c.inventory_evidence_paths ?? []).map((p: string) => <Path key={p} p={p} />)}</div>
@@ -246,8 +249,8 @@ function Area({ a }: { a: any }) {
               <div className="font-medium flex flex-wrap gap-1.5 items-center">{p.name}{p.maturity && <Badge>{label(p.maturity)}</Badge>}</div>
               <div className="text-dim">{p.summary}</div>
               {p.source && <div className="text-faint text-[11px]">source: {typeof p.source === "string" ? p.source : JSON.stringify(p.source)}</div>}
-              {p.pros?.length > 0 && <div className="mt-1"><span className="text-emerald-500">Pros</span><List items={p.pros} /></div>}
-              {p.cons?.length > 0 && <div className="mt-1"><span className="text-amber-500">Cons</span><List items={p.cons} /></div>}
+              {p.pros?.length > 0 && <div className="mt-1"><span className="inline-flex items-center gap-1.5"><Dot color="var(--viz)" />Pros</span><List items={p.pros} /></div>}
+              {p.cons?.length > 0 && <div className="mt-1"><span className="inline-flex items-center gap-1.5"><Dot color="var(--viz-neg)" />Cons</span><List items={p.cons} /></div>}
             </div>
           ))}
         </div>
@@ -257,7 +260,7 @@ function Area({ a }: { a: any }) {
           {a.oss_options.map((o: any) => (
             <div key={o.name} className="border border-line rounded-lg p-2.5">
               <div className="flex flex-wrap items-center gap-1.5"><b>{o.name}</b>
-                <Badge color={o.status === "verified" ? "#34d399" : "#94a3b8"}>{o.status === "verified" ? "verified mention" : "to research"}</Badge>
+                <Tag tone={o.status === "verified" ? "pos" : "gap"}>{o.status === "verified" ? "verified mention" : "to research"}</Tag>
                 {o.repo_files > 0 && <span className="text-faint">mentioned in {o.repo_files} DODDY files</span>}</div>
               {o.kb_records?.length > 0 && <div className="mt-1 space-y-0.5">{o.kb_records.map((r: any) => (
                 <div key={r.id} className="flex flex-wrap gap-1.5 items-baseline"><Badge>{r.kind}</Badge><span>{r.title}</span><SourceLink url={r.url} /></div>
